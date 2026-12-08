@@ -1,7 +1,6 @@
 //! Small filesystem helpers shared by the pipeline stages.
 
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -67,75 +66,6 @@ pub(crate) fn unique_dir(path: &Path) -> PathBuf {
         .map(|n| path.with_file_name(format!("{name}.{n}")))
         .find(|p| p.symlink_metadata().is_err())
         .unwrap_or_else(|| path.to_path_buf())
-}
-
-/// Move `src` (file or directory) to `dst`. Parent directories of `dst` are created.
-///
-/// A plain rename is tried first; only when that fails because source and destination are on
-/// different devices is the data copied (see [`copy_move`]). Any other error is returned as is.
-pub(crate) fn move_path(src: &Path, dst: &Path) -> io::Result<()> {
-    if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    match fs::rename(src, dst) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::CrossesDevices => copy_move(src, dst),
-        Err(e) => Err(e),
-    }
-}
-
-fn tmp_sibling(dst: &Path) -> PathBuf {
-    let name = name_of(dst);
-    dst.with_file_name(format!(".{name}.{}.fenzbd-move", std::process::id()))
-}
-
-/// Copy `src` to a temporary name next to `dst`, flush it to disk, rename it into place and only
-/// then delete the source. A failure removes the temporary copy and leaves both the source and
-/// any pre-existing destination untouched.
-pub(crate) fn copy_move(src: &Path, dst: &Path) -> io::Result<()> {
-    let tmp = tmp_sibling(dst);
-    let is_dir = src.is_dir();
-    let built = if is_dir {
-        copy_tree(src, &tmp)
-    } else {
-        copy_file_synced(src, &tmp)
-    };
-    let placed = built.and_then(|()| fs::rename(&tmp, dst));
-    if let Err(e) = placed {
-        let _ = if is_dir {
-            fs::remove_dir_all(&tmp)
-        } else {
-            fs::remove_file(&tmp)
-        };
-        return Err(e);
-    }
-    if is_dir {
-        fs::remove_dir_all(src)
-    } else {
-        fs::remove_file(src)
-    }
-}
-
-fn copy_file_synced(src: &Path, dst: &Path) -> io::Result<()> {
-    let mut input = fs::File::open(src)?;
-    let mut out = fs::File::create(dst)?;
-    io::copy(&mut input, &mut out)?;
-    out.sync_all()?;
-    fs::set_permissions(dst, input.metadata()?.permissions())
-}
-
-fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
-    fs::create_dir(dst)?;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let target = dst.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_tree(&entry.path(), &target)?;
-        } else {
-            copy_file_synced(&entry.path(), &target)?;
-        }
-    }
-    Ok(())
 }
 
 /// Remove now-empty parent directories of `removed` files, up to (not including) `base`.
@@ -332,48 +262,6 @@ mod tests {
         assert!(!fnmatch("[!a-c]x", "bx"));
         assert!(fnmatch("sub/*.txt", "sub/a.txt"));
         assert!(fnmatch("[", "["));
-    }
-
-    #[test]
-    fn copy_move_files_and_dirs() {
-        let d = tempfile::tempdir().unwrap();
-        let src = d.path().join("src.bin");
-        fs::write(&src, b"data").unwrap();
-        let dst = d.path().join("out/dst.bin");
-        fs::create_dir_all(dst.parent().unwrap()).unwrap();
-        copy_move(&src, &dst).unwrap();
-        assert!(!src.exists());
-        assert_eq!(fs::read(&dst).unwrap(), b"data");
-
-        let dir = d.path().join("tree");
-        fs::create_dir_all(dir.join("a/b")).unwrap();
-        fs::write(dir.join("a/b/f.txt"), b"x").unwrap();
-        let dst = d.path().join("out/tree2");
-        copy_move(&dir, &dst).unwrap();
-        assert!(!dir.exists());
-        assert_eq!(fs::read(dst.join("a/b/f.txt")).unwrap(), b"x");
-        let leftovers: Vec<_> = ls_names(&d.path().join("out"));
-        assert_eq!(leftovers, ["dst.bin", "tree2"], "no temp files");
-    }
-
-    #[test]
-    fn failed_copy_move_keeps_existing_destination() {
-        let d = tempfile::tempdir().unwrap();
-        let dst = d.path().join("dst.bin");
-        fs::write(&dst, b"precious").unwrap();
-        assert!(copy_move(&d.path().join("missing"), &dst).is_err());
-        assert_eq!(fs::read(&dst).unwrap(), b"precious");
-        assert_eq!(ls_names(d.path()), ["dst.bin"]);
-    }
-
-    fn ls_names(dir: &Path) -> Vec<String> {
-        let mut v: Vec<String> = fs::read_dir(dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
-        v.sort();
-        v
     }
 
     #[test]

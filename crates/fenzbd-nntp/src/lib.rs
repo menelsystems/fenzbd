@@ -68,3 +68,4 @@ pub use options::{ConnectOptions, IpPreference, TlsMode, Verify};
 pub use rate::RateLimiter;
 /// Re-exported so callers can pass custom trust anchors without depending on rustls.
 pub use rustls::pki_types::CertificateDer;
+pub use tls::install_crypto_provider;

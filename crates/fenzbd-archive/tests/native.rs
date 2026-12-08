@@ -605,3 +605,40 @@ fn overwrite_never_replaces_a_directory() {
     assert!(dest.join("clash/keep").exists());
     assert!(!dest.join("ok.txt").exists());
 }
+
+/// Wrong passwords that slip past the cheap password checks (zip verifier bytes, a 7z LZMA2
+/// stream that happens to start with an end marker) must still be reported as
+/// `WrongPassword`, never as a successful (empty or garbage) extraction. Brute-forces
+/// candidate strings so the property is checked against the real failure mode.
+#[test]
+fn wrong_passwords_never_extract_successfully() {
+    let payload = blob(2000, 9);
+    for kind in ["zip", "7z"] {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join(format!("p.{kind}"));
+        let files: [(&str, &[u8]); 1] = [("f.bin", &payload)];
+        let set = if kind == "zip" {
+            zip::write(&p, &files, Some("right")).unwrap();
+            ArchiveSet::single(ArchiveKind::Zip, &p)
+        } else {
+            sevenz::write(&p, &files, Some("right"), false).unwrap();
+            ArchiveSet::single(ArchiveKind::SevenZip, &p)
+        };
+        for i in 0..1000 {
+            let wrong = format!("wrong-{i}");
+            let dest = t.path().join(format!("d{i}"));
+            fs::create_dir(&dest).unwrap();
+            let res = extract(&set, &dest, &opts_pw(&[&wrong]));
+            assert!(
+                matches!(res, Err(ExtractError::WrongPassword)),
+                "{kind}: candidate {wrong:?} -> {res:?}"
+            );
+            // The correct password is still found after a bad candidate.
+            if i % 500 == 0 {
+                let ok = t.path().join(format!("ok{i}"));
+                let rep = extract(&set, &ok, &opts_pw(&[&wrong, "right"])).unwrap();
+                assert_eq!(rep.password_used.as_deref(), Some("right"));
+            }
+        }
+    }
+}

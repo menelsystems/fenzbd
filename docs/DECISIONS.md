@@ -82,7 +82,7 @@ Entry format: **what we do differently** — why (and user-visible impact, if an
 - **`ConfigStore::update` returns `Error::Locked` while `misc.config_lock` is set (`update_unlocked` exists for internal changes).** — SABnzbd silently skips the save but keeps the in-memory change.
 - **`ConfigStore::update` takes a closure returning `Result`; an `Err` aborts without writing or publishing.** — `set_config_default` and `del_config` are all-or-nothing.
 - **The current config is shared as `RwLock<Arc<Config>>`, not `ArcSwap`.** — Same snapshot semantics for readers with no extra dependency; can move to `arc-swap` without an API change. (PLAN.md originally named `ArcSwap`.)
-- **`fenzbd_config::Secret` wraps passwords, API keys and notifier tokens and redacts `Debug`.** — The leaf config crate must not depend on `fenzbd-core`, so it carries its own copy of core's `Secret`. `api_key`, `nzb_key` and notifier keys stay unmasked in the API like SABnzbd; passwords are masked as ten asterisks.
+- **`fenzbd_config::Secret` is a re-export of `fenzbd_core::Secret`; it wraps passwords, API keys and notifier tokens and redacts `Debug`.** — Config depends on core for the type (core does not depend on config), so there is one definition. `api_key`, `nzb_key` and notifier keys stay unmasked in the API like SABnzbd; passwords are masked as ten asterisks.
 
 ## fenzbd-sorting
 

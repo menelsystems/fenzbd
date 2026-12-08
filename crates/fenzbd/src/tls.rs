@@ -19,13 +19,7 @@ use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
 
-/// Installs the process-wide rustls crypto provider (ring). Safe to call repeatedly.
-pub fn install_crypto_provider() {
-    // The workspace standardises on ring; rustls marks this constructor deprecated only
-    // because ring lacks post-quantum key exchange.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
-}
+pub use fenzbd_nntp::install_crypto_provider;
 
 /// Writes a self-signed certificate and key for `localhost` (and the host name) when either
 /// file is missing. Returns whether new files were written.

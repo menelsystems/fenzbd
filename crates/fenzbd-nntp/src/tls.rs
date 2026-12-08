@@ -21,6 +21,18 @@ fn provider() -> Arc<CryptoProvider> {
     P.get_or_init(|| Arc::new(ring::default_provider())).clone()
 }
 
+/// Installs `ring` as the process-wide default rustls crypto provider.
+///
+/// The workspace builds rustls (and reqwest, lettre) without a bundled provider, so anything
+/// that calls `ClientConfig::builder()` / `ServerConfig::builder()` needs a default installed
+/// first. Idempotent: an already installed provider is left alone. The daemon calls this once at
+/// startup; tests and services that build TLS clients call it too.
+pub fn install_crypto_provider() {
+    #[allow(deprecated)]
+    let provider = ring::default_provider();
+    let _ = provider.install_default();
+}
+
 fn builtin_roots() -> &'static RootCertStore {
     static R: OnceLock<RootCertStore> = OnceLock::new();
     R.get_or_init(|| RootCertStore {

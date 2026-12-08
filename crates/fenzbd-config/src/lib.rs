@@ -49,7 +49,6 @@ pub mod kind;
 mod password;
 mod paths;
 mod schema;
-mod secret;
 mod store;
 mod types;
 pub mod units;
@@ -57,6 +56,7 @@ pub mod units;
 pub use config::{Config, ITEM_SECTIONS, LoadReport};
 pub use consts::{CONFIG_CONVERSION_VERSION, CONFIG_VERSION, DEF_INI_FILE};
 pub use error::{Error, Result};
+pub use fenzbd_core::Secret;
 pub use items::{
     Category, Indexer, RssFeed, ServerConfig, Sorter, clean_section_name, unique_name,
 };
@@ -70,6 +70,5 @@ pub use schema::{
     AcenterConfig, AppriseConfig, LoggingConfig, MiscConfig, NcenterConfig, NscriptConfig,
     NtfosdConfig, ProwlConfig, PushbulletConfig, PushoverConfig,
 };
-pub use secret::Secret;
 pub use store::{ConfigStore, write_atomic};
 pub use types::{FilterType, PostProc, Priority, RssFilter, SortType, SslVerify};

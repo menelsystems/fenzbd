@@ -6,7 +6,6 @@
 //! the job folder and any sub-folders left empty are removed.
 
 use std::fs;
-use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::{Error, Result};
@@ -61,64 +60,6 @@ pub fn unique_path(path: &Path) -> PathBuf {
         .map(|n| dir.join(format!("{stem}.{n}{ext}")))
         .find(|p| !lexists(p))
         .unwrap_or_else(|| path.to_path_buf())
-}
-
-/// The filesystem operations a move needs; a seam so the cross-device fallback can be tested.
-trait MoveFs {
-    fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
-    fn copy(&self, from: &Path, to: &Path) -> io::Result<u64>;
-    fn remove_file(&self, path: &Path) -> io::Result<()>;
-}
-
-struct RealFs;
-
-impl MoveFs for RealFs {
-    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        fs::rename(from, to)
-    }
-    fn copy(&self, from: &Path, to: &Path) -> io::Result<u64> {
-        fs::copy(from, to)
-    }
-    fn remove_file(&self, path: &Path) -> io::Result<()> {
-        fs::remove_file(path)
-    }
-}
-
-/// `EXDEV`: the rename crossed a filesystem boundary.
-fn is_cross_device(err: &io::Error) -> bool {
-    err.kind() == io::ErrorKind::CrossesDevices
-        || (cfg!(unix) && err.raw_os_error() == Some(18))
-        || (cfg!(windows) && err.raw_os_error() == Some(17))
-}
-
-/// Move one file. `rename` replaces an existing destination atomically. Only when the rename
-/// fails because source and destination are on different filesystems is the file copied and the
-/// source removed; a failed copy removes the partial destination, and a source that cannot be
-/// removed after a successful copy rolls the copy back so no duplicate is left behind.
-fn move_file_with(fs: &impl MoveFs, from: &Path, to: &Path) -> io::Result<()> {
-    match fs.rename(from, to) {
-        Ok(()) => Ok(()),
-        Err(err) if is_cross_device(&err) => {
-            tracing::debug!(from = %from.display(), "cross-device move, copying instead");
-            if let Err(copy_err) = fs.copy(from, to) {
-                let _ = fs.remove_file(to);
-                return Err(copy_err);
-            }
-            if let Err(remove_err) = fs.remove_file(from) {
-                let _ = fs.remove_file(to);
-                return Err(remove_err);
-            }
-            Ok(())
-        }
-        Err(err) => Err(err),
-    }
-}
-
-fn move_file(from: &Path, to: &Path) -> io::Result<()> {
-    if let Some(parent) = to.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    move_file_with(&RealFs, from, to)
 }
 
 /// Resolve symlinks in the deepest existing ancestor of `path` and append the rest lexically.
@@ -197,7 +138,7 @@ pub fn apply(plan: &SortPlan, opts: &ApplyOptions) -> Result<Applied> {
             dest = unique_path(&dest);
         }
         tracing::debug!(from = %from.display(), to = %dest.display(), "moving");
-        move_file(from, &dest).map_err(|source| Error::Move {
+        crate::fsutil::move_path(from, &dest).map_err(|source| Error::Move {
             from: from.clone(),
             to: dest.clone(),
             source,
@@ -478,120 +419,5 @@ mod tests {
         };
         apply(&plan, &ApplyOptions { overwrite: true }).expect("apply");
         assert_eq!(fs::metadata(&dest).expect("meta").len(), 7);
-    }
-
-    // ---- cross-device fallback, with an injected filesystem ----------------------------------
-
-    use std::cell::RefCell;
-
-    #[derive(Default)]
-    struct FakeFs {
-        rename_err: Option<io::ErrorKind>,
-        rename_exdev: bool,
-        copy_fails: bool,
-        remove_src_fails: bool,
-        calls: RefCell<Vec<String>>,
-    }
-
-    impl MoveFs for FakeFs {
-        fn rename(&self, _: &Path, _: &Path) -> io::Result<()> {
-            self.calls.borrow_mut().push("rename".into());
-            if self.rename_exdev {
-                return Err(io::Error::from(io::ErrorKind::CrossesDevices));
-            }
-            match self.rename_err {
-                Some(k) => Err(io::Error::from(k)),
-                None => Ok(()),
-            }
-        }
-        fn copy(&self, _: &Path, _: &Path) -> io::Result<u64> {
-            self.calls.borrow_mut().push("copy".into());
-            if self.copy_fails {
-                Err(io::Error::other("disk full"))
-            } else {
-                Ok(1)
-            }
-        }
-        fn remove_file(&self, p: &Path) -> io::Result<()> {
-            let which = if p == Path::new("/src") {
-                "remove_src"
-            } else {
-                "remove_dst"
-            };
-            self.calls.borrow_mut().push(which.into());
-            if which == "remove_src" && self.remove_src_fails {
-                Err(io::Error::other("busy"))
-            } else {
-                Ok(())
-            }
-        }
-    }
-
-    fn run_fake(fs: &FakeFs) -> (io::Result<()>, Vec<String>) {
-        let r = move_file_with(fs, Path::new("/src"), Path::new("/dst"));
-        (r, fs.calls.borrow().clone())
-    }
-
-    #[test]
-    fn plain_rename_does_not_copy() {
-        let (r, calls) = run_fake(&FakeFs::default());
-        assert!(r.is_ok());
-        assert_eq!(calls, ["rename"]);
-    }
-
-    #[test]
-    fn other_rename_errors_do_not_fall_back_to_copy() {
-        let fs = FakeFs {
-            rename_err: Some(io::ErrorKind::PermissionDenied),
-            ..FakeFs::default()
-        };
-        let (r, calls) = run_fake(&fs);
-        assert_eq!(r.expect_err("err").kind(), io::ErrorKind::PermissionDenied);
-        assert_eq!(calls, ["rename"]);
-    }
-
-    #[test]
-    fn cross_device_falls_back_to_copy_and_delete() {
-        let fs = FakeFs {
-            rename_exdev: true,
-            ..FakeFs::default()
-        };
-        let (r, calls) = run_fake(&fs);
-        assert!(r.is_ok());
-        assert_eq!(calls, ["rename", "copy", "remove_src"]);
-    }
-
-    #[test]
-    fn failed_copy_removes_the_partial_destination() {
-        let fs = FakeFs {
-            rename_exdev: true,
-            copy_fails: true,
-            ..FakeFs::default()
-        };
-        let (r, calls) = run_fake(&fs);
-        assert!(r.is_err());
-        assert_eq!(calls, ["rename", "copy", "remove_dst"]);
-    }
-
-    #[test]
-    fn failed_source_removal_rolls_the_copy_back() {
-        let fs = FakeFs {
-            rename_exdev: true,
-            remove_src_fails: true,
-            ..FakeFs::default()
-        };
-        let (r, calls) = run_fake(&fs);
-        assert!(r.is_err());
-        assert_eq!(calls, ["rename", "copy", "remove_src", "remove_dst"]);
-    }
-
-    #[test]
-    fn exdev_detection() {
-        assert!(is_cross_device(&io::Error::from(
-            io::ErrorKind::CrossesDevices
-        )));
-        #[cfg(unix)]
-        assert!(is_cross_device(&io::Error::from_raw_os_error(18)));
-        assert!(!is_cross_device(&io::Error::from(io::ErrorKind::NotFound)));
     }
 }

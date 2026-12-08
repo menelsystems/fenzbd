@@ -50,6 +50,7 @@
 pub mod apply;
 pub mod deobfuscate;
 pub mod error;
+mod fsutil;
 pub mod guess;
 pub mod plan;
 pub mod sanitize;
@@ -63,6 +64,7 @@ pub use deobfuscate::{
 };
 pub use error::{Error, Result};
 pub use fenzbd_nzb::scan_password;
+pub use fsutil::{copy_move, move_path};
 pub use guess::{Date, Guess, MediaKind, ParseOptions, guess_release, parse_release};
 pub use plan::{FileEntry, PlanOptions, SortPlan, check_for_multiple, is_sample_name, plan_sort};
 pub use sanitize::{FsRules, sanitize_filename_with, sanitize_foldername_with, sanitize_path};

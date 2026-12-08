@@ -808,6 +808,7 @@ dependencies = [
 name = "fenzbd-config"
 version = "0.1.0"
 dependencies = [
+ "fenzbd-core",
  "serde_json",
  "tempfile",
  "thiserror",
@@ -826,13 +827,11 @@ dependencies = [
 name = "fenzbd-downloader"
 version = "0.1.0"
 dependencies = [
- "bytes",
  "fenzbd-core",
  "fenzbd-nntp",
  "fenzbd-yenc",
  "md-5 0.10.6",
  "tempfile",
- "thiserror",
  "tokio",
  "tokio-util",
  "tracing",
@@ -922,7 +921,6 @@ dependencies = [
  "regex",
  "serde_json",
  "tempfile",
- "thiserror",
  "tokio",
  "tokio-util",
  "tracing",
@@ -940,6 +938,7 @@ dependencies = [
  "fancy-regex",
  "fenzbd-config",
  "fenzbd-core",
+ "fenzbd-nntp",
  "fenzbd-nzb",
  "fenzbd-store",
  "flate2",
@@ -948,7 +947,6 @@ dependencies = [
  "quick-xml 0.42.0",
  "regex",
  "reqwest",
- "rustls",
  "serde",
  "serde_json",
  "tempfile",
@@ -967,7 +965,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
- "unicode-normalization",
 ]
 
 [[package]]
