@@ -92,7 +92,11 @@ impl std::fmt::Debug for Reporter {
 }
 
 impl Reporter {
-    pub(crate) fn new(tx: mpsc::Sender<PostProgress>, nzo_id: NzoId, cancel: Arc<AtomicBool>) -> Self {
+    pub(crate) fn new(
+        tx: mpsc::Sender<PostProgress>,
+        nzo_id: NzoId,
+        cancel: Arc<AtomicBool>,
+    ) -> Self {
         Self {
             inner: Arc::new(ReporterInner {
                 tx,
@@ -115,12 +119,21 @@ impl Reporter {
 
     /// `Err(Aborted)` when cancelled.
     pub(crate) fn check(&self) -> Flow {
-        if self.is_cancelled() { Err(Aborted) } else { Ok(()) }
+        if self.is_cancelled() {
+            Err(Aborted)
+        } else {
+            Ok(())
+        }
     }
 
     /// Publish a progress update. Identical consecutive lines and a full or closed channel are
     /// dropped: progress is best-effort.
-    pub(crate) fn emit(&self, status: JobStatus, action_line: impl Into<String>, progress: Option<f32>) {
+    pub(crate) fn emit(
+        &self,
+        status: JobStatus,
+        action_line: impl Into<String>,
+        progress: Option<f32>,
+    ) {
         let action_line = action_line.into();
         {
             let Ok(mut last) = self.inner.last.lock() else {
@@ -167,8 +180,14 @@ mod tests {
         r.emit(JobStatus::Repairing, "Repairing 1%", Some(0.01));
         r.emit(JobStatus::Repairing, "Repairing 1%", Some(0.01));
         r.emit(JobStatus::Repairing, "Repairing 2%", Some(0.02));
-        assert_eq!(rx.recv().await.map(|p| p.action_line), Some("Repairing 1%".into()));
-        assert_eq!(rx.recv().await.map(|p| p.action_line), Some("Repairing 2%".into()));
+        assert_eq!(
+            rx.recv().await.map(|p| p.action_line),
+            Some("Repairing 1%".into())
+        );
+        assert_eq!(
+            rx.recv().await.map(|p| p.action_line),
+            Some("Repairing 2%".into())
+        );
         assert!(rx.try_recv().is_err());
     }
 }

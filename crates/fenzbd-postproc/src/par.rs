@@ -9,9 +9,9 @@ use std::time::Instant;
 use fenzbd_core::JobStatus;
 use fenzbd_core::post::{FileInfo, RetryRequest, stage};
 use fenzbd_par2::{
-    Error as Par2Error, Par2Index, Progress, ProgressEvent, RecoverySet,
-    RepairOptions, SetId, Stage as P2Stage, VerifyOptions, candidate_extra_files, is_par2_file,
-    parse_volume_name, repair, verify,
+    Error as Par2Error, Par2Index, Progress, ProgressEvent, RecoverySet, RepairOptions, SetId,
+    Stage as P2Stage, VerifyOptions, candidate_extra_files, is_par2_file, parse_volume_name,
+    repair, verify,
 };
 
 use crate::fsutil::{ext_of, format_duration, list_files, name_of};
@@ -165,7 +165,8 @@ impl Pipeline<'_> {
         for group in &groups {
             self.rep.check()?;
             let started = Instant::now();
-            self.rep.emit(JobStatus::QuickCheck, "Repair Quick Checking", None);
+            self.rep
+                .emit(JobStatus::QuickCheck, "Repair Quick Checking", None);
             let (ok, renames) = self.quick_check(&group.index);
             for (from, to) in &renames {
                 if let Some(parent) = to.parent() {
@@ -198,11 +199,8 @@ impl Pipeline<'_> {
 
     /// No par2 data: try SFV (when enabled), otherwise assume everything is fine.
     fn no_par2_sets(&mut self) {
-        self.stages.add_set(
-            stage::REPAIR,
-            &self.job.name.clone(),
-            "No par2 sets",
-        );
+        self.stages
+            .add_set(stage::REPAIR, &self.job.name.clone(), "No par2 sets");
         if self.cfg.sfv_check
             && let Some(ok) = self.sfv_check()
         {
@@ -237,7 +235,8 @@ impl Pipeline<'_> {
                 .all(|c| matches!(c, Component::Normal(_)))
                 .then(|| work.join(rel))
         };
-        let targets: Vec<Option<PathBuf>> = index.files.iter().map(|f| target_of(&f.name)).collect();
+        let targets: Vec<Option<PathBuf>> =
+            index.files.iter().map(|f| target_of(&f.name)).collect();
         let claimed: HashSet<&PathBuf> = targets.iter().flatten().collect();
         let mut taken: HashSet<PathBuf> = HashSet::new();
         let mut renames = Vec::new();
@@ -331,7 +330,8 @@ impl Pipeline<'_> {
         }
 
         let started = Instant::now();
-        self.rep.emit(JobStatus::Repairing, "Repairing  0%", Some(0.0));
+        self.rep
+            .emit(JobStatus::Repairing, "Repairing  0%", Some(0.0));
         let opts = RepairOptions {
             memory_limit: self.cfg.par2_memory_limit,
         };
@@ -394,11 +394,16 @@ impl Pipeline<'_> {
     pub(crate) fn sfv_check(&mut self) -> Option<bool> {
         let work = self.job.work_dir.clone();
         let files = list_files(&work);
-        let sfvs: Vec<PathBuf> = files.iter().filter(|p| ext_of(p) == "sfv").cloned().collect();
+        let sfvs: Vec<PathBuf> = files
+            .iter()
+            .filter(|p| ext_of(p) == "sfv")
+            .cloned()
+            .collect();
         if sfvs.is_empty() {
             return None;
         }
-        self.rep.emit(JobStatus::Verifying, "Trying SFV verification ...", None);
+        self.rep
+            .emit(JobStatus::Verifying, "Trying SFV verification ...", None);
         self.stages.add(stage::REPAIR, "Trying SFV verification");
         let mut entries: Vec<(String, u32)> = Vec::new();
         for sfv in &sfvs {
@@ -445,7 +450,11 @@ impl Pipeline<'_> {
             }
         }
         if failed {
-            let names = sfvs.iter().map(|p| name_of(p)).collect::<Vec<_>>().join("; ");
+            let names = sfvs
+                .iter()
+                .map(|p| name_of(p))
+                .collect::<Vec<_>>()
+                .join("; ");
             let msg = format!("Some files failed to verify against \"{names}\"");
             self.stages.add(stage::REPAIR, msg.clone());
             self.fail_msg = msg;
@@ -496,7 +505,9 @@ pub(crate) fn parse_sfv(text: &str) -> Vec<(String, u32)> {
         .filter(|l| !l.is_empty() && !l.starts_with(';'))
         .filter_map(|l| {
             let (name, crc) = l.rsplit_once(char::is_whitespace)?;
-            let crc = u32::from_str_radix(crc, 16).ok().filter(|_| crc.len() == 8)?;
+            let crc = u32::from_str_radix(crc, 16)
+                .ok()
+                .filter(|_| crc.len() == 8)?;
             Some((name.trim().to_owned(), crc))
         })
         .collect()

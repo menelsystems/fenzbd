@@ -120,15 +120,19 @@ pub(crate) fn run_script(
                 lines.push(line);
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                if reporter.is_cancelled() && !killed {
+                if reporter.is_cancelled() {
+                    // Grandchildren may keep the pipe open, so do not wait for EOF.
                     killed = true;
                     let _ = child.kill();
+                    break;
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
-    let _ = reader_thread.join();
+    if !killed {
+        let _ = reader_thread.join();
+    }
     let code = match child.wait() {
         Ok(status) if !killed => status.code().unwrap_or(-1),
         _ => -1,

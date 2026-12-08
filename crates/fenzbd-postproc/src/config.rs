@@ -289,6 +289,7 @@ mod tests {
     #[test]
     fn category_dirs() {
         let mut cfg = Config::default();
+        cfg.categories.retain(|c| c.name == "*");
         cfg.categories.push(fenzbd_config::Category {
             name: "tv".into(),
             dir: PathBuf::from("TV"),

@@ -44,11 +44,11 @@ pub(crate) fn cleanup_list(
                 let ext = ext_of(file);
                 ext == *e || name == format!(".{e}")
             } else if e.contains(['/', '\\']) {
-                fnmatch(&rel, &e.replace('\\', "/"))
+                fnmatch(&e.replace('\\', "/"), &rel)
             } else if let Some(pure) = e.strip_prefix('.').filter(|p| !p.contains('.')) {
-                ext_of(file) == pure || fnmatch(&name, e)
+                ext_of(file) == pure || fnmatch(e, &name)
             } else {
-                fnmatch(&name, e)
+                fnmatch(e, &name)
             }
         });
         if hit {

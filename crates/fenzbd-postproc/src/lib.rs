@@ -28,7 +28,7 @@
 //! let cfg = Config::default();
 //! let roots = PathRoots::for_ini(std::path::Path::new("/config/sabnzbd.ini"));
 //! let pp = PostProcessor::new(PostConfig::from_config(&cfg, &roots));
-//! let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+//! let (tx, mut rx) = tokio::sync::mpsc::channel::<fenzbd_core::post::PostProgress>(32);
 //! tokio::spawn(async move { while let Some(p) = rx.recv().await { println!("{}", p.action_line); } });
 //! let outcome = pp.process(job, tx, Default::default()).await;
 //! println!("{:?}", outcome.status);

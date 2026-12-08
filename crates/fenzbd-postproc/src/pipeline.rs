@@ -12,8 +12,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use fenzbd_archive::find_unrar;
-use fenzbd_core::post::{PostJob, PostOutcome, PostProgress, PpStatus, RetryRequest, stage};
 use fenzbd_core::JobStatus;
+use fenzbd_core::post::{PostJob, PostOutcome, PostProgress, PpStatus, RetryRequest, stage};
 use fenzbd_nzb::{sanitize_filename, sanitize_foldername};
 use fenzbd_sorting::{
     ApplyOptions, FileEntry, JobMeta, PlanOptions, SortLayout, SortOptions, apply, plan_sort,
@@ -301,17 +301,26 @@ impl<'a> Pipeline<'a> {
         let name = sanitize_foldername(&job.name, &cfg.fs_rules);
         let (final_dir, tmp) = (0..)
             .map(|n| {
-                let suffix = if n == 0 { String::new() } else { format!(".{n}") };
+                let suffix = if n == 0 {
+                    String::new()
+                } else {
+                    format!(".{n}")
+                };
                 (
                     base.join(format!("{name}{suffix}")),
                     base.join(format!("_UNPACK_{name}{suffix}")),
                 )
             })
             .find(|(f, t)| {
-                f.symlink_metadata().is_err() && (!cfg.folder_rename || t.symlink_metadata().is_err())
+                f.symlink_metadata().is_err()
+                    && (!cfg.folder_rename || t.symlink_metadata().is_err())
             })
             .unwrap_or_else(|| (unique_dir(&base.join(&name)), base.join(&name)));
-        let tmp = if cfg.folder_rename { tmp } else { final_dir.clone() };
+        let tmp = if cfg.folder_rename {
+            tmp
+        } else {
+            final_dir.clone()
+        };
         let _ = fs::create_dir_all(&tmp);
         let marker = (!cfg.marker_file.is_empty()).then(|| tmp.join(&cfg.marker_file));
         if let Some(m) = &marker {
@@ -397,7 +406,11 @@ impl<'a> Pipeline<'a> {
 
     /// Hand the NZB files of an NZB-only download to the engine.
     fn finish_nzb_only(&mut self, place: &Placement, files: &[PathBuf]) {
-        let keep = self.job.work_dir.join(fenzbd_nzb::JOB_ADMIN).join("new_nzbs");
+        let keep = self
+            .job
+            .work_dir
+            .join(fenzbd_nzb::JOB_ADMIN)
+            .join("new_nzbs");
         let _ = fs::create_dir_all(&keep);
         for f in files {
             let dst = fenzbd_sorting::unique_path(&keep.join(name_of(f)));
@@ -452,7 +465,7 @@ impl<'a> Pipeline<'a> {
 
     // ---- deobfuscation, folder, sorting ---------------------------------------------------
 
-    fn deobfuscate_step(&mut self, files: &mut Vec<PathBuf>) -> Flow {
+    fn deobfuscate_step(&mut self, files: &mut [PathBuf]) -> Flow {
         let usable = self.all_ok || (self.unwanted_failed && self.unpack_error.is_none());
         if !usable || files.is_empty() {
             return Ok(());
@@ -523,7 +536,11 @@ impl<'a> Pipeline<'a> {
     fn sort_step(&mut self, layout: &SortLayout, dir: &Path, files: &mut [PathBuf]) {
         let entries: Vec<FileEntry> = files
             .iter()
-            .filter_map(|f| fs::metadata(f).ok().map(|m| FileEntry::new(f.clone(), m.len())))
+            .filter_map(|f| {
+                fs::metadata(f)
+                    .ok()
+                    .map(|m| FileEntry::new(f.clone(), m.len()))
+            })
             .collect();
         let plan = plan_sort(layout, dir, &entries, &PlanOptions::default());
         let opts = ApplyOptions {
@@ -556,11 +573,8 @@ impl<'a> Pipeline<'a> {
         let Some(script) = resolve_script(self.cfg.script_dir.as_deref(), name) else {
             return Ok(());
         };
-        self.rep.emit(
-            JobStatus::Running,
-            format!("Running script {name}"),
-            None,
-        );
+        self.rep
+            .emit(JobStatus::Running, format!("Running script {name}"), None);
         self.stages
             .replace(stage::SCRIPT, format!("Running user script {name}"));
         let env = self.script_env(complete_dir, files);
@@ -616,7 +630,10 @@ impl<'a> Pipeline<'a> {
         set("BYTES_DOWNLOADED", job.bytes_downloaded.to_string());
         set("BYTES_TRIED", job.bytes_downloaded.to_string());
         set("CAT", job.category.clone());
-        set("CORRECT_PASSWORD", self.password_used.clone().unwrap_or_default());
+        set(
+            "CORRECT_PASSWORD",
+            self.password_used.clone().unwrap_or_default(),
+        );
         set("DUPLICATE", flag(false));
         set("DUPLICATE_KEY", String::new());
         set("ENCRYPTED", flag(self.password_used.is_some()));

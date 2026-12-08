@@ -120,7 +120,9 @@ pub(crate) fn deobfuscate(
     let existing: Vec<PathBuf> = files.iter().filter(|f| f.is_file()).cloned().collect();
     let dvd = existing.iter().any(|p| {
         let l = p.to_string_lossy().replace('\\', "/").to_lowercase();
-        ["/video_ts/", "/audio_ts/", "/bdmv/"].iter().any(|d| l.contains(d))
+        ["/video_ts/", "/audio_ts/", "/bdmv/"]
+            .iter()
+            .any(|d| l.contains(d))
     });
     if dvd {
         stages.add(

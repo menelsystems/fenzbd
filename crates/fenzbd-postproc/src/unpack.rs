@@ -71,19 +71,19 @@ impl Pipeline<'_> {
     pub(crate) fn unpacker(&mut self, dest: &Dest) -> Flow<Unpacked> {
         let files = list_files(&dest.work);
         let mut out = Unpacked::default();
-        self.unpack_pass(files, dest, 1, &mut out)?;
+        self.unpack_pass(&files, dest, 1, &mut out)?;
         Ok(out)
     }
 
     fn unpack_pass(
         &mut self,
-        files: Vec<PathBuf>,
+        files: &[PathBuf],
         dest: &Dest,
         depth: u32,
         out: &mut Unpacked,
     ) -> Flow {
         self.rep.check()?;
-        let det = detect(&files);
+        let det = detect(files);
         if depth > 2 {
             if !det.sets.is_empty() || !det.splits.is_empty() {
                 let name = det
@@ -130,7 +130,7 @@ impl Pipeline<'_> {
             && !new_files.is_empty()
             && (self.cfg.enable_recursive || det.splits.iter().any(|s| s.kind == SplitKind::Ts));
         if recurse {
-            self.unpack_pass(new_files, dest, depth + 1, out)?;
+            self.unpack_pass(&new_files, dest, depth + 1, out)?;
         }
         Ok(())
     }
@@ -157,7 +157,8 @@ impl Pipeline<'_> {
         if split.parts.len() < 2 {
             return Ok(());
         }
-        self.rep.emit(JobStatus::Extracting, format!("Joining {set_name}"), None);
+        self.rep
+            .emit(JobStatus::Extracting, format!("Joining {set_name}"), None);
         let cancel = self.rep.cancel_flag();
         let flag: &AtomicBool = &cancel;
         match join_split_files(&split.parts, &target, Some(flag)) {
@@ -285,7 +286,9 @@ fn describe(e: &ExtractError, kind: ArchiveKind) -> (UnpackFail, String) {
             UnpackFail::Password,
             "Unpacking failed, archive requires a password".into(),
         ),
-        ExtractError::CrcError { .. } => (UnpackFail::Corrupt, "Unpacking failed, CRC error".into()),
+        ExtractError::CrcError { .. } => {
+            (UnpackFail::Corrupt, "Unpacking failed, CRC error".into())
+        }
         ExtractError::MissingVolume { name } => (
             UnpackFail::Generic,
             format!("Unpacking failed, unable to find {name}"),
@@ -326,7 +329,10 @@ mod tests {
             root: PathBuf::from("/out/_UNPACK_job"),
             flat: false,
         };
-        assert_eq!(d.dir_for(Path::new("/inc/job/a.rar")), Path::new("/out/_UNPACK_job"));
+        assert_eq!(
+            d.dir_for(Path::new("/inc/job/a.rar")),
+            Path::new("/out/_UNPACK_job")
+        );
         assert_eq!(
             d.dir_for(Path::new("/out/_UNPACK_job/sub/b.zip")),
             Path::new("/out/_UNPACK_job/sub")
