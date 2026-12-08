@@ -14,9 +14,11 @@ use crate::options::OverwritePolicy;
 
 /// Resolve an archive entry name against `base`, refusing anything that could leave it.
 ///
-/// Backslashes count as separators (zip files made on Windows). Absolute paths, drive
-/// prefixes, `..` components and NUL bytes are rejected. Empty and `.` components are
-/// dropped. Returns `None` for names that resolve to nothing or are unsafe.
+/// Backslashes count as separators (zip files made on Windows). `..` components, NUL
+/// bytes and drive prefixes (a bare `C:` component anywhere, any `X:...` component on
+/// Windows) are rejected. Empty and `.` components are dropped, so an absolute name such
+/// as `/etc/passwd` is *rebased* under `base` (`base/etc/passwd`) instead of rejected.
+/// Returns `None` for names that resolve to nothing or are unsafe.
 pub(crate) fn safe_join(base: &Path, entry: &str) -> Option<PathBuf> {
     if entry.contains('\0') {
         return None;
@@ -30,8 +32,10 @@ pub(crate) fn safe_join(base: &Path, entry: &str) -> Option<PathBuf> {
             ".." => return None,
             c => {
                 // A drive prefix ("C:") would make `join` replace the base on Windows.
-                if c.len() >= 2 && c.as_bytes()[1] == b':' && c.as_bytes()[0].is_ascii_alphabetic()
-                {
+                let drive_like = c.len() >= 2
+                    && c.as_bytes()[1] == b':'
+                    && c.as_bytes()[0].is_ascii_alphabetic();
+                if drive_like && (c.len() == 2 || cfg!(windows)) {
                     return None;
                 }
                 out.push(c);
@@ -88,9 +92,52 @@ pub(crate) fn commit(
     keep_paths: bool,
     overwrite: OverwritePolicy,
 ) -> Result<Vec<PathBuf>, ExtractError> {
+    preflight(stage, dest, keep_paths, overwrite)?;
     let mut files = Vec::new();
     commit_dir(stage, dest, keep_paths, overwrite, &mut files)?;
     Ok(files)
+}
+
+fn conflict(path: &Path, what: &str) -> ExtractError {
+    ExtractError::Io(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        format!("{what}: {}", path.display()),
+    ))
+}
+
+/// Check the whole move before doing any of it, so a clash cannot leave `dest`
+/// half-committed: a file may not land on an existing directory, a directory may not land
+/// on an existing non-directory, and symlinked directories are refused. Existing *files*
+/// are handled by the overwrite policy.
+fn preflight(
+    from: &Path,
+    to: &Path,
+    keep_paths: bool,
+    overwrite: OverwritePolicy,
+) -> Result<(), ExtractError> {
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        let existing = fs::symlink_metadata(&target).ok();
+        if ty.is_dir() {
+            if keep_paths {
+                refuse_symlink(&target)?;
+                if existing.as_ref().is_some_and(|m| !m.is_dir()) {
+                    return Err(conflict(&target, "a file is in the way of a directory"));
+                }
+                preflight(&entry.path(), &target, keep_paths, overwrite)?;
+            } else {
+                preflight(&entry.path(), to, keep_paths, overwrite)?;
+            }
+        } else if ty.is_file() && existing.as_ref().is_some_and(|m| m.is_dir()) {
+            // Skip leaves the directory alone, Rename picks another name.
+            if overwrite == OverwritePolicy::Overwrite {
+                return Err(conflict(&target, "a directory is in the way of a file"));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn commit_dir(
@@ -122,13 +169,9 @@ fn commit_dir(
             if fs::symlink_metadata(&target).is_ok() {
                 match overwrite {
                     OverwritePolicy::Overwrite => {
-                        let meta = fs::symlink_metadata(&target)?;
-                        if meta.is_dir() {
-                            fs::remove_dir_all(&target)?;
-                        } else {
-                            // Removes a symlink itself, never what it points to.
-                            fs::remove_file(&target)?;
-                        }
+                        // Never removes directories (preflight rejects that case). Removes
+                        // a symlink itself, never what it points to.
+                        fs::remove_file(&target)?;
                     }
                     OverwritePolicy::Skip => {
                         tracing::debug!(path = %target.display(), "exists, skipping");
@@ -176,7 +219,6 @@ mod tests {
             "..\\evil",
             "a\\..\\..\\evil",
             "C:\\evil",
-            "C:evil",
             "a\0b",
             "",
             "/",
@@ -184,6 +226,10 @@ mod tests {
         ] {
             assert_eq!(safe_join(base, bad), None, "{bad:?}");
         }
+        #[cfg(windows)]
+        assert_eq!(safe_join(base, "C:evil"), None);
+        #[cfg(not(windows))]
+        assert!(safe_join(base, "C:evil").is_some());
         // Absolute paths lose their root rather than escaping.
         assert_eq!(
             safe_join(base, "/etc/passwd"),
@@ -224,6 +270,31 @@ mod tests {
         assert_eq!(files, [dest.join("b.txt")]);
         assert_eq!(fs::read_to_string(dest.join("b.txt")).unwrap(), "new");
         assert!(!dest.join("sub").exists());
+    }
+
+    #[test]
+    fn commit_never_removes_directories_and_is_all_or_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let dest = t.path();
+        fs::create_dir_all(dest.join("clash/inner")).unwrap();
+        fs::write(dest.join("clash/inner/keep"), "x").unwrap();
+        let stage = new_stage(dest).unwrap();
+        fs::write(stage.path().join("a.txt"), "new").unwrap();
+        fs::write(stage.path().join("clash"), "file").unwrap();
+        let err = commit(stage.path(), dest, true, OverwritePolicy::Overwrite).unwrap_err();
+        assert!(matches!(err, ExtractError::Io(_)));
+        assert!(dest.join("clash/inner/keep").exists());
+        assert!(!dest.join("a.txt").exists(), "nothing half-committed");
+        // Rename and Skip cope with a directory in the way.
+        let files = commit(stage.path(), dest, true, OverwritePolicy::Rename).unwrap();
+        assert_eq!(files, [dest.join("a.txt"), dest.join("clash(1)")]);
+        // A file in the way of a directory is an error for every policy.
+        fs::remove_file(dest.join("clash(1)")).unwrap();
+        let stage2 = new_stage(dest).unwrap();
+        fs::create_dir_all(stage2.path().join("a.txt")).unwrap();
+        fs::write(stage2.path().join("a.txt/f"), "x").unwrap();
+        let err = commit(stage2.path(), dest, true, OverwritePolicy::Skip).unwrap_err();
+        assert!(matches!(err, ExtractError::Io(_)));
     }
 
     #[cfg(unix)]

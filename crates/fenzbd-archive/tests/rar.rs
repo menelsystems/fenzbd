@@ -256,7 +256,18 @@ case "$name" in
     echo "Incorrect password for $name"
     exit 11 ;;
   oldpw.rar)
+    # old unrar: wrong password shows up as a plain CRC error on an encrypted archive
     if [ "$pw" = "-psecret" ]; then printf data > "$dest/x.txt"; exit 0; fi
+    echo "Archive is encrypted"
+    echo "Extracting  x.txt                      - CRC failed"
+    exit 3 ;;
+  hdr.rar)
+    # header-encrypted archive: nothing can be listed without the password
+    if [ "$pw" = "-psecret" ]; then printf data > "$dest/x.txt"; exit 0; fi
+    echo "The specified password is incorrect."
+    exit 11 ;;
+  count.rar)
+    echo x >> "$(dirname "$archive")/count"
     echo "Extracting  x.txt                      - CRC failed"
     exit 3 ;;
   crc.rar)
@@ -395,6 +406,42 @@ exit 99
         // Without candidates the CRC error is reported as such.
         let (res, _) = run("oldpw.rar", &ExtractOptions::default());
         assert!(matches!(res, Err(ExtractError::CrcError { file }) if file == "x.txt"));
+    }
+
+    #[test]
+    fn plain_crc_error_is_not_retried_with_other_passwords() {
+        let opts = ExtractOptions {
+            passwords: vec!["a".into(), "b".into(), "c".into()],
+            ..ExtractOptions::default()
+        };
+        let t = tempfile::tempdir().unwrap().keep();
+        let archive = t.join("count.rar");
+        fs::write(&archive, b"Rar!\x1a\x07\x01\x00").unwrap();
+        let mut o = opts;
+        o.unrar = Some(script().to_path_buf());
+        let res = extract(
+            &ArchiveSet::single(ArchiveKind::Rar, &archive),
+            &t.join("out"),
+            &o,
+        );
+        assert!(matches!(res, Err(ExtractError::CrcError { .. })), "{res:?}");
+        assert_eq!(
+            fs::read_to_string(t.join("count")).unwrap().lines().count(),
+            1
+        );
+    }
+
+    #[test]
+    fn header_encrypted_archive_needs_the_password() {
+        let (res, _) = run("hdr.rar", &ExtractOptions::default());
+        assert!(matches!(res, Err(ExtractError::WrongPassword)), "{res:?}");
+        let opts = ExtractOptions {
+            passwords: vec!["secret".into()],
+            ..ExtractOptions::default()
+        };
+        let (res, dest) = run("hdr.rar", &opts);
+        assert_eq!(res.unwrap().password_used.as_deref(), Some("secret"));
+        assert!(dest.join("x.txt").exists());
     }
 
     #[test]

@@ -93,19 +93,24 @@ pub fn extract(
     }
 
     let mut saw_wrong_password = false;
+    // Set by the extractors when the archive is (or looks) encrypted.
+    let mut encrypted = false;
     let mut last_err: Option<ExtractError> = None;
     for (i, password) in attempts.iter().enumerate() {
         opts.check_cancel()?;
         let stage = stage::new_stage(dest)?;
-        let attempt =
-            match (&unrar, set.kind) {
-                (Some(unrar), _) => rar::extract_rar(set, stage.path(), *password, unrar, opts)
-                    .map(|run| run.volumes),
-                (None, ArchiveKind::Zip) => native::extract_zip(set, stage.path(), *password, opts)
-                    .map(|_| set.volumes.clone()),
-                (None, _) => native::extract_sevenz(set, stage.path(), *password, opts)
-                    .map(|_| set.volumes.clone()),
-            };
+        let attempt = match (&unrar, set.kind) {
+            (Some(unrar), _) => {
+                rar::extract_rar(set, stage.path(), *password, unrar, opts, &mut encrypted)
+                    .map(|run| run.volumes)
+            }
+            (None, ArchiveKind::Zip) => {
+                native::extract_zip(set, stage.path(), *password, opts, &mut encrypted)
+                    .map(|_| set.volumes.clone())
+            }
+            (None, _) => native::extract_sevenz(set, stage.path(), *password, opts, &mut encrypted)
+                .map(|_| set.volumes.clone()),
+        };
         match attempt {
             Ok(volumes_used) => {
                 let files: Vec<PathBuf> =
@@ -120,9 +125,10 @@ pub fn extract(
                 tracing::debug!(set = %set.name, attempt = i, "password rejected");
                 saw_wrong_password = true;
             }
-            // Old unrar versions and ZipCrypto report a wrong password as a CRC error, so
-            // keep trying while candidates remain.
-            Err(e @ ExtractError::CrcError { .. }) if i + 1 < attempts.len() => {
+            // Old unrar versions, ZipCrypto and 7z report a wrong password as a CRC error,
+            // so keep trying while candidates remain, but only for archives that are (or
+            // look) encrypted. Plain damage fails fast.
+            Err(e @ ExtractError::CrcError { .. }) if encrypted && i + 1 < attempts.len() => {
                 last_err = Some(e);
             }
             Err(e) => return Err(e),

@@ -47,6 +47,8 @@ pub fn join_split_files(
     let tmp = tempfile::Builder::new()
         .prefix(".fenzbd-join-")
         .tempfile_in(dir)?;
+    // tempfile creates 0600 files; the joined file should look like its parts.
+    fs::set_permissions(tmp.path(), fs::metadata(&parts[0])?.permissions())?;
     let mut out = BufWriter::with_capacity(1 << 20, tmp.as_file());
     let mut buf = vec![0u8; 1 << 20];
     let mut total = 0u64;
@@ -136,6 +138,19 @@ mod tests {
         assert!(parts.iter().all(|p| p.exists()), "originals are kept");
         // no temp file left behind
         assert_eq!(fs::read_dir(t.path()).unwrap().count(), 4);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn joined_file_takes_the_mode_of_the_first_part() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let parts = write_parts(t.path(), &["m.001", "m.002"]);
+        fs::set_permissions(&parts[0], fs::Permissions::from_mode(0o640)).unwrap();
+        let dest = t.path().join("m");
+        join_split_files(&parts, &dest, None).unwrap();
+        let mode = fs::metadata(&dest).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o640);
     }
 
     #[test]

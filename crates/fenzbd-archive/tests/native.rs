@@ -512,7 +512,9 @@ fn obfuscated_rar_volumes_are_not_guessed_into_sets() {
     }
     let det = detect_dir(d).unwrap();
     assert!(det.sets.is_empty());
-    assert_eq!(det.others.len(), vols.len());
+    // The first volume is flagged so the caller can rename the set and retry.
+    assert_eq!(det.orphan_rar_volumes, [d.join("obf0xq")]);
+    assert_eq!(det.others.len(), vols.len() - 1);
 }
 
 #[test]
@@ -532,4 +534,74 @@ fn rar_set_names_from_fixture_writer_round_trip_through_detect() {
     assert_eq!(det.sets[0].name, "movie");
     assert_eq!(det.sets[0].volumes, vols);
     assert!(det.sets[0].is_complete());
+}
+
+#[test]
+fn duplicate_volume_numbers_go_to_others() {
+    let t = tempfile::tempdir().unwrap();
+    for n in ["a.part1.rar", "a.part01.rar", "a.part2.rar"] {
+        fs::write(t.path().join(n), b"x").unwrap();
+    }
+    let det = detect_dir(t.path()).unwrap();
+    assert_eq!(det.sets.len(), 1);
+    assert_eq!(det.sets[0].volumes.len(), 2);
+    assert_eq!(det.others.len(), 1);
+}
+
+#[test]
+fn zip_backslash_names_are_directories_and_separators() {
+    let t = tempfile::tempdir().unwrap();
+    let zp = t.path().join("w.zip");
+    zip::write(
+        &zp,
+        &[("win\\dir\\", b""), ("win\\dir\\f.txt", b"hi")],
+        None,
+    )
+    .unwrap();
+    let dest = t.path().join("o");
+    extract(
+        &ArchiveSet::single(ArchiveKind::Zip, &zp),
+        &dest,
+        &ExtractOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(fs::read(dest.join("win/dir/f.txt")).unwrap(), b"hi");
+}
+
+#[cfg(unix)]
+#[test]
+fn zip_keeps_unix_mode_bits() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let zp = t.path().join("m.zip");
+    zip::write(&zp, &[("run.sh", b"#!/bin/sh"), ("plain.txt", b"x")], None).unwrap();
+    let dest = t.path().join("o");
+    extract(
+        &ArchiveSet::single(ArchiveKind::Zip, &zp),
+        &dest,
+        &ExtractOptions::default(),
+    )
+    .unwrap();
+    let mode = |n: &str| fs::metadata(dest.join(n)).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode("run.sh"), 0o755);
+    assert_eq!(mode("plain.txt"), 0o644);
+}
+
+#[test]
+fn overwrite_never_replaces_a_directory() {
+    let t = tempfile::tempdir().unwrap();
+    let zp = t.path().join("a.zip");
+    zip::write(&zp, &[("ok.txt", b"x"), ("clash", b"file")], None).unwrap();
+    let dest = t.path().join("o");
+    fs::create_dir_all(dest.join("clash")).unwrap();
+    fs::write(dest.join("clash/keep"), "k").unwrap();
+    let err = extract(
+        &ArchiveSet::single(ArchiveKind::Zip, &zp),
+        &dest,
+        &ExtractOptions::default(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, ExtractError::Io(_)), "{err:?}");
+    assert!(dest.join("clash/keep").exists());
+    assert!(!dest.join("ok.txt").exists());
 }

@@ -67,6 +67,7 @@ pub(crate) fn extract_zip(
     stage: &Path,
     password: Option<&str>,
     opts: &ExtractOptions,
+    encrypted: &mut bool,
 ) -> Result<Written, ExtractError> {
     let [volume] = set.volumes.as_slice() else {
         return Err(ExtractError::Unsupported(
@@ -77,6 +78,9 @@ pub(crate) fn extract_zip(
     let mut written = Vec::new();
     for i in 0..archive.len() {
         opts.check_cancel()?;
+        if archive.by_index_raw(i).map_err(zip_err)?.encrypted() {
+            *encrypted = true;
+        }
         let mut entry = match password {
             Some(p) => archive.by_index_decrypt(i, p.as_bytes()),
             None => archive.by_index(i),
@@ -86,7 +90,8 @@ pub(crate) fn extract_zip(
         let Some(target) = safe_join(stage, &name) else {
             return Err(ExtractError::PathTraversal { entry: name });
         };
-        if entry.is_dir() || name.ends_with('/') {
+        // Windows tools write backslash separators, so a trailing one marks a directory too.
+        if entry.is_dir() || name.ends_with(['/', '\\']) {
             fs::create_dir_all(&target)?;
             continue;
         }
@@ -94,6 +99,7 @@ pub(crate) fn extract_zip(
             tracing::warn!(entry = %name, "skipping symlink in zip");
             continue;
         }
+        let mode = entry.unix_mode();
         match copy_entry(&mut entry, &target, opts) {
             Ok(()) => {}
             Err(CopyError::Cancelled) => return Err(ExtractError::Cancelled),
@@ -104,6 +110,14 @@ pub(crate) fn extract_zip(
             }
             Err(CopyError::Read(e)) => return Err(e.into()),
         }
+        #[cfg(unix)]
+        if let Some(mode) = mode {
+            use std::os::unix::fs::PermissionsExt;
+            // Keep permission (and exec) bits but never lock ourselves out of the file.
+            fs::set_permissions(&target, fs::Permissions::from_mode((mode & 0o777) | 0o600))?;
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
         let rel = target
             .strip_prefix(stage)
             .map(Path::to_path_buf)
@@ -200,6 +214,8 @@ fn sz_err(e: sevenz_rust2::Error, encrypted: bool, has_password: bool) -> Extrac
         E::ChecksumVerificationFailed | E::NextHeaderCrcMismatch if encrypted && has_password => {
             ExtractError::WrongPassword
         }
+        // Decrypting with the wrong key yields garbage, which then fails to decode.
+        E::Io(io, _) if encrypted && is_decode_failure(&io) => ExtractError::WrongPassword,
         E::ChecksumVerificationFailed => ExtractError::CrcError {
             file: String::new(),
         },
@@ -210,6 +226,13 @@ fn sz_err(e: sevenz_rust2::Error, encrypted: bool, has_password: bool) -> Extrac
         E::Unsupported(m) | E::Other(m) => ExtractError::Corrupt(m.into_owned()),
         other => ExtractError::Corrupt(other.to_string()),
     }
+}
+
+/// Whether an error from the 7z decoder pipeline is a *data* problem (bad checksum, invalid
+/// or truncated compressed stream, which is what decrypting with a wrong key produces) as
+/// opposed to a genuine I/O failure, which always carries an OS error code.
+fn is_decode_failure(e: &io::Error) -> bool {
+    e.raw_os_error().is_none()
 }
 
 /// Whether the 7z error chain wraps a CRC failure.
@@ -224,6 +247,7 @@ pub(crate) fn extract_sevenz(
     stage: &Path,
     password: Option<&str>,
     opts: &ExtractOptions,
+    encrypted_out: &mut bool,
 ) -> Result<Written, ExtractError> {
     let reader = MultiVolumeReader::open(&set.volumes)?;
     let pw = password.map_or_else(Password::empty, Password::new);
@@ -236,6 +260,7 @@ pub(crate) fn extract_sevenz(
             .any(|c| c.encoder_method_id() == sevenz_rust2::EncoderMethod::ID_AES256_SHA256)
     });
 
+    *encrypted_out = encrypted;
     let mut written: Written = Vec::new();
     let mut failure: Option<ExtractError> = None;
     let result = archive.for_each_entries(|entry, reader| {
@@ -268,15 +293,19 @@ pub(crate) fn extract_sevenz(
                 return Err(sevenz_rust2::Error::Other("write failed".into()));
             }
             Err(CopyError::Read(e)) => {
-                failure = Some(if encrypted && has_password {
-                    ExtractError::WrongPassword
-                } else if io_is_checksum(&e) || e.kind() == io::ErrorKind::InvalidData {
-                    ExtractError::CrcError {
-                        file: name.to_owned(),
-                    }
-                } else {
-                    e.into()
-                });
+                // On an encrypted archive a data error means the key was wrong (also when
+                // no password was given); real I/O errors stay I/O errors.
+                failure = Some(
+                    if encrypted && (io_is_checksum(&e) || is_decode_failure(&e)) {
+                        ExtractError::WrongPassword
+                    } else if io_is_checksum(&e) || e.kind() == io::ErrorKind::InvalidData {
+                        ExtractError::CrcError {
+                            file: name.to_owned(),
+                        }
+                    } else {
+                        e.into()
+                    },
+                );
                 return Err(sevenz_rust2::Error::Other("read failed".into()));
             }
         }
@@ -291,6 +320,6 @@ pub(crate) fn extract_sevenz(
     if let Some(f) = failure {
         return Err(f);
     }
-    result.map_err(|e| sz_err(e, encrypted, has_password))?;
+    result.map_err(|e| sz_err(e, encrypted, true))?;
     Ok(written)
 }

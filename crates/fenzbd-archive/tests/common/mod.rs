@@ -1,5 +1,5 @@
 //! Shared helpers for the integration tests.
-#![allow(dead_code, clippy::print_stderr, clippy::unwrap_used)]
+#![allow(dead_code, clippy::print_stdout, clippy::unwrap_used)]
 
 use std::path::PathBuf;
 
@@ -27,7 +27,13 @@ pub(crate) fn require_unrar() -> Option<PathBuf> {
         return Some(p);
     }
     if std::env::var("FENZBD_SKIP_UNRAR_TESTS").as_deref() == Ok("1") {
-        eprintln!("NOTICE: unrar not found; skipping (FENZBD_SKIP_UNRAR_TESTS=1)");
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "FENZBD_SKIP_UNRAR_TESTS=1 is not allowed when CI is set: the unrar tests must run in CI"
+        );
+        println!(
+            "NOTICE: SKIPPED, unrar not found (FENZBD_SKIP_UNRAR_TESTS=1); run with --nocapture to see this"
+        );
         return None;
     }
     panic!(

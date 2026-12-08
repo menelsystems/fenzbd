@@ -114,7 +114,7 @@ pub(crate) fn parse_line(line: &str) -> Option<RarEvent> {
     // unrar 5.01: The specified password is incorrect.
     // unrar 5.80: Incorrect password for X
     if line.contains("The specified password is incorrect")
-        || line.contains("Incorrect password")
+        || line.starts_with("Incorrect password")
         || (line.contains("ncrypted file")
             && (line.contains("CRC failed") || line.contains("Checksum error")))
     {
@@ -189,6 +189,8 @@ struct Interpreter {
     volumes: Vec<String>,
     last_file: String,
     failure: Option<ExtractError>,
+    /// Output mentioned encryption or passwords.
+    saw_encryption: bool,
 }
 
 impl Interpreter {
@@ -214,6 +216,10 @@ impl Interpreter {
                 line.trim()
             ))));
             return;
+        }
+        if !self.saw_encryption {
+            let l = line.to_ascii_lowercase();
+            self.saw_encryption = l.contains("encrypted") || l.contains("password");
         }
         let Some(ev) = parse_line(line) else { return };
         match ev {
@@ -312,6 +318,7 @@ pub(crate) fn extract_rar(
     password: Option<&str>,
     unrar: &Path,
     opts: &ExtractOptions,
+    encrypted: &mut bool,
 ) -> Result<RarRun, ExtractError> {
     let Some(first) = set.first_volume() else {
         return Err(ExtractError::Corrupt("empty RAR set".into()));
@@ -331,6 +338,9 @@ pub(crate) fn extract_rar(
         .arg(dest_arg)
         .env("LANG", "C")
         .env("LC_ALL", "C")
+        // Closed stdin: unrar must never wait for an answer. Its only prompt we could hit
+        // is "[R]etry, [A]bort" after a write error, and EOF aborts it. We deliberately do
+        // not pass -y, which would answer "Retry" forever on a full disk.
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -376,6 +386,7 @@ pub(crate) fn extract_rar(
     }
 
     if cancelled || interp.failure.is_some() {
+        *encrypted = interp.saw_encryption;
         kill(&mut child);
         // The reader threads end on their own once the pipes close; not joining them keeps
         // us from hanging on a grandchild that inherited the pipe.
@@ -397,6 +408,7 @@ pub(crate) fn extract_rar(
         interp.feed(&line, opts, total);
         output.push_back(line);
     }
+    *encrypted = interp.saw_encryption;
     if let Some(f) = interp.failure.take() {
         return Err(f);
     }

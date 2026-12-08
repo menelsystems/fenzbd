@@ -12,7 +12,8 @@
 //! obfuscated single archives are still found. The naming rules follow sabnzbd's
 //! `RAR_RE`/`SEVENMULTI_RE`/`SPLITFILE_RE`/`TS_RE`.
 //!
-//! Limitations: a missing *last* volume cannot be seen from names alone (the next
+//! Limitations: split zip archives (`.z01`, `.z02`, ..., `.zip`) are detected and ordered
+//! but cannot be extracted ([`ExtractError::Unsupported`](crate::ExtractError)); a missing *last* volume cannot be seen from names alone (the next
 //! extraction attempt reports it), and obfuscated multi-volume RAR sets are returned in
 //! [`Detection::others`] because their volumes cannot be put in order without proper
 //! names; rename them first (see [`rar_volume_info`]).
@@ -102,10 +103,14 @@ pub struct RarVolumeInfo {
 
 fn read_vint(buf: &[u8], pos: &mut usize) -> Option<u64> {
     let mut v = 0u64;
-    for shift in (0..70).step_by(7) {
+    // At most 10 bytes; the tenth may only carry the single remaining bit of a u64.
+    for i in 0..10 {
         let b = *buf.get(*pos)?;
         *pos += 1;
-        v |= u64::from(b & 0x7f) << shift;
+        if i == 9 && b & 0x7e != 0 {
+            return None;
+        }
+        v |= u64::from(b & 0x7f) << (7 * i);
         if b & 0x80 == 0 {
             return Some(v);
         }
@@ -244,8 +249,12 @@ pub struct Detection {
     pub sets: Vec<ArchiveSet>,
     /// Split series to join.
     pub splits: Vec<SplitSet>,
-    /// Everything else (including obfuscated multi-volume RAR members).
+    /// Everything else (including obfuscated multi-volume RAR members and duplicate volumes).
     pub others: Vec<PathBuf>,
+    /// First volumes of multi-volume RAR sets found by magic bytes under an unrecognisable
+    /// name. `unrar` needs the following volumes by name, so the caller has to rename the
+    /// whole set (e.g. from par2 data) and detect again.
+    pub orphan_rar_volumes: Vec<PathBuf>,
 }
 
 // ---------------------------------------------------------------------------------------
@@ -381,8 +390,6 @@ fn file_name_lossy(p: &Path) -> String {
 /// Sort members, drop duplicate indices, and compute the missing names for the sequence
 /// `first..=max`.
 fn order_and_missing(g: &mut Group, family: Family, first: u32) -> Vec<String> {
-    g.members.sort_by_key(|m| m.index);
-    g.members.dedup_by_key(|m| m.index);
     let max = g.members.last().map_or(0, |m| m.index);
     (first..=max)
         .filter(|i| !g.members.iter().any(|m| m.index == *i))
@@ -422,6 +429,19 @@ pub fn detect(files: &[PathBuf]) -> Detection {
     }
 
     for ((dir, _, family), mut g) in groups {
+        // Order the volumes; a second file claiming the same position is not part of the
+        // sequence, so it is set aside rather than silently dropped.
+        g.members.sort_by_key(|m| m.index);
+        let mut kept: Vec<Member> = Vec::with_capacity(g.members.len());
+        for m in std::mem::take(&mut g.members) {
+            if kept.last().is_some_and(|k| k.index == m.index) {
+                tracing::warn!(path = %m.path.display(), "duplicate volume number, ignoring");
+                det.others.push(m.path);
+            } else {
+                kept.push(m);
+            }
+        }
+        g.members = kept;
         match family {
             Family::RarNew => {
                 let missing = order_and_missing(&mut g, family, 1);
@@ -447,8 +467,6 @@ pub fn detect(files: &[PathBuf]) -> Detection {
                 // `.zip` has index 0 and sorts first; segments belong before it.
                 let has_main = g.members.iter().any(|m| m.index == 0);
                 let has_split = g.members.iter().any(|m| m.index > 0);
-                g.members.sort_by_key(|m| m.index);
-                g.members.dedup_by_key(|m| m.index);
                 let mut missing = Vec::new();
                 if has_split {
                     let max = g.members.last().map_or(0, |m| m.index);
@@ -541,6 +559,9 @@ fn sniff_unknown(path: &Path, name: &str, det: &mut Detection) {
             Some(info) if !info.is_volume => {
                 det.sets
                     .push(ArchiveSet::single(ArchiveKind::Rar, path.to_path_buf()));
+            }
+            Some(info) if info.volume_number == Some(0) => {
+                det.orphan_rar_volumes.push(path.to_path_buf());
             }
             _ => det.others.push(path.to_path_buf()),
         },
@@ -763,6 +784,20 @@ mod tests {
         assert_eq!(sniff_bytes(b"Rar!"), None);
         assert_eq!(sniff_bytes(b"hello world"), None);
         assert_eq!(Magic::Rar5.kind(), ArchiveKind::Rar);
+    }
+
+    #[test]
+    fn vint_is_capped_and_overflow_checked() {
+        let mut p = 0;
+        assert_eq!(read_vint(&[0xff; 12], &mut p), None);
+        let mut p = 0;
+        let mut max = vec![0xff; 9];
+        max.push(0x01);
+        assert_eq!(read_vint(&max, &mut p), Some(u64::MAX));
+        let mut p = 0;
+        let mut over = vec![0xff; 9];
+        over.push(0x02);
+        assert_eq!(read_vint(&over, &mut p), None);
     }
 
     #[test]
