@@ -6,6 +6,24 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+crc32fast.workspace = true
+fenzbd-core.workspace = true
+fenzbd-nzb.workspace = true
+fenzbd-par2.workspace = true
+fenzbd-store.workspace = true
+flate2 = "1.1"
+fs4 = "1.1.1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util = { version = "0.7.20", default-features = false }
+tracing.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+md-5 = "0.11"
+tempfile.workspace = true
