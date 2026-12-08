@@ -18,12 +18,21 @@ pub(crate) type Written = Vec<PathBuf>;
 
 /// Copy `src` to a new file at `target`, polling the cancel flag between chunks.
 /// Read errors are returned separately from write errors so callers can classify them.
-fn copy_entry(src: &mut dyn Read, target: &Path, opts: &ExtractOptions) -> Result<(), CopyError> {
+///
+/// Returns the number of bytes copied and their CRC-32, so callers can verify decoders that
+/// end a stream early or silently yield garbage (a wrong 7z key can decode to an empty stream).
+fn copy_entry(
+    src: &mut dyn Read,
+    target: &Path,
+    opts: &ExtractOptions,
+) -> Result<(u64, u32), CopyError> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(CopyError::Write)?;
     }
     let mut out = File::create(target).map_err(CopyError::Write)?;
     let mut buf = vec![0u8; 256 * 1024];
+    let mut total = 0u64;
+    let mut crc = crc32fast::Hasher::new();
     loop {
         if opts.is_cancelled() {
             return Err(CopyError::Cancelled);
@@ -35,9 +44,11 @@ fn copy_entry(src: &mut dyn Read, target: &Path, opts: &ExtractOptions) -> Resul
             Err(e) => return Err(CopyError::Read(e)),
         };
         out.write_all(&buf[..n]).map_err(CopyError::Write)?;
+        crc.update(&buf[..n]);
+        total += n as u64;
     }
     out.flush().map_err(CopyError::Write)?;
-    Ok(())
+    Ok((total, crc.finalize()))
 }
 
 enum CopyError {
@@ -100,11 +111,19 @@ pub(crate) fn extract_zip(
             continue;
         }
         let mode = entry.unix_mode();
+        let entry_encrypted = entry.encrypted();
         match copy_entry(&mut entry, &target, opts) {
-            Ok(()) => {}
+            Ok(_) => {}
             Err(CopyError::Cancelled) => return Err(ExtractError::Cancelled),
             Err(CopyError::Write(e)) => return Err(e.into()),
-            // Bad checksum, or garbage from decrypting/inflating with a wrong ZipCrypto key.
+            // ZipCrypto's 1-byte check lets ~1/256 wrong passwords through; they then fail
+            // inflate or the CRC. On an encrypted entry that means a wrong password.
+            Err(CopyError::Read(e))
+                if entry_encrypted && e.kind() == io::ErrorKind::InvalidData =>
+            {
+                return Err(ExtractError::WrongPassword);
+            }
+            // Bad checksum on a plain entry.
             Err(CopyError::Read(e)) if e.kind() == io::ErrorKind::InvalidData => {
                 return Err(ExtractError::CrcError { file: name });
             }
@@ -283,7 +302,21 @@ pub(crate) fn extract_sevenz(
             return Ok(true);
         }
         match copy_entry(reader, &target, opts) {
-            Ok(()) => {}
+            Ok((len, crc)) => {
+                // The decoder may stop early or yield garbage without erroring (a wrong key
+                // can decode to an empty LZMA2 stream), so verify size and CRC ourselves.
+                let bad_crc = entry.has_crc && u64::from(crc) != entry.crc;
+                if len != entry.size() || bad_crc {
+                    failure = Some(if encrypted {
+                        ExtractError::WrongPassword
+                    } else {
+                        ExtractError::CrcError {
+                            file: name.to_owned(),
+                        }
+                    });
+                    return Err(sevenz_rust2::Error::Other("size or crc mismatch".into()));
+                }
+            }
             Err(CopyError::Cancelled) => {
                 failure = Some(ExtractError::Cancelled);
                 return Err(sevenz_rust2::Error::Other("aborted".into()));
