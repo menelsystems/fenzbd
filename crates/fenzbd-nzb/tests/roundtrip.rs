@@ -54,12 +54,12 @@ fn file() -> impl Strategy<Value = NzbFile> {
                     uniq.push(g);
                 }
             }
-            NzbFile {
+            NzbFile::new(
                 poster,
                 date,
                 subject,
-                groups: uniq,
-                segments: numbers
+                uniq,
+                numbers
                     .into_iter()
                     .zip(sizes.into_iter().zip(ids))
                     .map(|(number, (bytes, message_id))| Segment {
@@ -68,7 +68,7 @@ fn file() -> impl Strategy<Value = NzbFile> {
                         message_id,
                     })
                     .collect(),
-            }
+            )
         })
 }
 
@@ -90,10 +90,15 @@ fn meta() -> impl Strategy<Value = Meta> {
 }
 
 fn nzb() -> impl Strategy<Value = Nzb> {
-    (meta(), proptest::collection::vec(file(), 1..5)).prop_map(|(meta, files)| Nzb {
-        meta,
-        files,
-        report: ParseReport::default(),
+    (meta(), proptest::collection::vec(file(), 1..5)).prop_map(|(meta, files)| {
+        let mut n = Nzb {
+            meta,
+            files,
+            md5sum: String::new(),
+            report: ParseReport::default(),
+        };
+        n.md5sum = n.compute_md5sum();
+        n
     })
 }
 
@@ -104,6 +109,8 @@ proptest! {
     fn parse_to_xml_roundtrip(n in nzb()) {
         let xml = n.to_xml();
         let back = Nzb::parse(xml.as_bytes()).unwrap();
+        // files that look like duplicates are legitimately dropped by the parser
+        prop_assume!(back.report.duplicate_files == 0);
         prop_assert_eq!(&back, &n);
         // and the writer is idempotent
         prop_assert_eq!(back.to_xml(), xml);
@@ -123,7 +130,7 @@ proptest! {
 }
 
 fn sample() -> Nzb {
-    Nzb {
+    let mut n = Nzb {
         meta: Meta {
             title: Some("A & B <title>".into()),
             passwords: vec!["p\"w".into()],
@@ -131,19 +138,22 @@ fn sample() -> Nzb {
             tags: vec!["t1".into()],
             other: vec![("x-k".into(), "v".into())],
         },
-        files: vec![NzbFile {
-            poster: "me <me@x>".into(),
-            date: 1_700_000_000,
-            subject: "\"a&b.bin\" yEnc (1/1)\nline2".into(),
-            groups: vec!["alt.binaries.test".into()],
-            segments: vec![Segment {
+        files: vec![NzbFile::new(
+            "me <me@x>".into(),
+            1_700_000_000,
+            "\"a&b.bin\" yEnc (1/1)\nline2".into(),
+            vec!["alt.binaries.test".into()],
+            vec![Segment {
                 number: 1,
                 bytes: 1234,
                 message_id: MessageId::new("abc$1@news.example").unwrap(),
             }],
-        }],
+        )],
+        md5sum: String::new(),
         report: ParseReport::default(),
-    }
+    };
+    n.md5sum = n.compute_md5sum();
+    n
 }
 
 #[test]

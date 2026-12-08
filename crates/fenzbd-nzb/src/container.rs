@@ -77,21 +77,43 @@ pub fn decode_container(
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(zip_err)?;
         let mut out = Vec::new();
         let mut budget = MAX_DECODED_SIZE;
+        let mut first_err = None;
         for i in 0..archive.len() {
-            let entry = archive.by_index(i).map_err(zip_err)?;
+            // A broken member is skipped like an unparsable NZB; only the size cap is fatal.
+            let entry = match archive.by_index(i) {
+                Ok(e) => e,
+                Err(e) => {
+                    tracing::warn!(index = i, error = %e, "skipping unreadable zip member");
+                    first_err.get_or_insert(zip_err(e));
+                    continue;
+                }
+            };
             if entry.is_dir() || !entry.name().to_ascii_lowercase().ends_with(".nzb") {
                 continue;
             }
             let name = basename(entry.name()).to_owned();
-            let data = read_limited(entry, "zip", budget)?;
-            budget -= data.len() as u64;
-            out.push((name, data));
+            match read_limited(entry, "zip", budget) {
+                Ok(data) => {
+                    budget -= data.len() as u64;
+                    out.push((name, data));
+                }
+                Err(e @ Error::TooLarge { .. }) => return Err(e),
+                Err(e) => {
+                    tracing::warn!(%name, error = %e, "skipping unreadable zip member");
+                    first_err.get_or_insert(e);
+                }
+            }
         }
         if out.is_empty() {
-            return Err(Error::NoNzbInArchive);
+            return Err(first_err.unwrap_or(Error::NoNzbInArchive));
         }
         Ok(out)
     } else {
+        if bytes.len() as u64 > MAX_DECODED_SIZE {
+            return Err(Error::TooLarge {
+                limit: MAX_DECODED_SIZE,
+            });
+        }
         Ok(vec![(hint.to_owned(), bytes.to_vec())])
     }
 }

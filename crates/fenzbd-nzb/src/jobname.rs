@@ -111,8 +111,11 @@ fn replace_illegal(s: &str, extra: &[char], windows: bool) -> String {
 }
 
 /// Make a file name safe: NFC-normalise, replace illegal characters with `_`, truncate to
-/// the length limit keeping the extension, lowercase a `.par2` extension. Never returns
-/// an empty string (`"unknown"` instead).
+/// the length limit keeping the extension, lowercase a `.par2` extension.
+///
+/// An empty input stays empty; any other input yields a non-empty single path component
+/// (`"unknown"` for blank input and for the unsafe names `.`, `..` and the job admin
+/// folder `__ADMIN__`, a divergence from sabnzbd which lets those through).
 pub fn sanitize_filename(name: &str, rules: &FsRules) -> String {
     if name.is_empty() {
         return String::new();
@@ -140,7 +143,35 @@ pub fn sanitize_filename(name: &str, rules: &FsRules) -> String {
     if ext.eq_ignore_ascii_case(".par2") {
         ext = ".par2".to_owned();
     }
-    base + &ext
+    let out = base + &ext;
+    if is_unsafe_component(&out) {
+        return "unknown".to_owned();
+    }
+    out
+}
+
+/// Name of the per-job admin folder that downloaded names must never point into.
+pub const JOB_ADMIN: &str = "__ADMIN__";
+
+fn is_unsafe_component(s: &str) -> bool {
+    s.is_empty() || s == "." || s == ".." || s.eq_ignore_ascii_case(JOB_ADMIN)
+}
+
+/// Sanitise a relative path whose parts are separated by `/` (par2 names may point into
+/// sub-directories). Each part is sanitised on its own; empty, `.`, `..` and admin-folder
+/// parts are dropped, so the result is always local to the job folder. Returns
+/// `"unknown"` when nothing is left. The result uses `/` separators.
+pub fn sanitize_path(name: &str, rules: &FsRules) -> String {
+    let parts: Vec<String> = name
+        .split('/')
+        .filter(|p| !is_unsafe_component(p.trim()))
+        .map(|p| sanitize_filename(p, rules))
+        .collect();
+    if parts.is_empty() {
+        "unknown".to_owned()
+    } else {
+        parts.join("/")
+    }
 }
 
 /// Make a job folder name safe: like [`sanitize_filename`] but `:` and `"` are always
@@ -443,6 +474,29 @@ mod tests {
         assert_eq!(sanitize_filename("x.Rar", &r), "x.Rar");
         // NFC normalisation: e + combining acute -> e-acute
         assert_eq!(sanitize_filename("e\u{301}.txt", &r), "\u{e9}.txt");
+    }
+
+    #[test]
+    fn unsafe_names_are_neutralised() {
+        let r = unix();
+        for n in [".", "..", "__ADMIN__", "__admin__", " .. "] {
+            assert_eq!(sanitize_filename(n, &r), "unknown", "{n:?}");
+        }
+        assert_eq!(sanitize_filename("...", &r), "...");
+    }
+
+    #[test]
+    fn subpath_sanitising() {
+        let r = unix();
+        assert_eq!(sanitize_path("a/b/c.txt", &r), "a/b/c.txt");
+        assert_eq!(sanitize_path("/abs/../../x/./y", &r), "abs/x/y");
+        assert_eq!(sanitize_path("__ADMIN__/pickle", &r), "pickle");
+        assert_eq!(sanitize_path("a/__admin__/b", &r), "a/b");
+        assert_eq!(sanitize_path("", &r), "unknown");
+        assert_eq!(sanitize_path("../..", &r), "unknown");
+        assert_eq!(sanitize_path("a\0b/c:d", &r), "a_b/c:d");
+        assert_eq!(sanitize_path("x/Y.PAR2", &r), "x/Y.par2");
+        assert_eq!(sanitize_path("dir/ /f", &r), "dir/f");
     }
 
     #[test]

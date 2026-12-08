@@ -1,6 +1,7 @@
 //! The in-memory NZB model.
 
 use std::fmt;
+use std::sync::OnceLock;
 
 use crate::subject;
 
@@ -54,7 +55,10 @@ pub struct Segment {
 }
 
 /// A `<file>` element: one posted file made of segments.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Build with [`NzbFile::new`]. The derived filename and kind are computed on first use
+/// and cached, so do not mutate `subject` after calling [`filename`](Self::filename).
+#[derive(Debug, Clone)]
 pub struct NzbFile {
     /// Poster (`From:`), may be empty.
     pub poster: String,
@@ -66,9 +70,58 @@ pub struct NzbFile {
     pub groups: Vec<String>,
     /// Segments, de-duplicated by number and sorted ascending.
     pub segments: Vec<Segment>,
+    derived: OnceLock<Derived>,
 }
 
+#[derive(Debug, Clone)]
+struct Derived {
+    filename: String,
+    kind: subject::FileKind,
+}
+
+impl PartialEq for NzbFile {
+    fn eq(&self, o: &Self) -> bool {
+        self.poster == o.poster
+            && self.date == o.date
+            && self.subject == o.subject
+            && self.groups == o.groups
+            && self.segments == o.segments
+    }
+}
+
+impl Eq for NzbFile {}
+
 impl NzbFile {
+    /// Construct a file; `segments` should be sorted and unique by number.
+    pub fn new(
+        poster: String,
+        date: i64,
+        subject: String,
+        groups: Vec<String>,
+        segments: Vec<Segment>,
+    ) -> Self {
+        Self {
+            poster,
+            date,
+            subject,
+            groups,
+            segments,
+            derived: OnceLock::new(),
+        }
+    }
+
+    fn derived(&self) -> &Derived {
+        self.derived.get_or_init(|| {
+            let mut filename =
+                crate::sanitize_filename(self.raw_filename(), &crate::FsRules::default());
+            if filename.is_empty() {
+                filename = "unknown".to_owned();
+            }
+            let kind = subject::FileKind::from_filename(&filename);
+            Derived { filename, kind }
+        })
+    }
+
     /// Sum of the encoded segment sizes.
     pub fn total_bytes(&self) -> u64 {
         self.segments.iter().map(|s| s.bytes).sum()
@@ -98,14 +151,22 @@ impl NzbFile {
         subject::filename_from_subject(&self.subject)
     }
 
-    /// Filename guessed from the subject and made safe for the local filesystem.
-    pub fn filename(&self) -> String {
-        crate::sanitize_filename(self.raw_filename(), &crate::FsRules::default())
+    /// Filename guessed from the subject and made safe to join onto a job directory:
+    /// never empty, `.`, `..` or the admin folder name (those become `unknown`).
+    /// Computed once and cached.
+    pub fn filename(&self) -> &str {
+        &self.derived().filename
     }
 
-    /// Classification derived from [`filename`](Self::filename).
+    /// Classification derived from [`filename`](Self::filename) (cached).
     pub fn kind(&self) -> subject::FileKind {
-        subject::FileKind::from_filename(&self.filename())
+        self.derived().kind
+    }
+
+    /// True when the filename contains `.par2` anywhere (case-insensitive); sabnzbd uses
+    /// this for its par2 byte accounting, so it also matches obfuscated `x.par2.1` names.
+    pub fn has_par2_in_name(&self) -> bool {
+        self.filename().to_ascii_lowercase().contains(".par2")
     }
 
     /// True for any `.par2` file (index or volume).
@@ -124,7 +185,7 @@ impl NzbFile {
     /// Key giving sabnzbd's download order: mini-par2 first, then data files grouped
     /// by release (main rar before its volumes), then par2 volumes, ties by name.
     pub fn download_order_key(&self) -> subject::DownloadOrderKey {
-        subject::download_order_key(&self.filename())
+        subject::download_order_key(self.filename())
     }
 }
 
@@ -162,6 +223,9 @@ pub struct ParseReport {
     pub bad_segments: u32,
     /// Files dropped because no valid segment was left.
     pub empty_files: u32,
+    /// Files dropped as duplicates of an earlier file (same size or segment count, same
+    /// first article).
+    pub duplicate_files: u32,
 }
 
 /// A parsed NZB document.
@@ -171,6 +235,11 @@ pub struct Nzb {
     pub meta: Meta,
     /// Files in document order.
     pub files: Vec<NzbFile>,
+    /// Hex MD5 over the raw text of every well-formed segment id in document order
+    /// (including dropped duplicates and bad sizes), identical to sabnzbd's `md5sum`;
+    /// used for duplicate detection. Empty for NZBs built in memory
+    /// (see [`compute_md5sum`](Self::compute_md5sum)).
+    pub md5sum: String,
     /// What the parser had to repair; all zero for NZBs built in memory.
     pub report: ParseReport,
 }
@@ -214,19 +283,33 @@ impl Nzb {
         v.into_iter().map(|(_, f)| f).collect()
     }
 
-    /// Hex MD5 over all message-ids in order: a stable identity for duplicate detection.
-    pub fn fingerprint(&self) -> String {
-        use md5::{Digest, Md5};
-        use std::fmt::Write;
-        let mut h = Md5::new();
+    /// Hex MD5 over the kept segments' message-ids in order. Equals [`md5sum`](Self::md5sum)
+    /// for a clean parsed NZB; use it to fill `md5sum` on NZBs built in memory.
+    pub fn compute_md5sum(&self) -> String {
+        use md5::Digest;
+        let mut h = md5::Md5::new();
         for s in self.files.iter().flat_map(|f| &f.segments) {
             h.update(s.message_id.as_str().as_bytes());
         }
-        h.finalize()
-            .iter()
-            .fold(String::with_capacity(32), |mut acc, b| {
-                let _ = write!(acc, "{b:02x}");
-                acc
-            })
+        hex(&h.finalize())
     }
+
+    /// Bytes in files whose name contains `.par2`.
+    pub fn par2_bytes(&self) -> u64 {
+        self.files
+            .iter()
+            .filter(|f| f.has_par2_in_name())
+            .map(NzbFile::total_bytes)
+            .sum()
+    }
+}
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut acc, b| {
+            let _ = write!(acc, "{b:02x}");
+            acc
+        })
 }

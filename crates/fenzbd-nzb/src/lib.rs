@@ -20,7 +20,7 @@
 //! assert_eq!(nzb.meta.password(), Some("hunter2"));
 //! assert_eq!(nzb.files[0].filename(), "movie.part1.rar");
 //! assert_eq!(nzb.total_bytes(), 1900);
-//! assert_eq!(Nzb::parse(nzb.to_xml().as_bytes()).unwrap(), nzb);
+//! assert_eq!(Nzb::parse(nzb.to_xml().as_bytes()).unwrap().files, nzb.files);
 //!
 //! let job = JobName::from_filename("Some.Show{{pw}}.nzb");
 //! assert_eq!((job.name.as_str(), job.password.as_deref()), ("Some.Show", Some("pw")));
@@ -51,8 +51,8 @@ mod write;
 pub use container::{MAX_DECODED_SIZE, decode_container};
 pub use error::Error;
 pub use jobname::{
-    DEFAULT_FILE_MAX, DEFAULT_FOLDER_MAX, FsRules, JobName, sanitize_filename, sanitize_foldername,
-    scan_password,
+    DEFAULT_FILE_MAX, DEFAULT_FOLDER_MAX, FsRules, JOB_ADMIN, JobName, sanitize_filename,
+    sanitize_foldername, sanitize_path, scan_password,
 };
 pub use model::{MessageId, Meta, Nzb, NzbFile, ParseReport, Segment};
 pub use subject::{DownloadOrderKey, FileKind, Par2Volume, filename_from_subject};

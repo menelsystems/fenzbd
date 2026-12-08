@@ -18,7 +18,7 @@ static RE_BASIC: LazyLock<Regex> = LazyLock::new(|| {
 
 #[allow(clippy::expect_used)] // constant pattern, covered by tests
 static RE_PAR2_VOL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\.vol(\d+)([+-])(\d+)\.par2$").expect("valid regex"));
+    LazyLock::new(|| Regex::new(r"(?i)\.vol(\d*)[+-](\d*)\.par2$").expect("valid regex"));
 
 #[allow(clippy::expect_used)] // constant pattern, covered by tests
 static RE_RAR: LazyLock<Regex> = LazyLock::new(|| {
@@ -72,9 +72,10 @@ pub fn filename_from_subject(subject: &str) -> &str {
 pub struct Par2Volume {
     /// Index of the first recovery block.
     pub first_block: u32,
-    /// Number of recovery blocks in the volume. For the legacy `vol001-003` range
-    /// spelling this is `end - start + 1`.
-    pub blocks: u32,
+    /// Number of recovery blocks named in the file name (as sabnzbd reads it, also for the
+    /// legacy `vol001-003` spelling); `None` when the name does not say (`vol01-`,
+    /// `vol-01`), in which case it must come from the file contents.
+    pub blocks: Option<u32>,
 }
 
 /// Coarse classification of a file by name, used for ordering and job-type decisions.
@@ -108,15 +109,17 @@ impl FileKind {
         if lower.ends_with(".par2") {
             return match RE_PAR2_VOL.captures(&lower) {
                 Some(c) => {
-                    let first = c[1].parse().unwrap_or(u32::MAX);
-                    let second: u32 = c[3].parse().unwrap_or(u32::MAX);
-                    let blocks = if &c[2] == "+" {
-                        second
+                    let num = |m: &str| m.parse::<u32>().ok();
+                    // `volXX+YY`: start XX, YY blocks. `vol-YY` has no start: YY is the
+                    // block count in sabnzbd's naming, stored as the start like sabnzbd.
+                    // An empty count (`vol01-`) means "unknown from the name".
+                    let (first_block, blocks) = if c[1].is_empty() {
+                        (num(&c[2]).unwrap_or(0), None)
                     } else {
-                        second.saturating_sub(first).saturating_add(1)
+                        (num(&c[1]).unwrap_or(u32::MAX), num(&c[2]))
                     };
                     Self::Par2Volume(Par2Volume {
-                        first_block: first,
+                        first_block,
                         blocks,
                     })
                 }
@@ -284,24 +287,38 @@ mod tests {
             FileKind::from_filename("a.vol000+01.par2"),
             Par2Volume(super::Par2Volume {
                 first_block: 0,
-                blocks: 1
+                blocks: Some(1)
             })
         );
         assert_eq!(
             FileKind::from_filename("a.VOL015+16.PAR2"),
             Par2Volume(super::Par2Volume {
                 first_block: 15,
-                blocks: 16
+                blocks: Some(16)
             })
         );
         assert_eq!(
             FileKind::from_filename("a.vol001-003.par2"),
             Par2Volume(super::Par2Volume {
                 first_block: 1,
-                blocks: 3
+                blocks: Some(3)
             })
         );
         assert_eq!(FileKind::from_filename("a.vol.par2"), Par2Index);
+        assert_eq!(
+            FileKind::from_filename("a.vol-01.par2"),
+            Par2Volume(super::Par2Volume {
+                first_block: 1,
+                blocks: None
+            })
+        );
+        assert_eq!(
+            FileKind::from_filename("a.vol01-.par2"),
+            Par2Volume(super::Par2Volume {
+                first_block: 1,
+                blocks: None
+            })
+        );
         assert_eq!(FileKind::from_filename("a.part01.rar"), Rar);
         assert_eq!(FileKind::from_filename("a.r00"), Rar);
         assert_eq!(FileKind::from_filename("a.7z"), SevenZip);

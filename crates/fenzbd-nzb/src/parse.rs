@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252};
+use md5::{Digest, Md5};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
@@ -125,6 +126,7 @@ enum Ctx {
 struct Parser {
     default_date: i64,
     nzb: Nzb,
+    md5: Md5,
     file: Option<FileBuilder>,
     ctx: Ctx,
     text: String,
@@ -205,13 +207,19 @@ impl Parser {
                         tracing::info!(subject = %f.subject, "no valid articles in NZB file, skipping");
                         self.nzb.report.empty_files += 1;
                     } else {
-                        self.nzb.files.push(NzbFile {
-                            poster: f.poster,
-                            date: f.date,
-                            subject: f.subject,
-                            groups: f.groups,
-                            segments: f.segments.into_values().collect(),
-                        });
+                        let file = NzbFile::new(
+                            f.poster,
+                            f.date,
+                            f.subject,
+                            f.groups,
+                            f.segments.into_values().collect(),
+                        );
+                        if self.nzb.files.iter().any(|o| same_file(o, &file)) {
+                            tracing::info!(subject = %file.subject, "file occurs twice in NZB, skipping");
+                            self.nzb.report.duplicate_files += 1;
+                        } else {
+                            self.nzb.files.push(file);
+                        }
                     }
                 }
             }
@@ -239,6 +247,11 @@ impl Parser {
 
     fn add_segment(&mut self, a: &SegmentAttrs, text: &str) {
         let report: &mut ParseReport = &mut self.nzb.report;
+        // sabnzbd hashes the raw text of every segment whose attributes parse, before the
+        // duplicate and size checks.
+        if a.number.is_some() && a.bytes.is_some() && !text.is_empty() {
+            self.md5.update(text.as_bytes());
+        }
         let Some(file) = &mut self.file else { return };
         let (Some(number), Some(bytes), Some(id)) = (a.number, a.bytes, MessageId::new(text))
         else {
@@ -269,6 +282,13 @@ impl Parser {
     }
 }
 
+/// sabnzbd's `NzbFile.__eq__`: same size or segment count, and the same first article.
+fn same_file(a: &NzbFile, b: &NzbFile) -> bool {
+    let first = |f: &NzbFile| f.segments.first().map(|s| s.message_id.clone());
+    (a.total_bytes() == b.total_bytes() || a.segments.len() == b.segments.len())
+        && first(a) == first(b)
+}
+
 fn xml_err(reader: &Reader<&[u8]>, e: impl std::fmt::Display) -> Error {
     Error::Xml {
         position: reader.buffer_position(),
@@ -283,6 +303,7 @@ pub(crate) fn parse_plain(bytes: &[u8], default_date: i64) -> Result<Nzb, Error>
     let mut p = Parser {
         default_date,
         nzb: Nzb::default(),
+        md5: Md5::new(),
         file: None,
         ctx: Ctx::None,
         text: String::new(),
@@ -336,6 +357,7 @@ pub(crate) fn parse_plain(bytes: &[u8], default_date: i64) -> Result<Nzb, Error>
     if p.nzb.files.is_empty() {
         return Err(Error::NoFiles);
     }
+    p.nzb.md5sum = crate::model::hex(&p.md5.finalize());
     Ok(p.nzb)
 }
 

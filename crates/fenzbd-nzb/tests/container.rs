@@ -154,3 +154,44 @@ fn corrupt_containers() {
         Err(Error::Decompress { kind: "zip", .. })
     ));
 }
+
+#[test]
+fn gzip_bomb_hits_the_size_cap() {
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    let chunk = vec![0u8; 1 << 20];
+    for _ in 0..=(fenzbd_nzb::MAX_DECODED_SIZE >> 20) {
+        e.write_all(&chunk).unwrap();
+    }
+    let gz = e.finish().unwrap();
+    assert!(gz.len() < 4 << 20);
+    assert!(matches!(
+        decode_container(&gz, Some("bomb.nzb.gz")),
+        Err(Error::TooLarge { .. })
+    ));
+    assert!(matches!(Nzb::parse(&gz), Err(Error::TooLarge { .. })));
+}
+
+#[test]
+fn oversized_plain_input_is_rejected() {
+    let big = vec![b' '; fenzbd_nzb::MAX_DECODED_SIZE as usize + 1];
+    assert!(matches!(
+        decode_container(&big, None),
+        Err(Error::TooLarge { .. })
+    ));
+}
+
+#[test]
+fn zip_skips_unreadable_members() {
+    let mut z = zip(&[
+        ("bad.nzb", sample("bad").as_bytes()),
+        ("good.nzb", sample("good").as_bytes()),
+    ]);
+    // Corrupt the first member's compressed data (just after its 30+name-byte header).
+    let pos = 30 + "bad.nzb".len() + 4;
+    for b in &mut z[pos..pos + 8] {
+        *b ^= 0xff;
+    }
+    let all = parse_container(&z, None).unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].0, "good.nzb");
+}

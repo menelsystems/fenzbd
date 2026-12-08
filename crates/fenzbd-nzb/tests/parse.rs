@@ -245,7 +245,7 @@ fn missing_subject_and_date() {
     assert_eq!(nzb.files[0].subject, "");
     assert_eq!(nzb.files[0].date, 1234);
     assert_eq!(nzb.files[0].poster, "");
-    assert_eq!(nzb.files[0].filename(), "");
+    assert_eq!(nzb.files[0].filename(), "unknown");
 }
 
 #[test]
@@ -294,10 +294,13 @@ fn derived_helpers() {
         .collect();
     assert_eq!(order, ["a.par2", "c.part01.rar", "b.vol000+01.par2"]);
     assert!(nzb.files[0].is_par2());
-    assert_eq!(nzb.files[0].par2_volume().unwrap().blocks, 1);
+    assert_eq!(nzb.files[0].par2_volume().unwrap().blocks, Some(1));
     assert!(!nzb.files[1].is_par2());
-    assert_eq!(nzb.fingerprint().len(), 32);
-    assert_eq!(nzb.fingerprint(), parse(&xml).fingerprint());
+    assert_eq!(nzb.md5sum.len(), 32);
+    assert_eq!(nzb.md5sum, nzb.compute_md5sum());
+    assert_eq!(nzb.par2_bytes(), 10);
+    assert!(nzb.files[0].has_par2_in_name());
+    assert!(!nzb.files[1].has_par2_in_name());
     assert_eq!(Nzb::default().average_date(), None);
 }
 
@@ -373,4 +376,90 @@ fn container_api_reports_first_error_when_nothing_parses() {
         parse_container(b"<oops", Some("x.nzb")),
         Err(Error::Xml { .. })
     ));
+}
+
+fn md5_hex(s: &str) -> String {
+    use md5::{Digest, Md5};
+    Md5::digest(s.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[test]
+fn md5sum_matches_sabnzbd_semantics() {
+    // Raw (un-normalised) text of every segment with parsable attributes, in document
+    // order, including duplicates, bad sizes and files that end up empty.
+    let f1 = file(
+        "one.bin",
+        &(seg(1, 10, "&lt;a@b&gt;")
+            + &seg(1, 10, "&lt;a@b&gt;")
+            + &seg(2, 0, "bad@x")
+            + r#"<segment bytes="x" number="3">notcounted@x</segment>"#
+            + r#"<segment number="9">nobytes@x</segment>"#
+            + &seg(4, 5, " d@x ")),
+    );
+    let f2 = file("two.bin", &seg(1, 0, "e@x"));
+    let nzb = parse(&nzb_xml(&(f1 + &f2)));
+    assert_eq!(nzb.files.len(), 1);
+    assert_eq!(nzb.report.empty_files, 1);
+    assert_eq!(nzb.md5sum, md5_hex("<a@b><a@b>bad@x d@x e@x"));
+    // kept ids are normalised, so compute_md5sum differs here
+    assert_ne!(nzb.md5sum, nzb.compute_md5sum());
+}
+
+#[test]
+fn duplicate_files_are_dropped() {
+    let a = file("a.bin", &(seg(1, 10, "f1@x") + &seg(2, 10, "f2@x")));
+    // same size, same first id, different subject -> duplicate
+    let same_size = file("a2.bin", &(seg(1, 10, "f1@x") + &seg(2, 10, "other@x")));
+    // same segment count, different size, same first id -> duplicate
+    let same_count = file("a3.bin", &(seg(1, 11, "f1@x") + &seg(2, 11, "o2@x")));
+    // different size and count, same first id -> kept
+    let differs = file("a4.bin", &seg(1, 10, "f1@x"));
+    // same size and count, different first id -> kept
+    let other_first = file("a5.bin", &(seg(1, 10, "g1@x") + &seg(2, 10, "f2@x")));
+    let nzb = parse(&nzb_xml(
+        &[a, same_size, same_count, differs, other_first].concat(),
+    ));
+    let subjects: Vec<_> = nzb.files.iter().map(|f| f.subject.as_str()).collect();
+    assert_eq!(subjects, ["a.bin", "a4.bin", "a5.bin"]);
+    assert_eq!(nzb.report.duplicate_files, 2);
+}
+
+#[test]
+fn filename_is_always_safe_to_join() {
+    for subject in [
+        "&quot;..&quot;",
+        "&quot;.&quot;",
+        "&quot;__ADMIN__&quot;",
+        "&quot;__admin__&quot;",
+        "&quot;   &quot;",
+        "",
+        "..",
+        "&quot;a/../..&quot;",
+    ] {
+        let xml = nzb_xml(&file(subject, &seg(1, 5, "i@x")));
+        let nzb = parse(&xml);
+        let name = nzb.files[0].filename();
+        assert!(
+            !matches!(name, "" | "." | "..")
+                && !name.contains('/')
+                && !name.eq_ignore_ascii_case("__ADMIN__"),
+            "subject {subject:?} gave {name:?}"
+        );
+    }
+}
+
+#[test]
+fn lone_angle_brackets_in_message_ids() {
+    let segs = seg(1, 5, "&lt;lone@x") + &seg(2, 5, "lone2@x&gt;") + &seg(3, 5, "&lt;&gt;");
+    let nzb = parse(&nzb_xml(&file("x.bin", &segs)));
+    let ids: Vec<_> = nzb.files[0]
+        .segments
+        .iter()
+        .map(|s| s.message_id.as_str())
+        .collect();
+    assert_eq!(ids, ["lone@x", "lone2@x"]);
+    assert_eq!(nzb.report.bad_segments, 1);
 }
