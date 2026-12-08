@@ -6,6 +6,19 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+crc32fast.workspace = true
+sevenz-rust2 = "0.20.2"
+tempfile.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+zip = "7.3.0"
+
+[features]
+# Test-fixture writers (RAR5 STORE, zip, 7z). Enabled for this crate's own tests.
+fixtures = []
+
+[dev-dependencies]
+fenzbd-archive = { path = ".", features = ["fixtures"] }
 
 [lints]
 workspace = true
