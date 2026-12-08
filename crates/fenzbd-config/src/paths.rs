@@ -169,12 +169,11 @@ pub fn real_path(loc: &Path, path: &Path) -> PathBuf {
     if text.is_empty() {
         return normalize(loc);
     }
-    if !cfg!(windows) {
-        if let Some(rest) = text.strip_prefix("~/") {
-            if let Some(h) = home_dir() {
-                return normalize(&h.join(rest));
-            }
-        }
+    if !cfg!(windows)
+        && let Some(rest) = text.strip_prefix("~/")
+        && let Some(h) = home_dir()
+    {
+        return normalize(&h.join(rest));
     }
     let p = Path::new(text);
     if p.is_absolute() {

@@ -53,14 +53,36 @@ fn read_doc(path: &Path) -> Result<Option<std::result::Result<Document, Error>>>
     }
 }
 
+/// Follow a chain of symlinks (also dangling ones) to the final path.
+fn resolve_symlinks(path: &Path) -> PathBuf {
+    let mut cur = path.to_path_buf();
+    for _ in 0..32 {
+        match fs::read_link(&cur) {
+            Ok(target) => {
+                cur = if target.is_absolute() {
+                    target
+                } else {
+                    cur.parent().map_or(target.clone(), |p| p.join(&target))
+                };
+            }
+            Err(_) => break,
+        }
+    }
+    cur
+}
+
 /// Write `contents` to `path` atomically: copy the current file to `.bak`,
 /// write a temp file in the same directory, fsync it, rename it over `path`
-/// and fsync the directory. New files are created with mode 0600.
+/// and fsync the directory. New files are created with mode 0600. A symlink at
+/// `path` is followed: the target is replaced and the link is kept.
 ///
 /// # Errors
 /// [`Error::Io`] when any step fails; the original file is left intact.
 pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
-    let existing = fs::metadata(path).ok();
+    // Write through symlinks: replace the file the link points at, not the link.
+    let resolved = resolve_symlinks(path);
+    let path = resolved.as_path();
+    let existing = fs::metadata(path).ok().filter(fs::Metadata::is_file);
     #[cfg(unix)]
     if let Some(meta) = &existing {
         use std::os::unix::fs::PermissionsExt;
@@ -216,12 +238,13 @@ impl ConfigStore {
     }
 
     /// Edit the config: `f` mutates a copy which is normalised and validated,
-    /// written to disk and then published. On any error nothing changes.
+    /// written to disk and then published. If `f` returns `Err`, or anything later
+    /// fails, nothing is written or published.
     ///
     /// # Errors
     /// [`Error::Locked`] when `misc.config_lock` is set (see [`ConfigStore::update_unlocked`]),
     /// [`Error::Invalid`] when validation fails, or write errors.
-    pub fn update<R>(&self, f: impl FnOnce(&mut Config) -> R) -> Result<R> {
+    pub fn update<R>(&self, f: impl FnOnce(&mut Config) -> Result<R>) -> Result<R> {
         self.update_inner(f, true)
     }
 
@@ -230,18 +253,23 @@ impl ConfigStore {
     ///
     /// # Errors
     /// As [`ConfigStore::update`] except for the lock.
-    pub fn update_unlocked<R>(&self, f: impl FnOnce(&mut Config) -> R) -> Result<R> {
+    pub fn update_unlocked<R>(&self, f: impl FnOnce(&mut Config) -> Result<R>) -> Result<R> {
         self.update_inner(f, false)
     }
 
-    fn update_inner<R>(&self, f: impl FnOnce(&mut Config) -> R, respect_lock: bool) -> Result<R> {
+    fn update_inner<R>(
+        &self,
+        f: impl FnOnce(&mut Config) -> Result<R>,
+        respect_lock: bool,
+    ) -> Result<R> {
         let mut doc_guard = lock(&self.doc);
         let old = self.get();
         if respect_lock && old.is_locked() {
             return Err(Error::Locked);
         }
         let mut new = (*old).clone();
-        let r = f(&mut new);
+        // All-or-nothing: an error from the closure discards the edited copy.
+        let r = f(&mut new)?;
         new.normalize();
         new.validate()?;
         if new != *old {
@@ -303,7 +331,7 @@ impl ConfigStore {
     ) -> Result<Json> {
         let is_item = crate::config::ITEM_SECTIONS.contains(&section);
         let name = keyword.or_else(|| params.get("name").map(String::as_str));
-        let shown = self.update(|cfg| -> Result<Option<String>> {
+        let shown = self.update(|cfg| {
             if is_item {
                 let n = name.ok_or(Error::UnknownItem)?;
                 cfg.set_item(section, n, params)?;
@@ -318,7 +346,7 @@ impl ConfigStore {
                 cfg.set_option(section, k, v)?;
                 Ok(None)
             }
-        })??;
+        })?;
         Ok(self
             .get()
             .get_config_json(Some(section), shown.as_deref().or(keyword), true))
@@ -333,7 +361,7 @@ impl ConfigStore {
         keywords: impl IntoIterator<Item = &'a str>,
     ) -> Result<()> {
         let keywords: Vec<&str> = keywords.into_iter().collect();
-        self.update(|cfg| keywords.iter().try_for_each(|k| cfg.reset_option(k)))?
+        self.update(|cfg| keywords.iter().try_for_each(|k| cfg.reset_option(k)))
     }
 
     /// `mode=del_config`.
@@ -341,6 +369,6 @@ impl ConfigStore {
     /// # Errors
     /// [`Error::Locked`], [`Error::NotImplemented`] or write errors.
     pub fn del_config(&self, section: &str, keyword: &str) -> Result<()> {
-        self.update(|cfg| cfg.delete_item(section, keyword))?
+        self.update(|cfg| cfg.delete_item(section, keyword))
     }
 }

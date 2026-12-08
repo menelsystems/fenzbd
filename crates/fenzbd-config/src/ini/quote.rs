@@ -13,6 +13,16 @@ const WSPACE_PLUS: &[char] = &[' ', '\r', '\n', '\u{b}', '\t', '\'', '"'];
 /// # Errors
 /// [`Error::Unquotable`] when no quoting style can represent the text.
 pub fn quote_value(v: &Value) -> Result<String> {
+    let text = quote_unchecked(v)?;
+    // Never emit something that would not read back as the same value.
+    let back = super::Document::parse(&format!("k = {text}\n"));
+    match back {
+        Ok(doc) if doc.root().get("k") == Some(v) => Ok(text),
+        _ => Err(Error::Unquotable(v.to_joined())),
+    }
+}
+
+fn quote_unchecked(v: &Value) -> Result<String> {
     match v {
         Value::Str(s) => quote_str(s, true),
         Value::List(l) => match l.as_slice() {
@@ -75,5 +85,15 @@ fn triple_quote(value: &str) -> Result<String> {
         Ok(format!("'''{value}'''"))
     } else {
         Ok(format!("\"\"\"{value}\"\"\""))
+    }
+}
+
+/// Quote a key or section name: like a list element, and additionally whenever
+/// it contains `=`, `#`, `[` or `]` (which would confuse the line grammar).
+pub(super) fn quote_key(key: &str) -> Result<String> {
+    if key.contains(['=', '#', '[', ']']) {
+        single_quote(key)
+    } else {
+        quote_str(key, false)
     }
 }

@@ -16,7 +16,10 @@
 //! let dir = tempfile::tempdir().unwrap();
 //! let store = fenzbd_config::ConfigStore::open(dir.path().join("sabnzbd.ini"))?;
 //! assert_eq!(store.get().misc.port, 8080);
-//! store.update(|cfg| cfg.misc.port = 9090)?;
+//! store.update(|cfg| {
+//!     cfg.misc.port = 9090;
+//!     Ok(())
+//! })?;
 //! assert_eq!(store.get().misc.port, 9090);
 //! # Ok(()) }
 //! ```
@@ -46,6 +49,7 @@ pub mod kind;
 mod password;
 mod paths;
 mod schema;
+mod secret;
 mod store;
 mod types;
 pub mod units;
@@ -66,5 +70,6 @@ pub use schema::{
     AcenterConfig, AppriseConfig, LoggingConfig, MiscConfig, NcenterConfig, NscriptConfig,
     NtfosdConfig, ProwlConfig, PushbulletConfig, PushoverConfig,
 };
+pub use secret::Secret;
 pub use store::{ConfigStore, write_atomic};
 pub use types::{FilterType, PostProc, Priority, RssFilter, SortType, SslVerify};

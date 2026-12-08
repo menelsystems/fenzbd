@@ -71,9 +71,9 @@ option_struct! {
             /// `inet_exposure`; default `0`; spec constraints: protect=True (cfg.py:442).
             inet_exposure: Int = 0, protect();
             /// `api_key`; default `create_api_key()`; generated (uuid4 hex) on first load when empty (cfg.py:443).
-            api_key: Str = "";
+            api_key: SecretStr = "";
             /// `nzb_key`; default `create_api_key()`; generated (uuid4 hex) on first load when empty (cfg.py:444).
-            nzb_key: Str = "";
+            nzb_key: SecretStr = "";
             /// `socks5_proxy_url`; default `""` (cfg.py:445).
             socks5_proxy_url: Str = "";
             /// `permissions`; default `""`; spec constraints: validation=validate_permissions (cfg.py:450).
@@ -501,7 +501,7 @@ option_struct! {
             /// `prowl_cats`; default `['*']` (cfg.py:691).
             prowl_cats: List = &["*"];
             /// `prowl_apikey`; default `""` (cfg.py:692).
-            prowl_apikey: Str = "";
+            prowl_apikey: SecretStr = "";
             /// `prowl_prio_startup`; default `-3` (cfg.py:693).
             prowl_prio_startup: Int = -3;
             /// `prowl_prio_download`; default `-3` (cfg.py:694).
@@ -537,9 +537,9 @@ option_struct! {
     pub struct PushoverConfig {
         options {
             /// `pushover_token`; default `""` (cfg.py:708).
-            pushover_token: Str = "";
+            pushover_token: SecretStr = "";
             /// `pushover_userkey`; default `""` (cfg.py:709).
-            pushover_userkey: Str = "";
+            pushover_userkey: SecretStr = "";
             /// `pushover_device`; default `""` (cfg.py:710).
             pushover_device: Str = "";
             /// `pushover_emergency_expire`; default `3600` (cfg.py:711).
@@ -589,7 +589,7 @@ option_struct! {
             /// `pushbullet_cats`; default `['*']` (cfg.py:731).
             pushbullet_cats: List = &["*"];
             /// `pushbullet_apikey`; default `""` (cfg.py:732).
-            pushbullet_apikey: Str = "";
+            pushbullet_apikey: SecretStr = "";
             /// `pushbullet_device`; default `""` (cfg.py:733).
             pushbullet_device: Str = "";
             /// `pushbullet_prio_startup`; default `0` (cfg.py:734).
@@ -631,7 +631,7 @@ option_struct! {
             /// `apprise_cats`; default `['*']` (cfg.py:750).
             apprise_cats: List = &["*"];
             /// `apprise_urls`; default `""` (cfg.py:751).
-            apprise_urls: Str = "";
+            apprise_urls: SecretStr = "";
             /// `apprise_target_startup`; default `""` (cfg.py:752).
             apprise_target_startup: Str = "";
             /// `apprise_target_startup_enable`; default `0` (cfg.py:753).

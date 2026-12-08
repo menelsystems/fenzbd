@@ -87,6 +87,8 @@ pub struct Section {
     sections: Vec<Section>,
     /// Comment lines after the last entry of the document (root only).
     trailing: Vec<String>,
+    /// New lines written into this section end in `\r\n` (file uses CRLF).
+    cr: bool,
 }
 
 impl Section {
@@ -101,6 +103,7 @@ impl Section {
             entries: Vec::new(),
             sections: Vec::new(),
             trailing: Vec::new(),
+            cr: false,
         }
     }
 
@@ -119,7 +122,11 @@ impl Section {
     /// Value of `key`, if present.
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&Value> {
-        self.entries.iter().find(|e| e.key == key).map(|e| &e.value)
+        self.entries
+            .iter()
+            .rev()
+            .find(|e| e.key == key)
+            .map(|e| &e.value)
     }
 
     /// Does the key exist?
@@ -151,11 +158,15 @@ impl Section {
     /// # Errors
     /// [`Error::Unquotable`] if the value cannot be represented.
     pub fn set(&mut self, key: &str, value: Value) -> Result<()> {
-        if let Some(e) = self.entries.iter_mut().find(|e| e.key == key) {
+        // With duplicate keys the last one is the effective one.
+        if let Some(e) = self.entries.iter_mut().rev().find(|e| e.key == key) {
             if e.value == value {
                 return Ok(());
             }
-            let line = format_entry(&e.indent, key, &value, e.comment.as_deref())?;
+            let mut line = format_entry(&e.indent, key, &value, e.comment.as_deref())?;
+            if e.raw.ends_with('\r') {
+                line.push('\r');
+            }
             e.value = value;
             e.raw = line;
             return Ok(());
@@ -166,7 +177,10 @@ impl Section {
             .map(|e| e.indent.clone())
             .or_else(|| self.sections.first().map(|s| s.indent.clone()))
             .unwrap_or_else(|| self.indent.clone());
-        let line = format_entry(&indent, key, &value, None)?;
+        let mut line = format_entry(&indent, key, &value, None)?;
+        if self.cr {
+            line.push('\r');
+        }
         self.entries.push(Entry {
             before: Vec::new(),
             indent,
@@ -178,10 +192,12 @@ impl Section {
         Ok(())
     }
 
-    /// Remove a key (and the comment lines directly above it). Returns the old value.
+    /// Remove a key (all duplicates, with the comment lines directly above them).
+    /// Returns the effective (last) old value.
     pub fn remove(&mut self, key: &str) -> Option<Value> {
-        let pos = self.entries.iter().position(|e| e.key == key)?;
-        Some(self.entries.remove(pos).value)
+        let old = self.get(key).cloned();
+        self.entries.retain(|e| e.key != key);
+        old
     }
 
     /// Direct sub-sections in file order.
@@ -215,7 +231,11 @@ impl Section {
             .map(|s| s.indent.clone())
             .unwrap_or_default();
         let mut sec = Section::new(name, depth);
+        sec.cr = self.cr;
         sec.raw = format_header(&indent, depth, name, None)?;
+        if self.cr {
+            sec.raw.push('\r');
+        }
         sec.indent = indent;
         self.sections.push(sec);
         // Just pushed; last_mut always exists.
@@ -240,7 +260,7 @@ impl Section {
 fn format_entry(indent: &str, key: &str, value: &Value, comment: Option<&str>) -> Result<String> {
     let mut s = String::new();
     s.push_str(indent);
-    s.push_str(&quote::quote_str(key, false)?);
+    s.push_str(&quote::quote_key(key)?);
     s.push_str(" = ");
     s.push_str(&quote_value(value)?);
     if let Some(c) = comment {
@@ -254,7 +274,7 @@ fn format_header(indent: &str, depth: usize, name: &str, comment: Option<&str>) 
     let mut s = String::new();
     s.push_str(indent);
     s.push_str(&"[".repeat(depth));
-    s.push_str(&quote::quote_str(name, false)?);
+    s.push_str(&quote::quote_key(name)?);
     s.push_str(&"]".repeat(depth));
     if let Some(c) = comment {
         s.push(' ');
@@ -343,7 +363,6 @@ impl Document {
     pub fn render(&self) -> String {
         let mut lines: Vec<&str> = Vec::new();
         collect_lines(&self.root, &mut lines);
-        let nl = if self.crlf { "\r\n" } else { "\n" };
         let mut out = String::new();
         if self.bom {
             out.push('\u{feff}');
@@ -352,7 +371,7 @@ impl Document {
         for (i, l) in lines.iter().enumerate() {
             out.push_str(l);
             if i + 1 < n || self.final_newline {
-                out.push_str(nl);
+                out.push('\n');
             }
         }
         out

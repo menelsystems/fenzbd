@@ -499,10 +499,9 @@ impl Item for RssFeed {
             if let Some(v) = params.get(&Self::filter_key(n)) {
                 // Filter strings use ini list syntax (quotes removed), unlike plain
                 // list options which keep quotes in sabnzbd's `RE_PARAMFINDER` path.
-                let fields = match crate::ini::parse_value(v) {
-                    Ok((Value::List(l), _)) => l,
-                    Ok((Value::Str(s), _)) => vec![s],
-                    Err(()) => Vec::new(),
+                let fields = match crate::ini::parse_value(v).0 {
+                    Value::List(l) => l,
+                    Value::Str(s) => vec![s],
                 };
                 filters.push(RssFilter::from_fields(&fields));
             }

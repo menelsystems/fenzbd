@@ -2,7 +2,7 @@
 //! only their lines, and every option survives being changed.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fenzbd_config::ini::Document;
 use fenzbd_config::{Config, ITEM_SECTIONS};
@@ -140,6 +140,7 @@ fn set_every_option_to_non_default_save_reload_equal() {
     let text = every_option_ini(&base_overrides());
     let mut doc = Document::parse(&text).unwrap();
     let (mut cfg, _) = Config::load(&mut doc).unwrap();
+    let before_cfg = cfg.clone();
     let defaults = Config::default();
     let mut changed = 0;
     for sec in Config::FLAT_SECTIONS {
@@ -199,17 +200,62 @@ fn set_every_option_to_non_default_save_reload_equal() {
     reloaded.write_to(&mut doc2, false).unwrap();
     assert_eq!(doc2.render(), saved);
 
-    // every changed line is a line of a known key; no key was dropped or duplicated
-    let old_lines: BTreeSet<&str> = text.lines().collect();
-    let new_lines: Vec<&str> = saved.lines().collect();
-    assert_eq!(new_lines.len(), text.lines().count());
-    assert!(
-        new_lines
-            .iter()
-            .filter(|l| !old_lines.contains(**l))
-            .count()
-            > 300
+    // Per-key before/after: a key's line changes exactly when its value changed.
+    let old_map = line_map(&text);
+    let new_map = line_map(&saved);
+    assert_eq!(
+        old_map.keys().collect::<Vec<_>>(),
+        new_map.keys().collect::<Vec<_>>(),
+        "no key dropped, added or reordered"
     );
+    let mut changed_lines = 0;
+    for sec in Config::FLAT_SECTIONS {
+        for key in Config::option_keys(sec).unwrap() {
+            let id = format!("{sec}/{key}");
+            let was = before_cfg.get_config_json(Some(sec), Some(key), false);
+            let now = cfg.get_config_json(Some(sec), Some(key), false);
+            if was == now {
+                assert_eq!(old_map[&id], new_map[&id], "{id} must be untouched");
+            } else {
+                assert_ne!(old_map[&id], new_map[&id], "{id} must be rewritten");
+                changed_lines += 1;
+            }
+        }
+    }
+    assert!(changed_lines > 300, "{changed_lines}");
+    for (k, v) in &old_map {
+        if !k.starts_with("misc/")
+            && !Config::FLAT_SECTIONS
+                .iter()
+                .any(|s| k.starts_with(&format!("{s}/")))
+        {
+            assert_eq!(Some(v), new_map.get(k), "{k}");
+        }
+    }
+}
+
+/// `section-path/key` -> full line, for every key line of an ini text.
+fn line_map(text: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut path: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        if t.starts_with('[') {
+            let depth = t.chars().take_while(|c| *c == '[').count();
+            let name = t.trim_matches(|c| c == '[' || c == ']').to_owned();
+            path.truncate(depth - 1);
+            path.push(name);
+        } else if let Some((k, _)) = t.split_once(" = ") {
+            out.insert(
+                format!("{}/{}", path.join("/"), k.trim_matches('"')),
+                line.to_owned(),
+            );
+        }
+    }
+    out
 }
 
 #[test]
@@ -372,8 +418,14 @@ fn new_default_document_is_complete_and_stable() {
     let mut empty = Document::new();
     let (cfg, report) = Config::load(&mut empty).unwrap();
     assert!(report.migrated && report.generated_keys);
-    assert_eq!(cfg.misc.api_key.len(), 32);
-    assert!(cfg.misc.api_key.chars().all(|c| c.is_ascii_hexdigit()));
+    assert_eq!(cfg.misc.api_key.expose().len(), 32);
+    assert!(
+        cfg.misc
+            .api_key
+            .expose()
+            .chars()
+            .all(|c| c.is_ascii_hexdigit())
+    );
     assert_ne!(cfg.misc.api_key, cfg.misc.nzb_key);
     assert_eq!(cfg.misc.config_conversion_version, 6);
     let doc = cfg.to_new_document().unwrap();

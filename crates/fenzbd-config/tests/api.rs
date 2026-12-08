@@ -225,6 +225,6 @@ fn regenerated_keys_are_fresh_hex() {
     let n = c.regenerate_nzb_key();
     assert_eq!(a.len(), 32);
     assert_eq!(n.len(), 32);
-    assert_eq!(c.misc.api_key, a);
+    assert_eq!(c.misc.api_key.expose(), a);
     assert_ne!(a, n);
 }

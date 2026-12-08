@@ -6,7 +6,7 @@ fn roundtrip(text: &str) {
 }
 
 fn val(text: &str) -> Value {
-    parse_value(text).unwrap().0
+    parse_value(text).0
 }
 
 fn list(items: &[&str]) -> Value {
@@ -40,23 +40,20 @@ fn values_lists() {
 #[test]
 fn values_comments() {
     assert_eq!(
-        parse_value("abc # note").unwrap(),
+        parse_value("abc # note"),
         (Value::Str("abc".into()), Some("# note".into()))
     );
     assert_eq!(
-        parse_value("\"a # b\" # note").unwrap(),
+        parse_value("\"a # b\" # note"),
         (Value::Str("a # b".into()), Some("# note".into()))
     );
     assert_eq!(
-        parse_value("a, b # c").unwrap(),
+        parse_value("a, b # c"),
         (list(&["a", "b"]), Some("# c".into()))
     );
+    assert_eq!(parse_value(", # c"), (list(&[]), Some("# c".into())));
     assert_eq!(
-        parse_value(", # c").unwrap(),
-        (list(&[]), Some("# c".into()))
-    );
-    assert_eq!(
-        parse_value("# only comment").unwrap(),
+        parse_value("# only comment"),
         (Value::Str(String::new()), Some("# only comment".into()))
     );
 }
@@ -126,7 +123,7 @@ fn quote_then_parse_roundtrips() {
     ] {
         let v = Value::List(l);
         let text = quote_value(&v).unwrap();
-        assert_eq!(parse_value(&text).unwrap().0, v, "{text:?}");
+        assert_eq!(parse_value(&text).0, v, "{text:?}");
     }
 }
 
@@ -172,7 +169,6 @@ fn roundtrip_preserves_everything() {
 #[test]
 fn syntax_errors() {
     assert!(Document::parse("not a keyword line\n").is_err());
-    assert!(Document::parse("[a]\nk=1\nk=2\n").is_err());
     assert!(Document::parse("[a]\n[a]\n").is_err());
     assert!(Document::parse("[a]\n[[[b]]]\n").is_err());
     assert!(Document::parse("[[a]]\n").is_err());
@@ -258,4 +254,92 @@ fn crlf_new_lines_use_crlf() {
     let mut doc = Document::parse("a = 1\r\n").unwrap();
     doc.root_mut().set("b", "2".into()).unwrap();
     assert_eq!(doc.render(), "a = 1\r\nb = 2\r\n");
+}
+
+#[test]
+fn duplicate_keys_keep_both_lines_last_wins() {
+    let text = "[a]\nk = 1\nk = 2\n";
+    let mut doc = Document::parse(text).unwrap();
+    assert_eq!(doc.render(), text);
+    assert_eq!(
+        doc.section("a").unwrap().get("k"),
+        Some(&Value::Str("2".into()))
+    );
+    doc.section_mut("a").unwrap().set("k", "3".into()).unwrap();
+    assert_eq!(doc.render(), "[a]\nk = 1\nk = 3\n");
+    doc.section_mut("a").unwrap().remove("k");
+    assert_eq!(doc.render(), "[a]\n");
+}
+
+#[test]
+fn mixed_line_endings_roundtrip_exactly() {
+    for text in [
+        "a = 1\r\nb = 2\n[s]\r\nc = 3\n\r\n# x\r\n",
+        "a = 1\nb = 2\r\n",
+        "a = 1\r\nb = 2",
+        "\r\n\n\r\n",
+    ] {
+        roundtrip(text);
+    }
+    // editing a CRLF line keeps its CR; an LF line stays LF
+    let mut doc = Document::parse("a = 1\r\nb = 2\n").unwrap();
+    doc.root_mut().set("a", "9".into()).unwrap();
+    doc.root_mut().set("b", "8".into()).unwrap();
+    assert_eq!(doc.render(), "a = 9\r\nb = 8\n");
+}
+
+#[test]
+fn keys_with_special_characters_are_quoted() {
+    let mut doc = Document::new();
+    for k in ["a=b", "a#b", "[x]", "has space", "q\"uote", "plain"] {
+        doc.root_mut().set(k, "v".into()).unwrap();
+    }
+    let text = doc.render();
+    let back = Document::parse(&text).unwrap();
+    for k in ["a=b", "a#b", "[x]", "has space", "q\"uote", "plain"] {
+        assert_eq!(
+            back.root().get(k),
+            Some(&Value::Str("v".into())),
+            "{k}\n{text}"
+        );
+    }
+    assert!(text.contains("\"a=b\" = v"));
+    // section names too
+    let mut doc = Document::new();
+    doc.ensure_section("we]ird=#name")
+        .unwrap()
+        .set("k", "1".into())
+        .unwrap();
+    let back = Document::parse(&doc.render()).unwrap();
+    assert!(back.section("we]ird=#name").is_some());
+}
+
+#[test]
+fn quoting_never_corrupts_values() {
+    // Exhaustive over short strings of troublesome characters: whatever we write
+    // must read back identically, or be refused.
+    let alphabet = ['a', ' ', ',', '#', '"', '\'', '=', '\n'];
+    let mut count = 0;
+    let mut stack: Vec<String> = vec![String::new()];
+    while let Some(s) = stack.pop() {
+        for v in [
+            Value::Str(s.clone()),
+            Value::List(vec![s.clone(), "x".into()]),
+            Value::List(vec![s.clone()]),
+        ] {
+            if let Ok(text) = quote_value(&v) {
+                let doc = Document::parse(&format!("k = {text}\n")).unwrap();
+                assert_eq!(doc.root().get("k"), Some(&v), "{v:?} via {text:?}");
+                count += 1;
+            }
+        }
+        if s.chars().count() < 4 {
+            for c in alphabet {
+                let mut n = s.clone();
+                n.push(c);
+                stack.push(n);
+            }
+        }
+    }
+    assert!(count > 3000, "{count}");
 }

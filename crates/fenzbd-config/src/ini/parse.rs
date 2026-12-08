@@ -27,26 +27,31 @@ pub(super) fn parse_document(text: &str) -> Result<Document> {
         .find('\n')
         .is_some_and(|i| i > 0 && text.as_bytes()[i - 1] == b'\r');
     doc.final_newline = text.ends_with('\n');
-    let mut lines: Vec<&str> = text
-        .split('\n')
+    // `raw_lines` keep their own '\r' so mixed line endings round-trip exactly;
+    // `lines` are what the grammar sees.
+    let mut raw_lines: Vec<&str> = text.split('\n').collect();
+    if doc.final_newline || text.is_empty() {
+        raw_lines.pop();
+    }
+    let lines: Vec<&str> = raw_lines
+        .iter()
         .map(|l| l.strip_suffix('\r').unwrap_or(l))
         .collect();
-    if doc.final_newline || text.is_empty() {
-        lines.pop();
-    }
     if text.is_empty() {
         doc.final_newline = true;
     }
 
     // stack[0] is the root; stack.len() - 1 is the current depth.
-    let mut stack: Vec<Section> = vec![Section::new("", 0)];
+    let mut root0 = Section::new("", 0);
+    root0.cr = doc.crlf;
+    let mut stack: Vec<Section> = vec![root0];
     let mut comments: Vec<String> = Vec::new();
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
         let sline = line.trim();
         if sline.is_empty() || sline.starts_with('#') {
-            comments.push(line.to_owned());
+            comments.push(raw_lines[i].to_owned());
             i += 1;
             continue;
         }
@@ -73,7 +78,8 @@ pub(super) fn parse_document(text: &str) -> Result<Document> {
             sec.before = std::mem::take(&mut comments);
             sec.indent = indent;
             sec.comment = comment;
-            sec.raw = line.to_owned();
+            sec.raw = raw_lines[i].to_owned();
+            sec.cr = doc.crlf;
             stack.push(sec);
             i += 1;
             continue;
@@ -88,13 +94,14 @@ pub(super) fn parse_document(text: &str) -> Result<Document> {
             i = last;
             (v, c)
         } else {
-            parse_value(value_text).map_err(|()| syntax(i + 1, "parse error in value"))?
+            parse_value(value_text)
         };
         let Some(cur) = stack.last_mut() else {
             return Err(syntax(i + 1, "internal"));
         };
         if cur.entries.iter().any(|e| e.key == key) {
-            return Err(syntax(i + 1, "duplicate keyword name"));
+            // configobj refuses duplicates; we keep both lines (lossless) and the last wins.
+            tracing::warn!(line = i + 1, key = %key, "duplicate key in config file; the last one wins");
         }
         cur.entries.push(Entry {
             before: std::mem::take(&mut comments),
@@ -102,7 +109,7 @@ pub(super) fn parse_document(text: &str) -> Result<Document> {
             key,
             value,
             comment,
-            raw: lines[start_line..=i].join("\n"),
+            raw: raw_lines[start_line..=i].join("\n"),
         });
         i += 1;
     }
@@ -263,11 +270,9 @@ fn unquote(s: &str) -> String {
 /// Implements configobj's list syntax: top-level commas make a list, a trailing
 /// comma gives a one element list, a lone `,` an empty list.
 ///
-/// # Errors
-/// Never in practice (malformed quoting degrades to unquoted text); kept as a
-/// `Result` to allow stricter modes.
-#[allow(clippy::result_unit_err)]
-pub fn parse_value(s: &str) -> std::result::Result<(Value, Option<String>), ()> {
+/// Malformed quoting degrades to unquoted text, so this never fails.
+#[must_use]
+pub fn parse_value(s: &str) -> (Value, Option<String>) {
     let len = s.len();
     let mut pos = 0;
     let mut items: Vec<String> = Vec::new();
@@ -283,7 +288,7 @@ pub fn parse_value(s: &str) -> std::result::Result<(Value, Option<String>), ()> 
                 let after = skip_ws(s, pos + 1);
                 if after >= len || s[after..].starts_with('#') {
                     let comment = (after < len).then(|| s[after..].to_owned());
-                    return Ok((Value::List(Vec::new()), comment));
+                    return (Value::List(Vec::new()), comment);
                 }
             }
             items.push(String::new());
@@ -339,7 +344,7 @@ pub fn parse_value(s: &str) -> std::result::Result<(Value, Option<String>), ()> 
         }
         Value::List(items)
     };
-    Ok((value, comment))
+    (value, comment)
 }
 
 /// Triple-quoted (possibly multi-line) value starting at `lines[start]`.

@@ -147,15 +147,16 @@ impl Config {
     /// # Errors
     /// [`Error::UnsupportedVersion`] when `__version__` is newer than supported.
     pub fn load(doc: &mut Document) -> Result<(Config, LoadReport)> {
-        if let Some(v) = doc.root().get("__version__") {
-            if let Some(n) = python_int(&v.to_joined()) {
-                if n > CONFIG_VERSION {
-                    return Err(Error::UnsupportedVersion {
-                        found: n,
-                        supported: CONFIG_VERSION,
-                    });
-                }
-            }
+        if let Some(n) = doc
+            .root()
+            .get("__version__")
+            .and_then(|v| python_int(&v.to_joined()))
+            && n > CONFIG_VERSION
+        {
+            return Err(Error::UnsupportedVersion {
+                found: n,
+                supported: CONFIG_VERSION,
+            });
         }
         let mut cfg = Config::default();
         cfg.read_flat(doc);
@@ -171,11 +172,11 @@ impl Config {
         };
         cfg.normalize();
         if cfg.misc.api_key.is_empty() {
-            cfg.misc.api_key = new_key();
+            cfg.misc.api_key = new_key().into();
             report.generated_keys = true;
         }
         if cfg.misc.nzb_key.is_empty() {
-            cfg.misc.nzb_key = new_key();
+            cfg.misc.nzb_key = new_key().into();
             report.generated_keys = true;
         }
         Ok((cfg, report))
@@ -473,10 +474,10 @@ impl Config {
             }
             m.history_retention.clear();
         }
-        if m.host_whitelist.is_empty() {
-            if let Some(h) = hostname() {
-                m.host_whitelist = vec![h.to_lowercase()];
-            }
+        if m.host_whitelist.is_empty()
+            && let Some(h) = hostname()
+        {
+            m.host_whitelist = vec![h.to_lowercase()];
         }
         // `cache_limit` stays empty: the engine derives a default from system memory.
         m.config_conversion_version = 1;
@@ -645,7 +646,12 @@ impl Config {
     pub fn delete_item(&mut self, section: &str, name: &str) -> Result<()> {
         match section {
             "servers" => self.servers.retain(|i| i.name != name),
-            "categories" => self.categories.retain(|i| i.name != name),
+            // category names are stored lowercased by the API
+            "categories" => {
+                let lower = name.to_lowercase();
+                self.categories
+                    .retain(|i| i.name != name && i.name != lower);
+            }
             "rss" => self.rss.retain(|i| i.name != name),
             "sorters" => self.sorters.retain(|i| i.name != name),
             "indexers" => self.indexers.retain(|i| i.name != name),
@@ -657,14 +663,16 @@ impl Config {
 
     /// Regenerate the API key (`config&name=set_apikey`). Returns the new key.
     pub fn regenerate_api_key(&mut self) -> String {
-        self.misc.api_key = new_key();
-        self.misc.api_key.clone()
+        let key = new_key();
+        self.misc.api_key = key.clone().into();
+        key
     }
 
     /// Regenerate the NZB key (`config&name=set_nzbkey`). Returns the new key.
     pub fn regenerate_nzb_key(&mut self) -> String {
-        self.misc.nzb_key = new_key();
-        self.misc.nzb_key.clone()
+        let key = new_key();
+        self.misc.nzb_key = key.clone().into();
+        key
     }
 }
 
@@ -705,17 +713,17 @@ fn find_par_threads(par_option: &str, flag: char) -> Option<i64> {
 
 fn hostname() -> Option<String> {
     for var in ["HOSTNAME", "COMPUTERNAME"] {
-        if let Ok(v) = std::env::var(var) {
-            if !v.trim().is_empty() {
-                return Some(v.trim().to_owned());
-            }
+        if let Ok(v) = std::env::var(var)
+            && !v.trim().is_empty()
+        {
+            return Some(v.trim().to_owned());
         }
     }
     for path in ["/proc/sys/kernel/hostname", "/etc/hostname"] {
-        if let Ok(v) = std::fs::read_to_string(path) {
-            if !v.trim().is_empty() {
-                return Some(v.trim().to_owned());
-            }
+        if let Ok(v) = std::fs::read_to_string(path)
+            && !v.trim().is_empty()
+        {
+            return Some(v.trim().to_owned());
         }
     }
     None

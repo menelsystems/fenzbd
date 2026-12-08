@@ -20,11 +20,11 @@ fn creates_default_file_with_generated_keys() {
     let path = dir.path().join("sub").join("sabnzbd.ini");
     let store = ConfigStore::open(&path).unwrap();
     let cfg = store.get();
-    assert_eq!(cfg.misc.api_key.len(), 32);
-    assert_eq!(cfg.misc.nzb_key.len(), 32);
+    assert_eq!(cfg.misc.api_key.expose().len(), 32);
+    assert_eq!(cfg.misc.nzb_key.expose().len(), 32);
     let text = fs::read_to_string(&path).unwrap();
     assert!(text.starts_with("__version__ = 19\n__encoding__ = utf-8\n[misc]\n"));
-    assert!(text.contains(&format!("api_key = {}\n", cfg.misc.api_key)));
+    assert!(text.contains(&format!("api_key = {}\n", cfg.misc.api_key.expose())));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -47,7 +47,12 @@ fn update_persists_and_keeps_backup() {
     let path = dir.path().join("sabnzbd.ini");
     let store = ConfigStore::open(&path).unwrap();
     let before = fs::read_to_string(&path).unwrap();
-    store.update(|c| c.misc.port = 9090).unwrap();
+    store
+        .update(|c| {
+            c.misc.port = 9090;
+            Ok(())
+        })
+        .unwrap();
     assert_eq!(store.get().misc.port, 9090);
     let after = fs::read_to_string(&path).unwrap();
     assert_ne!(before, after);
@@ -61,7 +66,7 @@ fn update_persists_and_keeps_backup() {
         .collect();
     assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
     // a no-op update does not touch the file or the backup
-    store.update(|_| ()).unwrap();
+    store.update(|_| Ok(())).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), after);
     // survives reopen
     assert_eq!(ConfigStore::open(&path).unwrap().get().misc.port, 9090);
@@ -72,7 +77,12 @@ fn readers_keep_old_snapshot() {
     let dir = tempfile::tempdir().unwrap();
     let store = ConfigStore::open(dir.path().join("sabnzbd.ini")).unwrap();
     let old = store.get();
-    store.update(|c| c.misc.port = 1234).unwrap();
+    store
+        .update(|c| {
+            c.misc.port = 1234;
+            Ok(())
+        })
+        .unwrap();
     assert_eq!(old.misc.port, 8080);
     assert_eq!(store.get().misc.port, 1234);
 }
@@ -82,9 +92,19 @@ fn update_normalizes_and_validates() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sabnzbd.ini");
     let store = ConfigStore::open(&path).unwrap();
-    store.update(|c| c.misc.bandwidth_perc = 500).unwrap();
+    store
+        .update(|c| {
+            c.misc.bandwidth_perc = 500;
+            Ok(())
+        })
+        .unwrap();
     assert_eq!(store.get().misc.bandwidth_perc, 100);
-    store.update(|c| c.misc.url_base = "sab/".into()).unwrap();
+    store
+        .update(|c| {
+            c.misc.url_base = "sab/".into();
+            Ok(())
+        })
+        .unwrap();
     assert_eq!(store.get().misc.url_base, "/sab");
 
     let before = fs::read_to_string(&path).unwrap();
@@ -93,6 +113,7 @@ fn update_normalizes_and_validates() {
             let mut dup = c.categories[0].clone();
             dup.order = 5;
             c.categories.push(dup);
+            Ok(())
         })
         .unwrap_err();
     assert!(matches!(err, Error::Invalid(_)), "{err:?}");
@@ -105,7 +126,10 @@ fn update_normalizes_and_validates() {
 
     // deleting `*` is repaired
     store
-        .update(|c| c.categories.retain(|x| x.name != "*"))
+        .update(|c| {
+            c.categories.retain(|x| x.name != "*");
+            Ok(())
+        })
         .unwrap();
     assert!(store.get().categories.iter().any(|c| c.name == "*"));
 }
@@ -115,16 +139,32 @@ fn config_lock_blocks_updates() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sabnzbd.ini");
     let store = ConfigStore::open(&path).unwrap();
-    store.update(|c| c.misc.config_lock = true).unwrap();
+    store
+        .update(|c| {
+            c.misc.config_lock = true;
+            Ok(())
+        })
+        .unwrap();
     assert!(matches!(
-        store.update(|c| c.misc.port = 1),
+        store.update(|c| {
+            c.misc.port = 1;
+            Ok(())
+        }),
         Err(Error::Locked)
     ));
     assert_eq!(store.get().misc.port, 8080);
     store
-        .update_unlocked(|c| c.misc.config_lock = false)
+        .update_unlocked(|c| {
+            c.misc.config_lock = false;
+            Ok(())
+        })
         .unwrap();
-    store.update(|c| c.misc.port = 1).unwrap();
+    store
+        .update(|c| {
+            c.misc.port = 1;
+            Ok(())
+        })
+        .unwrap();
 }
 
 #[test]
@@ -137,7 +177,12 @@ fn unknown_content_survives_store_updates() {
         fs::read_to_string(&path).unwrap(),
         include_str!("data/handwritten.ini")
     );
-    store.update(|c| c.misc.port = 7777).unwrap();
+    store
+        .update(|c| {
+            c.misc.port = 7777;
+            Ok(())
+        })
+        .unwrap();
     let text = fs::read_to_string(&path).unwrap();
     assert!(text.contains("unknown_future_key = keep me   # and my comment"));
     assert!(text.contains("[[nested_unknown]]"));
@@ -151,8 +196,18 @@ fn restores_from_backup_when_missing_or_corrupt() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sabnzbd.ini");
     let store = ConfigStore::open(&path).unwrap();
-    store.update(|c| c.misc.port = 4321).unwrap();
-    store.update(|c| c.misc.port = 4322).unwrap(); // .bak now holds port 4321
+    store
+        .update(|c| {
+            c.misc.port = 4321;
+            Ok(())
+        })
+        .unwrap();
+    store
+        .update(|c| {
+            c.misc.port = 4322;
+            Ok(())
+        })
+        .unwrap(); // .bak now holds port 4321
     drop(store);
 
     fs::remove_file(&path).unwrap();
@@ -347,4 +402,124 @@ fn full_get_config_shape() {
     assert_eq!(all["categories"][0]["priority"], 0);
     assert_eq!(all["categories"][0]["pp"], "3");
     assert_eq!(all["categories"][1]["priority"], -100);
+}
+
+#[test]
+fn failed_closure_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sabnzbd.ini");
+    let store = ConfigStore::open(&path).unwrap();
+    let before_file = fs::read_to_string(&path).unwrap();
+    let before = store.get();
+    let r: Result<(), Error> = store.update(|c| {
+        c.misc.port = 1111;
+        Err(Error::UnknownItem)
+    });
+    assert!(matches!(r, Err(Error::UnknownItem)));
+    assert_eq!(*store.get(), *before);
+    assert_eq!(fs::read_to_string(&path).unwrap(), before_file);
+    assert!(!dir.path().join("sabnzbd.ini.bak").exists());
+}
+
+#[test]
+fn set_config_default_and_del_config_are_all_or_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sabnzbd.ini");
+    let store = ConfigStore::open(&path).unwrap();
+    store
+        .update(|c| {
+            c.misc.language = "nl".into();
+            c.misc.port = 9999;
+            Ok(())
+        })
+        .unwrap();
+    let file = fs::read_to_string(&path).unwrap();
+    // second keyword unknown: the first reset must not stick
+    assert!(matches!(
+        store.set_config_default(["language", "bogus"]),
+        Err(Error::UnknownItem)
+    ));
+    assert_eq!(store.get().misc.language, "nl");
+    assert_eq!(fs::read_to_string(&path).unwrap(), file);
+    // del_config in an unsupported section fails and leaves everything as is
+    assert!(matches!(
+        store.del_config("misc", "port"),
+        Err(Error::NotImplemented)
+    ));
+    assert_eq!(store.get().misc.port, 9999);
+    assert_eq!(fs::read_to_string(&path).unwrap(), file);
+    // category deletion lowercases the name like set_config does
+    store
+        .set_config("categories", Some("Movies2"), &params(&[("dir", "m")]))
+        .unwrap();
+    assert!(store.get().categories.iter().any(|c| c.name == "movies2"));
+    store.del_config("categories", "Movies2").unwrap();
+    assert!(!store.get().categories.iter().any(|c| c.name == "movies2"));
+}
+
+#[cfg(unix)]
+#[test]
+fn write_atomic_follows_symlinks() {
+    let dir = tempfile::tempdir().unwrap();
+    let real_dir = dir.path().join("real");
+    fs::create_dir(&real_dir).unwrap();
+    let target = real_dir.join("sabnzbd.ini");
+    fs::write(&target, "old").unwrap();
+    let link = dir.path().join("link.ini");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    fenzbd_config::write_atomic(&link, b"new").unwrap();
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(fs::read_to_string(&target).unwrap(), "new");
+    assert_eq!(
+        fs::read_to_string(real_dir.join("sabnzbd.ini.bak")).unwrap(),
+        "old"
+    );
+    // relative link
+    let rel = dir.path().join("rel.ini");
+    std::os::unix::fs::symlink("real/sabnzbd.ini", &rel).unwrap();
+    fenzbd_config::write_atomic(&rel, b"newer").unwrap();
+    assert_eq!(fs::read_to_string(&target).unwrap(), "newer");
+    assert!(fs::symlink_metadata(&rel).unwrap().file_type().is_symlink());
+    // dangling link: the target gets created
+    let dangling = dir.path().join("dangling.ini");
+    std::os::unix::fs::symlink(real_dir.join("created.ini"), &dangling).unwrap();
+    fenzbd_config::write_atomic(&dangling, b"x").unwrap();
+    assert_eq!(
+        fs::read_to_string(real_dir.join("created.ini")).unwrap(),
+        "x"
+    );
+}
+
+#[test]
+fn write_atomic_cleans_up_temp_file_on_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    // The destination is a directory, so the final rename fails after the temp file was written.
+    let dest = dir.path().join("dest.ini");
+    fs::create_dir(&dest).unwrap();
+    let err = fenzbd_config::write_atomic(&dest, b"data").unwrap_err();
+    assert!(matches!(err, Error::Io { .. }), "{err:?}");
+    let leftovers: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(leftovers, ["dest.ini"], "temp file left behind");
+    assert!(dest.is_dir());
+}
+
+#[cfg(unix)]
+#[test]
+fn write_atomic_refuses_read_only_file_and_keeps_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("ro.ini");
+    fs::write(&f, "orig").unwrap();
+    fs::set_permissions(&f, fs::Permissions::from_mode(0o400)).unwrap();
+    assert!(fenzbd_config::write_atomic(&f, b"x").is_err());
+    assert_eq!(fs::read_to_string(&f).unwrap(), "orig");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }

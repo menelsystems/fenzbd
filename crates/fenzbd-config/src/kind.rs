@@ -12,6 +12,7 @@ use serde_json::Value as Json;
 
 use crate::ini::Value;
 use crate::password::decode_password;
+use crate::secret::Secret;
 use crate::types::{PostProc, Priority, SortType, SslVerify};
 
 /// Value normalisation applied by sabnzbd's pure validators.
@@ -125,29 +126,29 @@ impl Constraint {
     }
 
     fn clamp_int(&self, mut v: i64) -> i64 {
-        if let Some(max) = self.max {
-            if v > max {
-                v = max;
-            }
+        if let Some(max) = self.max
+            && v > max
+        {
+            v = max;
         }
-        if let Some(min) = self.min {
-            if v < min {
-                v = min;
-            }
+        if let Some(min) = self.min
+            && v < min
+        {
+            v = min;
         }
         v
     }
 
     fn clamp_float(&self, mut v: f64) -> f64 {
-        if let Some(max) = self.fmax {
-            if v > max {
-                v = max;
-            }
+        if let Some(max) = self.fmax
+            && v > max
+        {
+            v = max;
         }
-        if let Some(min) = self.fmin {
-            if v < min {
-                v = min;
-            }
+        if let Some(min) = self.fmin
+            && v < min
+        {
+            v = min;
         }
         v
     }
@@ -488,31 +489,52 @@ impl Kind for TagList {
 #[derive(Debug)]
 pub struct Password;
 impl Kind for Password {
-    type T = String;
+    type T = Secret;
     type Def = &'static str;
-    fn make(d: &'static str) -> String {
-        d.to_owned()
+    fn make(d: &'static str) -> Secret {
+        Secret::new(d)
     }
-    fn parse(v: &Value, _c: &Constraint) -> Option<String> {
+    fn parse(v: &Value, _c: &Constraint) -> Option<Secret> {
         let s = v.to_joined();
         if !s.is_empty() && s.chars().all(|c| c == '*') {
             return None;
         }
-        Some(decode_password(&s))
+        Some(Secret::new(decode_password(&s)))
     }
     fn ignores(v: &Value) -> bool {
         let s = v.to_joined();
         !s.is_empty() && s.chars().all(|c| c == '*')
     }
-    fn render(t: &String) -> Value {
-        Value::Str(t.clone())
+    fn render(t: &Secret) -> Value {
+        Value::Str(t.expose().to_owned())
     }
-    fn json(t: &String, mask: bool) -> Json {
+    fn json(t: &Secret, mask: bool) -> Json {
         if mask {
             Json::from(if t.is_empty() { "" } else { "**********" })
         } else {
-            Json::from(t.as_str())
+            Json::from(t.expose())
         }
+    }
+}
+
+/// A plain string option holding a secret (API keys, tokens): like [`Str`] but
+/// redacted in `Debug`. Not masked in the API (sabnzbd shows these).
+#[derive(Debug)]
+pub struct SecretStr;
+impl Kind for SecretStr {
+    type T = Secret;
+    type Def = &'static str;
+    fn make(d: &'static str) -> Secret {
+        Secret::new(d)
+    }
+    fn parse(v: &Value, c: &Constraint) -> Option<Secret> {
+        Str::parse(v, c).map(Secret::new)
+    }
+    fn render(t: &Secret) -> Value {
+        Value::Str(t.expose().to_owned())
+    }
+    fn json(t: &Secret, _m: bool) -> Json {
+        Json::from(t.expose())
     }
 }
 
@@ -725,13 +747,18 @@ mod tests {
         assert_eq!(Password::parse(&s("**********"), &c), None);
         assert!(Password::ignores(&s("***")));
         assert!(!Password::ignores(&s("")));
-        assert_eq!(Password::parse(&s(""), &c), Some(String::new()));
+        assert_eq!(Password::parse(&s(""), &c), Some(Secret::default()));
         assert_eq!(
-            Password::parse(&s("!!!encoded!!!7061737323"), &c).as_deref(),
+            Password::parse(&s("!!!encoded!!!7061737323"), &c)
+                .map(|p| p.expose().to_owned())
+                .as_deref(),
             Some("pass#")
         );
-        assert_eq!(Password::json(&"x".into(), true), Json::from("**********"));
-        assert_eq!(Password::json(&String::new(), true), Json::from(""));
+        assert_eq!(
+            Password::json(&Secret::new("x"), true),
+            Json::from("**********")
+        );
+        assert_eq!(Password::json(&Secret::default(), true), Json::from(""));
     }
 
     #[test]
