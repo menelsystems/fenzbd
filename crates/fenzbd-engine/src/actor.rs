@@ -1908,6 +1908,7 @@ impl Actor {
                 JobStatus::Queued
             };
             j.oversized = false;
+            j.unwanted_override |= j.unwanted;
             j.unwanted = false;
             if j.duplicate.is_some() {
                 j.duplicate = Some(DuplicateStatus::Ignored);
