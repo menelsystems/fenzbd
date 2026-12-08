@@ -23,27 +23,97 @@ Internally it is a ground-up redesign:
 | yEnc / CRC | C extension | native Rust, zero-copy |
 | par2 verify & repair | external `par2` / C++ extension | native Rust (GF(2¹⁶) Reed-Solomon, multithreaded) |
 | 7z / zip | external `7za` | native Rust |
-| RAR | external `unrar` | external `unrar` (typed output parsing) |
+| RAR | external `unrar` | external `unrar` (typed output parsing); the only external tool |
 | Assembly | in-memory article cache, in-order writes | positional writes straight to disk |
 
 Every deliberate behavioural difference is listed in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ## Status
 
-🚧 Under active development. See [`PLAN.md`](PLAN.md) for the roadmap.
+Feature-complete drop-in. Every `/api` mode, the `sabnzbd.ini` read/write path, RSS, the scheduler, the URL grabber, the watched folder, notifications, the login/session layer and the embedded web UI are implemented.
 
-## Quick start
+What the test suite verifies:
+
+- **API contract**: JSON and XML output for every mode, auth, CSRF and request-size hardening, golden responses.
+- **Config**: byte-identical `sabnzbd.ini` load/save round-trip, covering every option.
+- **End-to-end pipeline** (mock NNTP servers, in-process app): two servers with missing articles (failover), par2 repair, unpack of RAR, 7z and zip, TV sorting, user script, history. Also a Sonarr-style add/poll/fetch flow, restart mid-download, failed-download handling, HTTPS with a generated certificate, and daemon mode with a pid file.
+
+Known gaps are listed in [`docs/DECISIONS.md`](docs/DECISIONS.md): for example no direct unpack, no per-connection `fullstatus` details, split zip (`.z01`) is not extracted, and `bind_ip` is ignored.
+
+## Install
+
+Requires a recent stable Rust toolchain (see `rust-toolchain.toml`).
 
 ```sh
-cargo install --path crates/fenzbd
-fenzbd --config ~/.sabnzbd/sabnzbd.ini   # reuse an existing SABnzbd config
-# or
-fenzbd                                    # creates a fresh config in the default location
+cargo install --path crates/fenzbd      # installs `fenzbd`
+# or: cargo build --release -p fenzbd   # binary in target/release/fenzbd
 ```
 
-Then open <http://localhost:8080>.
+Runtime requirement: `unrar` on `PATH` for RAR archives. Everything else (par2, 7z, zip) is built in.
 
-Optional runtime dependency: `unrar`, for RAR archives.
+## Run
+
+```sh
+fenzbd                          # default config location, same as SABnzbd's
+fenzbd -f /path/to/sabnzbd.ini  # use an existing config (a folder also works)
+fenzbd -s 0.0.0.0:8080 -p       # listen address override, start paused
+```
+
+Then open <http://localhost:8080>. Common flags (full list: `fenzbd --help`):
+
+| flag | meaning |
+|---|---|
+| `-f, --config-file <INI>` | `sabnzbd.ini` file or folder |
+| `-s, --server <HOST:PORT>` | listen address; overrides the ini |
+| `-d, --daemon` | fork into the background (Unix) |
+| `--pid <DIR>`, `--pidfile <FILE>` | write a pid file |
+| `-p, --pause` | start with downloading paused |
+| `--https <PORT>` | enable HTTPS (a self-signed certificate is generated if missing) |
+| `-l, --logging <-1..2>` | log level |
+| `-c, --clean` | remove log files before starting |
+| `--console` / `--disable-file-log` | log to console / don't write a log file |
+| `--no-login` | clear the web UI username and password |
+| `--repair`, `--repair-all` | re-add orphaned job folders (starts paused) |
+| `--inet_exposure <0..5>`, `--ipv6_hosting <0\|1>` | stored in the ini |
+| `NZB...` | NZB files to add after start |
+
+`-b`, `-n`, `-t`, `-2`, `-w` and `--new` are accepted and ignored so existing service files keep working.
+
+### systemd
+
+`Type=simple` without `-d` is recommended:
+
+```ini
+[Unit]
+Description=fenzbd
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fenzbd
+ExecStart=/usr/local/bin/fenzbd -f /var/lib/fenzbd/sabnzbd.ini
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`Type=forking` with `-d` also works. The launcher exits only once the port is bound and the pid file is written:
+
+```ini
+Type=forking
+PIDFile=/run/fenzbd.pid
+ExecStart=/usr/local/bin/fenzbd -d -f /var/lib/fenzbd/sabnzbd.ini --pidfile /run/fenzbd.pid
+```
+
+## Migrating from SABnzbd
+
+1. Stop SABnzbd.
+2. Start fenzbd with `-f` pointing at SABnzbd's existing `sabnzbd.ini`. Servers, categories, sorters, RSS feeds, schedules, scripts, API keys and credentials carry over, and unknown keys and comments are preserved when fenzbd saves the file. Back the file up first if you want to go back.
+3. Point Sonarr, Radarr and the rest at the same host, port and API key.
+
+**The queue and history are not migrated.** fenzbd keeps its state in SQLite (`admin/fenzbd.db`) and does not read SABnzbd's `queue10.sab`, `history1.db` or other admin files. Let the SABnzbd queue finish first, or re-add the NZBs. `--repair` can re-add job folders left in the incomplete folder.
 
 ## Workspace layout
 
@@ -55,7 +125,7 @@ Optional runtime dependency: `unrar`, for RAR archives.
 | `fenzbd-downloader` | NNTP connection pool, decoding, assembly |
 | `fenzbd-postproc` | verify, repair, unpack, deobfuscate, sort, scripts |
 | `fenzbd-services` | RSS, scheduler, URL grabber, watched folder, notifications |
-| `fenzbd-core` | shared ids, domain types and inter-component contracts |
+| `fenzbd-core` | shared ids, domain types and inter-component contracts (no IO) |
 | `fenzbd-store` | SQLite persistence |
 | `fenzbd-config` | lossless `sabnzbd.ini` reader/writer |
 | `fenzbd-nntp` | async NNTP client and mock server |
