@@ -136,9 +136,31 @@ pub async fn full_pipeline(packing: Packing, seed: u64) {
         .unwrap_or_else(|e| panic!("{}: {e}; folder: {:?}", episode.display(), ls(&season)));
     assert!(data == release.payload[0].1, "episode content differs");
 
-    // Repaired with par2, unpacked (unless posted plain).
+    // par2 really repaired something: verification found damage, repair ran, and recovery
+    // blocks (postponed par2 volumes) were fetched on demand.
     let repair = stage_lines(&slot, "Repair");
-    assert!(!repair.is_empty(), "no Repair stage in {slot:#}");
+    assert!(
+        repair.iter().any(|l| l.contains("repair is required")),
+        "verify found no damage: {repair:?}"
+    );
+    assert!(
+        repair.iter().any(|l| l.contains("Repaired in")),
+        "no repair: {repair:?}"
+    );
+    assert!(
+        !repair.iter().any(|l| l.contains("all files correct")),
+        "{repair:?}"
+    );
+    let volume_fetched = release
+        .files
+        .iter()
+        .filter(|f| f.is_par2 && f.name.to_lowercase().contains(".vol"))
+        .any(|f| {
+            f.articles.iter().all(|a| {
+                servers.primary.requests(&a.message_id) + servers.backup.requests(&a.message_id) > 0
+            })
+        });
+    assert!(volume_fetched, "no par2 recovery volume was downloaded");
     if packing != Packing::None {
         assert!(
             !stage_lines(&slot, "Unpack").is_empty(),
@@ -154,9 +176,46 @@ pub async fn full_pipeline(packing: Packing, seed: u64) {
         );
     }
 
-    // Both servers served articles.
-    assert!(servers.primary.stats().count("BODY") > 0);
-    assert!(servers.backup.stats().count("BODY") > 0);
+    // Failover: every article missing only on the primary was asked of the primary first
+    // and then fetched from the backup; articles missing on both were tried on both.
+    let m = &servers.missing;
+    for id in m.primary.difference(&m.both) {
+        assert!(
+            servers.primary.requests(id) > 0,
+            "{id} never tried on primary"
+        );
+        assert!(
+            servers.backup.requests(id) > 0,
+            "{id} not fetched from backup"
+        );
+    }
+    for id in &m.both {
+        assert!(
+            servers.primary.requests(id) > 0,
+            "{id} never tried on primary"
+        );
+        assert!(
+            servers.backup.requests(id) > 0,
+            "{id} never tried on backup"
+        );
+    }
+    let failover = (m.primary.len() - m.both.len()) as u64;
+    assert!(
+        servers.backup.stats().count("BODY") >= failover,
+        "backup served {} BODYs, expected at least {failover}",
+        servers.backup.stats().count("BODY")
+    );
+    // Articles the primary has were never asked of the backup.
+    let backup_only_needed = release
+        .data_article_ids()
+        .into_iter()
+        .filter(|id| !m.primary.contains(id))
+        .filter(|id| servers.backup.requests(id) > 0)
+        .count();
+    assert_eq!(
+        backup_only_needed, 0,
+        "backup was asked for articles the primary has"
+    );
 
     // The script ran with sabnzbd's environment.
     let env = read_env(&season.join("sab_env.txt"));

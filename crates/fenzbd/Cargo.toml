@@ -19,6 +19,7 @@ fenzbd-config.workspace = true
 fenzbd-core.workspace = true
 fenzbd-downloader = { path = "../fenzbd-downloader" }
 fenzbd-engine = { path = "../fenzbd-engine" }
+fenzbd-nzb.workspace = true
 fenzbd-postproc = { path = "../fenzbd-postproc" }
 fenzbd-services.workspace = true
 fenzbd-sorting.workspace = true
@@ -48,3 +49,6 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(unix)'.dependencies]
+daemonize = "0.5"

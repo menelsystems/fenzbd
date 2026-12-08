@@ -193,12 +193,12 @@ impl UrlGrabber {
             self.fail(&job, "Maximum retries").await;
             return;
         }
-        tracing::info!("Retry URL {} in {:?}", job.url, after);
+        tracing::info!("Retry URL {} in {:?}", redact_url(&job.url), after);
         self.requeue(job, after);
     }
 
     async fn fail(&self, job: &Job, msg: &str) {
-        tracing::warn!("URL fetching failed for {}: {msg}", job.url);
+        tracing::warn!("URL fetching failed for {}: {msg}", redact_url(&job.url));
         self.inner.control.fail_url_job(&job.id, msg).await;
         if let Some(n) = &self.inner.notifier {
             n.notify(
@@ -217,7 +217,7 @@ impl UrlGrabber {
     async fn handle(&self, mut job: Job) {
         match self.inner.control.url_job_state(&job.id).await {
             UrlJobState::Gone => {
-                tracing::debug!("Dropping URL {}, job entry missing", job.url);
+                tracing::debug!("Dropping URL {}, job entry missing", redact_url(&job.url));
                 return;
             }
             UrlJobState::Paused => {
@@ -235,7 +235,7 @@ impl UrlGrabber {
         };
         let cats = CategoryTable::from_config(&cfg);
         let url = job.url.replace(' ', "");
-        tracing::info!("Grabbing URL {url}");
+        tracing::info!("Grabbing URL {}", redact_url(&url));
 
         let outcome = fetch(
             client,
@@ -255,7 +255,10 @@ impl UrlGrabber {
                     if looks_like_html(&data) {
                         self.fail(&job, "Unusable NZB file").await;
                     } else {
-                        tracing::info!("Unknown filetype when fetching NZB, retry {url}");
+                        tracing::info!(
+                            "Unknown filetype when fetching NZB, retry {}",
+                            redact_url(&url)
+                        );
                         let wait = self.inner.timings.unknown_type_wait;
                         self.retry_later(job, wait).await;
                     }
@@ -270,19 +273,22 @@ impl UrlGrabber {
                 match self.inner.control.fulfil_url_job(&job.id, nzb).await {
                     Ok(_) => {}
                     Err(ControlError::Retry(_)) => {
-                        tracing::info!("Incomplete NZB, retry {url}");
+                        tracing::info!("Incomplete NZB, retry {}", redact_url(&url));
                         let wait = self.inner.timings.incomplete_wait;
                         self.retry_later(job, wait).await;
                     }
                     Err(ControlError::Rejected) => {
-                        tracing::info!("NZB from {url} rejected by pre-queue script");
+                        tracing::info!(
+                            "NZB from {} rejected by pre-queue script",
+                            redact_url(&url)
+                        );
                     }
                     Err(ControlError::NoFiles) => {
                         self.fail(&job, &format!("Empty NZB file {filename}")).await;
                     }
                     Err(ControlError::Failed(msg)) => self.fail(&job, &msg).await,
                     Err(ControlError::Unavailable(e)) => {
-                        tracing::debug!("engine gone while adding {url}: {e}");
+                        tracing::debug!("engine gone while adding {}: {e}", redact_url(&url));
                     }
                 }
             }
@@ -451,7 +457,7 @@ pub(crate) async fn fetch(
         Ok(r) => r,
         Err(e) => {
             let msg = describe(&e).to_lowercase();
-            tracing::debug!("error \"{msg}\" trying to get the url {url}");
+            tracing::debug!("error \"{msg}\" trying to get the url {}", redact_url(url));
             return if msg.contains("certificate") {
                 Fetch::Fail(format!(
                     "Server {} uses an untrusted HTTPS certificate - https://sabnzbd.org/certificate-errors",
@@ -636,5 +642,27 @@ mod tests {
         ));
         assert!(!looks_like_html(b"<?xml version=\"1.0\"?><nzb></nzb>"));
         assert!(!looks_like_html(b"\x00\x01binary"));
+    }
+}
+
+/// A URL for logs: the query string (indexer API keys) is replaced by `?...`.
+fn redact_url(url: &str) -> String {
+    match url.split_once('?') {
+        Some((base, _)) => format!("{base}?..."),
+        None => url.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod redact_tests {
+    use super::redact_url;
+
+    #[test]
+    fn query_is_hidden() {
+        assert_eq!(
+            redact_url("https://indexer/api?t=get&apikey=secret"),
+            "https://indexer/api?..."
+        );
+        assert_eq!(redact_url("https://x/a.nzb"), "https://x/a.nzb");
     }
 }

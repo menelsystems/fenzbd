@@ -66,6 +66,8 @@ struct Config {
 #[derive(Debug, Default)]
 struct Counters {
     commands: Mutex<HashMap<String, u64>>,
+    /// `BODY`/`ARTICLE`/`HEAD`/`STAT` requests per message id (found or not).
+    requests: Mutex<HashMap<String, u64>>,
     active: AtomicUsize,
     total: AtomicU64,
     rejected: AtomicU64,
@@ -298,6 +300,21 @@ impl MockServer {
             .lock()
             .expect("articles lock")
             .insert(norm_id(message_id.as_ref()), body.into());
+    }
+
+    /// How often `message_id` was asked for (`BODY`/`ARTICLE`/`HEAD`/`STAT`), whether or
+    /// not the server had it.
+    #[must_use]
+    #[allow(clippy::expect_used)] // poisoned only if a test already panicked
+    pub fn requests(&self, message_id: impl AsRef<str>) -> u64 {
+        self.shared
+            .counters
+            .requests
+            .lock()
+            .expect("requests lock")
+            .get(&norm_id(message_id.as_ref()))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Snapshot of the statistics.
@@ -550,6 +567,16 @@ async fn run_session<S: AsyncRead + AsyncWrite + Unpin>(
                 }
                 "BODY" | "ARTICLE" | "HEAD" | "STAT" => {
                     let id = norm_id(&arg);
+                    #[allow(clippy::expect_used)]
+                    {
+                        *shared
+                            .counters
+                            .requests
+                            .lock()
+                            .expect("requests lock")
+                            .entry(id.clone())
+                            .or_default() += 1;
+                    }
                     #[allow(clippy::expect_used)]
                     let body = if cfg.missing.contains(&id) {
                         None

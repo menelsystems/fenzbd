@@ -33,8 +33,13 @@ impl ApiBackend {
         Self { core }
     }
 
-    fn header(&self, snap: &fenzbd_engine::QueueSnapshot) -> Header {
+    async fn header(&self, snap: &fenzbd_engine::QueueSnapshot) -> Header {
         let paths = self.core.paths();
+        let (dl, cp) = (paths.download_dir.clone(), paths.complete_dir.clone());
+        let (download_disk, complete_disk) =
+            tokio::task::spawn_blocking(move || (disk(&dl), disk(&cp)))
+                .await
+                .unwrap_or_default();
         let pause_remaining_secs = self
             .core
             .services()
@@ -47,8 +52,8 @@ impl ApiBackend {
             paused: snap.paused,
             pause_remaining_secs,
             paused_all: self.core.paused_all.load(Ordering::Relaxed),
-            download_disk: disk(&paths.download_dir),
-            complete_disk: disk(&paths.complete_dir),
+            download_disk,
+            complete_disk,
             speedlimit_pct: u32::from(snap.speed_limit_pct),
             speedlimit_abs: snap.speed_limit_abs,
             have_warnings: snap.warnings.len(),
@@ -205,7 +210,7 @@ impl Backend for ApiBackend {
     async fn queue(&self) -> QueueSnapshot {
         let snap = self.snapshot();
         QueueSnapshot {
-            header: self.header(&snap),
+            header: self.header(&snap).await,
             bps: snap.speed_bps,
             jobs: snap.slots.iter().map(queue_job).collect(),
         }
@@ -243,7 +248,7 @@ impl Backend for ApiBackend {
             })
             .collect();
         StatusInfo {
-            header: self.header(&snap),
+            header: self.header(&snap).await,
             logfile: self
                 .core
                 .log_file
@@ -320,17 +325,9 @@ impl Backend for ApiBackend {
         let Some(dir) = self.core.paths().script_dir else {
             return Vec::new();
         };
-        let mut out: Vec<String> = std::fs::read_dir(dir)
-            .map(|rd| {
-                rd.flatten()
-                    .filter(|e| e.path().is_file())
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .filter(|n| !n.starts_with('.') && !n.starts_with('_'))
-                    .collect()
-            })
-            .unwrap_or_default();
-        out.sort_by_key(|s| s.to_lowercase());
-        out
+        tokio::task::spawn_blocking(move || list_scripts(&dir))
+            .await
+            .unwrap_or_default()
     }
 
     async fn history_revision(&self) -> i64 {
@@ -640,12 +637,21 @@ impl Backend for ApiBackend {
     async fn remove_paths(&self, paths: Vec<PathBuf>) {
         let roots = {
             let p = self.core.paths();
-            [p.download_dir, p.complete_dir]
+            vec![p.download_dir, p.complete_dir]
         };
         for p in paths {
-            // Only ever delete inside our own folders.
-            if roots.iter().any(|r| p.starts_with(r) && &p != r) {
+            // Only ever delete strictly inside our own folders (symlinks and `..` resolved).
+            let (check, r) = (p.clone(), roots.clone());
+            let inside = tokio::task::spawn_blocking(move || contained_in(&check, &r))
+                .await
+                .unwrap_or(false);
+            if inside {
                 let _ = tokio::fs::remove_dir_all(&p).await;
+            } else {
+                tracing::warn!(
+                    "Refusing to delete {} (outside the download folders)",
+                    p.display()
+                );
             }
         }
         self.core.bump_history();
@@ -731,11 +737,19 @@ impl Backend for ApiBackend {
 
     async fn regenerate_certs(&self) -> bool {
         let p = self.core.paths();
-        crate::tls::write_certificate(&p.https_cert, &p.https_key).is_ok()
+        tokio::task::spawn_blocking(move || {
+            crate::tls::write_certificate(&p.https_cert, &p.https_key).is_ok()
+        })
+        .await
+        .unwrap_or(false)
     }
 
     async fn create_backup(&self) -> (bool, String) {
-        match create_backup(&self.core) {
+        let core = Arc::clone(&self.core);
+        match tokio::task::spawn_blocking(move || create_backup(&core))
+            .await
+            .unwrap_or_else(|e| Err(std::io::Error::other(e)))
+        {
             Ok(p) => (true, p.to_string_lossy().into_owned()),
             Err(e) => (false, e.to_string()),
         }
@@ -746,19 +760,24 @@ impl Backend for ApiBackend {
     }
 
     async fn delete_orphan(&self, folder: &str) -> bool {
-        let dir = self.core.paths().download_dir.join(folder);
-        if folder.contains("..") || !dir.is_dir() {
+        let Some(name) = single_component(folder) else {
+            return false;
+        };
+        let dir = self.core.paths().download_dir.join(name);
+        if !dir.is_dir() {
             return false;
         }
         tokio::fs::remove_dir_all(dir).await.is_ok()
     }
 
     async fn add_orphan(&self, folder: &str) -> bool {
-        let dir = self.core.paths().download_dir.join(folder);
-        if folder.contains("..") {
+        let Some(name) = single_component(folder) else {
             return false;
-        }
-        let Some((data, name)) = crate::app::orphan_nzb(&dir) else {
+        };
+        let dir = self.core.paths().download_dir.join(name);
+        let Ok(Some((data, name))) =
+            tokio::task::spawn_blocking(move || crate::app::orphan_nzb(&dir)).await
+        else {
             return false;
         };
         self.core
@@ -766,5 +785,79 @@ impl Backend for ApiBackend {
             .add_nzb(data, name, AddOptions::default())
             .await
             .is_ok()
+    }
+}
+
+/// `name` if it is exactly one normal path component (no separators, `.`/`..`, roots or
+/// drive prefixes).
+pub(crate) fn single_component(name: &str) -> Option<&str> {
+    let mut comps = Path::new(name).components();
+    match (comps.next(), comps.next()) {
+        (Some(std::path::Component::Normal(c)), None)
+            if c == std::ffi::OsStr::new(name) && !name.contains(['/', '\\']) =>
+        {
+            Some(name)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `path`, with symlinks and `..` resolved, lies strictly inside one of `roots`.
+pub(crate) fn contained_in(path: &Path, roots: &[PathBuf]) -> bool {
+    let Ok(p) = path.canonicalize() else {
+        return false;
+    };
+    roots
+        .iter()
+        .any(|r| r.canonicalize().is_ok_and(|r| p.starts_with(&r) && p != r))
+}
+
+fn list_scripts(dir: &Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.path().is_file())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| !n.starts_with('.') && !n.starts_with('_'))
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort_by_key(|s| s.to_lowercase());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orphan_names_must_be_one_component() {
+        assert_eq!(single_component("Some.Job"), Some("Some.Job"));
+        for bad in ["", ".", "..", "../x", "a/b", "/etc", "a\\b", "x/..", "./x"] {
+            assert_eq!(single_component(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn containment_resolves_dotdot_and_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("incomplete");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(root.join("job")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let roots = vec![root.clone()];
+        assert!(contained_in(&root.join("job"), &roots));
+        assert!(
+            !contained_in(&root, &roots),
+            "the root itself is never deleted"
+        );
+        assert!(!contained_in(&root.join("job/../../outside"), &roots));
+        assert!(!contained_in(&outside, &roots));
+        assert!(!contained_in(Path::new("/"), &roots));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+            assert!(!contained_in(&root.join("link"), &roots));
+        }
     }
 }

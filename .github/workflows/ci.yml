@@ -48,7 +48,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install unrar
         run: sudo apt-get update -q && sudo apt-get install -yq unrar
-      - run: cargo test --workspace
+      - name: RAR tests must run in CI
+        run: |
+          if [ -n "${FENZBD_SKIP_UNRAR_TESTS:-}" ]; then
+            echo "FENZBD_SKIP_UNRAR_TESTS is set; RAR end-to-end tests would be skipped" >&2
+            exit 1
+          fi
+          unrar | head -1
+      - run: cargo test --workspace -- --nocapture 2>&1 | tee test.log
+        shell: bash -o pipefail {0}
+      - name: No skipped tests
+        run: "! grep -n 'SKIPPED pipeline_' test.log"
 
   docs:
     name: docs

@@ -42,8 +42,9 @@ pub struct Options {
     #[arg(short = 'n', long = "nobrowser")]
     pub nobrowser: bool,
 
-    /// Run in the background. fenzbd does not fork: run it under a supervisor
-    /// (systemd `Type=simple`, launchd, Docker). The flag disables console logging.
+    /// Fork into the background (Unix; ignored with a warning elsewhere). Output goes to
+    /// `logs/sabnzbd.error.log`. Recommended under systemd: `Type=simple` without `-d`; with
+    /// `-d` use `Type=forking` and `PIDFile=` matching `--pidfile`.
     #[arg(short = 'd', long = "daemon")]
     pub daemon: bool,
 
@@ -164,6 +165,15 @@ impl Options {
         if let Some(s) = &self.server {
             out.push("-s".to_owned());
             out.push(s.clone());
+        }
+        if self.disable_file_log {
+            out.push("--disable-file-log".to_owned());
+        }
+        if self.log_all {
+            out.push("--log-all".to_owned());
+        }
+        if self.weblogging {
+            out.push("-w".to_owned());
         }
         if paused {
             out.push("-p".to_owned());

@@ -51,10 +51,26 @@ pub fn write_certificate(cert: &Path, key: &Path) -> io::Result<()> {
             fs::create_dir_all(dir)?;
         }
     }
-    fs::write(cert, ck.cert.pem())?;
-    fenzbd_config::write_atomic(key, ck.signing_key.serialize_pem().as_bytes())
-        .map_err(io::Error::other)?;
-    Ok(())
+    // Write both to temporary files first, then rename them into place, so a failure never
+    // leaves a certificate next to a key it does not belong to.
+    let cert_tmp = sibling_tmp(cert);
+    let key_tmp = sibling_tmp(key);
+    let staged = fenzbd_config::write_atomic(&key_tmp, ck.signing_key.serialize_pem().as_bytes())
+        .map_err(io::Error::other)
+        .and_then(|()| fs::write(&cert_tmp, ck.cert.pem()))
+        .and_then(|()| fs::rename(&key_tmp, key))
+        .and_then(|()| fs::rename(&cert_tmp, cert));
+    if staged.is_err() {
+        let _ = fs::remove_file(&cert_tmp);
+        let _ = fs::remove_file(&key_tmp);
+    }
+    staged
+}
+
+fn sibling_tmp(p: &Path) -> std::path::PathBuf {
+    let mut s = p.as_os_str().to_owned();
+    s.push(".new");
+    std::path::PathBuf::from(s)
 }
 
 /// Loads a rustls server configuration from PEM files (`chain` is appended to the leaf).
@@ -87,9 +103,17 @@ pub async fn serve_tls(
     stop: CancellationToken,
 ) {
     let acceptor = TlsAcceptor::from(Arc::new(config));
+    let mut conns = tokio::task::JoinSet::new();
     loop {
+        // Reap finished connections so the set does not grow.
+        while conns.try_join_next().is_some() {}
         let (tcp, addr) = tokio::select! {
-            () = stop.cancelled() => return,
+            () = stop.cancelled() => {
+                // Give open connections a moment to finish their current response.
+                let drain = async { while conns.join_next().await.is_some() {} };
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(5), drain).await;
+                return;
+            }
             r = listener.accept() => match r {
                 Ok(v) => v,
                 Err(e) => {
@@ -101,7 +125,7 @@ pub async fn serve_tls(
         let acceptor = acceptor.clone();
         let router = router.clone();
         let stop = stop.clone();
-        tokio::spawn(async move {
+        conns.spawn(async move {
             let tls = match acceptor.accept(tcp).await {
                 Ok(t) => t,
                 Err(e) => {
@@ -113,9 +137,18 @@ pub async fn serve_tls(
             let builder = Builder::new(TokioExecutor::new());
             let conn = builder
                 .serve_connection_with_upgrades(TokioIo::new(tls), TowerToHyperService::new(svc));
+            tokio::pin!(conn);
             tokio::select! {
-                r = conn => if let Err(e) = r { tracing::debug!("https connection error: {e}") },
-                () = stop.cancelled() => {}
+                r = conn.as_mut() => {
+                    if let Err(e) = r {
+                        tracing::debug!("https connection error: {e}");
+                    }
+                    return;
+                }
+                () = stop.cancelled() => conn.as_mut().graceful_shutdown(),
+            }
+            if let Err(e) = conn.await {
+                tracing::debug!("https connection error: {e}");
             }
         });
     }
@@ -136,5 +169,17 @@ mod tests {
         assert!(ensure_certificate(&c, &k).unwrap());
         assert!(!ensure_certificate(&c, &k).unwrap());
         server_config(&c, &k, None).unwrap();
+        assert!(!dir.path().join("server.cert.new").exists());
+    }
+
+    #[test]
+    fn mismatched_key_is_rejected() {
+        install_crypto_provider();
+        let dir = tempfile::tempdir().unwrap();
+        let (c1, k1) = (dir.path().join("a.cert"), dir.path().join("a.key"));
+        let (c2, k2) = (dir.path().join("b.cert"), dir.path().join("b.key"));
+        write_certificate(&c1, &k1).unwrap();
+        write_certificate(&c2, &k2).unwrap();
+        assert!(server_config(&c1, &k2, None).is_err());
     }
 }

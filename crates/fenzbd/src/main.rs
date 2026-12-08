@@ -1,4 +1,5 @@
-//! `fenzbd` binary: parse flags, start the app, wait for a signal or an API request.
+//! `fenzbd` binary: parse flags, optionally daemonize, then build the runtime, start the app
+//! and wait for a signal or an API request.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -6,9 +7,9 @@ use std::process::ExitCode;
 use clap::Parser;
 use fenzbd::{App, ExitReason, Options};
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    let opts = match Options::try_parse() {
+fn main() -> ExitCode {
+    #[allow(unused_mut)] // only mutated on Unix (daemonize makes paths absolute)
+    let mut opts = match Options::try_parse() {
         Ok(o) => o,
         Err(e) => {
             let code = if e.use_stderr() { 2 } else { 0 };
@@ -24,6 +25,28 @@ async fn main() -> ExitCode {
         let _ = writeln!(std::io::stderr(), "Invalid --logging level");
         return ExitCode::from(1);
     }
+    // Fork before any runtime thread exists.
+    #[cfg(unix)]
+    if opts.daemon
+        && let Err(e) = fenzbd::daemon::daemonize(&mut opts)
+    {
+        let _ = writeln!(std::io::stderr(), "fenzbd: {e:#}");
+        return ExitCode::from(2);
+    }
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "fenzbd: cannot start the runtime: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    runtime.block_on(run(opts))
+}
+
+async fn run(opts: Options) -> ExitCode {
     let mut app = match App::start(opts).await {
         Ok(a) => a,
         Err(e) => {

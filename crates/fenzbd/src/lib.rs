@@ -22,6 +22,8 @@ mod backend;
 pub mod cli;
 mod control;
 pub mod convert;
+#[cfg(unix)]
+pub mod daemon;
 pub mod glue;
 pub mod logging;
 pub mod tls;

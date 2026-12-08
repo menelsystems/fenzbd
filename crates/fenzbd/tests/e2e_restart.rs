@@ -34,40 +34,39 @@ async fn restart_mid_download_resumes() {
         .await
         .unwrap();
 
-    // Wait until the download is under way but not finished.
+    // Stop once a fixed share of the articles has been served (counted by the mock server,
+    // not by timing).
+    let stop_after = total_articles / 3;
     let deadline = Instant::now() + Duration::from_secs(60);
-    let pct_at_stop = loop {
-        assert!(Instant::now() < deadline, "download never started");
-        if let Some(slot) = app.client().queue_slot(&id).await.unwrap() {
-            let pct: u32 = slot["percentage"]
-                .as_str()
-                .unwrap_or("0")
-                .parse()
-                .unwrap_or(0);
-            if (10..80).contains(&pct) {
-                break pct;
-            }
-            assert!(pct < 80, "download finished before the restart ({pct}%)");
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    while server.stats().articles_served < stop_after {
+        assert!(Instant::now() < deadline, "download never got going");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     let fetched_before = server.stats().count("BODY");
+    assert!(
+        fetched_before < total_articles,
+        "download finished before the restart"
+    );
 
     app.restart().await.unwrap();
 
-    // The job is back in the queue with its progress.
-    let slot = app.client().queue_slot(&id).await.unwrap();
-    if let Some(slot) = &slot {
-        let pct: u32 = slot["percentage"]
-            .as_str()
-            .unwrap_or("0")
-            .parse()
-            .unwrap_or(0);
-        assert!(
-            pct + 10 >= pct_at_stop,
-            "progress lost: {pct_at_stop}% -> {pct}%"
-        );
-    }
+    // The job is back in the queue with its progress (nothing is lost, at most the
+    // in-flight articles are fetched again).
+    // (The engine publishes its first snapshot on a 250 ms tick.)
+    let client = app.client().clone();
+    let slot = fenzbd_testkit::poll(Duration::from_secs(5), Duration::from_millis(50), || {
+        let (c, id) = (client.clone(), id.clone());
+        async move { c.queue_slot(&id).await }
+    })
+    .await
+    .expect("job back in the queue after restart");
+    let mb: f64 = slot["mb"].as_str().unwrap_or("0").parse().unwrap_or(0.0);
+    let mbleft: f64 = slot["mbleft"]
+        .as_str()
+        .unwrap_or("0")
+        .parse()
+        .unwrap_or(0.0);
+    assert!(mbleft < mb, "no progress kept: {slot}");
 
     let slot = app
         .client()

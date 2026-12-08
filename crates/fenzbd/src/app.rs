@@ -13,6 +13,7 @@ use fenzbd_config::{ConfigStore, PathRoots, ResolvedPaths};
 use fenzbd_core::{Event, JobStatus};
 use fenzbd_downloader::{Downloader, DownloaderOptions};
 use fenzbd_engine::{AddOptions, Engine, EngineDeps, EngineHandle};
+use fenzbd_nzb::JOB_ADMIN;
 use fenzbd_postproc::PostConfig;
 use fenzbd_services::dirscan::{DirScanOptions, DirScanner};
 use fenzbd_services::notify::{EndJobReport, Notifier};
@@ -107,6 +108,7 @@ pub struct AppHandle {
     http_addr: Option<SocketAddr>,
     https_addr: Option<SocketAddr>,
     stop_http: CancellationToken,
+    web_tasks: Vec<tokio::task::JoinHandle<()>>,
     background: Vec<tokio::task::JoinHandle<()>>,
     pid_file: Option<PathBuf>,
     exit_rx: watch::Receiver<Option<ExitReason>>,
@@ -221,17 +223,13 @@ fn find_orphans(store: &Store, download_dir: &Path) -> Vec<PathBuf> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.is_dir() && !known.contains(p))
-        .filter(|p| p.join(fenzbd_nzb_admin()).is_dir())
+        .filter(|p| p.join(JOB_ADMIN).is_dir())
         .collect()
-}
-
-fn fenzbd_nzb_admin() -> &'static str {
-    "__ADMIN__"
 }
 
 /// The stored NZB of an orphaned job folder.
 pub(crate) fn orphan_nzb(dir: &Path) -> Option<(Vec<u8>, String)> {
-    let admin = dir.join(fenzbd_nzb_admin());
+    let admin = dir.join(JOB_ADMIN);
     let entry = std::fs::read_dir(admin).ok()?.flatten().find(|e| {
         let n = e.file_name().to_string_lossy().to_lowercase();
         n.ends_with(".nzb") || n.ends_with(".nzb.gz")
@@ -259,12 +257,32 @@ fn end_job_report(store: &Store, nzo_id: &fenzbd_core::NzoId) -> Option<EndJobRe
             .collect(),
         script: rec.script.clone().unwrap_or_default(),
         script_output,
-        script_ret: 0,
+        script_ret: script_exit_code(&rec),
     })
 }
 
+/// The user script's exit code as recorded by post-processing in the `Script` stage
+/// (`Exit(N): last line` or `Script exit code is N`; anything else means 0).
+fn script_exit_code(rec: &fenzbd_store::HistoryRecord) -> i64 {
+    rec.stage_log
+        .iter()
+        .filter(|s| s.name == "Script")
+        .flat_map(|s| s.actions.iter())
+        .chain(std::iter::once(&rec.script_line))
+        .find_map(|l| {
+            let l = l.trim();
+            l.strip_prefix("Exit(")
+                .and_then(|r| r.split_once(')'))
+                .map(|(n, _)| n)
+                .or_else(|| l.strip_prefix("Script exit code is "))
+                .and_then(|n| n.trim().parse().ok())
+        })
+        .unwrap_or(0)
+}
+
 impl App {
-    /// Starts everything. On error nothing keeps running.
+    /// Starts everything. On error nothing keeps running: listeners and the TLS setup are
+    /// prepared before the store, engine and services start, and nothing after that can fail.
     ///
     /// # Errors
     /// Config, store, engine or listener failures.
@@ -314,14 +332,53 @@ impl App {
         );
         tracing::info!("Arguments = {:?}", std::env::args().collect::<Vec<_>>());
         tracing::info!("Read INI file {}", roots.ini.display());
-        if opts.daemon {
-            tracing::info!("--daemon: fenzbd does not fork; run it under a service manager");
+        if opts.daemon && cfg!(not(unix)) {
+            tracing::warn!(
+                "-d/--daemon is not supported on this platform; running in the foreground"
+            );
         }
         if opts.templates.is_some() || opts.template2.is_some() {
             tracing::warn!("-t/--templates is ignored: fenzbd has a single built-in web UI");
         }
         if opts.browser.is_some() {
             tracing::debug!("-b/--browser is ignored");
+        }
+
+        // ---- listeners first: a port or TLS problem must fail before anything starts ----
+        let host = cfg.misc.host.clone();
+        let port = u16::try_from(cfg.misc.port).unwrap_or(8080);
+        let https_port: Option<u16> = cfg.misc.https_port.trim().parse().ok();
+        let https_only = cfg.misc.enable_https && https_port.is_none();
+        let tls_config = if cfg.misc.enable_https {
+            let (cert, key, chain) = (
+                paths.https_cert.clone(),
+                paths.https_key.clone(),
+                paths.https_chain.clone(),
+            );
+            let tc = tokio::task::spawn_blocking(move || {
+                tls::ensure_certificate(&cert, &key)?;
+                tls::server_config(&cert, &key, chain.as_deref())
+            })
+            .await
+            .context("certificate task failed")?
+            .context("HTTPS is enabled but the certificate cannot be used")?;
+            Some(tc)
+        } else {
+            None
+        };
+        let main_listener = bind(&host, port, cfg.misc.fixed_ports).await?;
+        let main_addr = main_listener.local_addr()?;
+        let https_listener = match (&tls_config, https_port, https_only) {
+            (Some(_), Some(p), false) => Some(bind(&host, p, true).await?),
+            _ => None,
+        };
+        if port != 0 && main_addr.port() != port {
+            tracing::warn!("Port {port} is in use; using {}", main_addr.port());
+            let p = i64::from(main_addr.port());
+            let _ = config.update_unlocked(|c| {
+                c.misc.port = p;
+                Ok(())
+            });
         }
 
         let db_path = paths.admin_dir.join("fenzbd.db");
@@ -419,9 +476,13 @@ impl App {
             tasks: Mutex::new(tasks),
         });
 
-        let mut background = vec![
+        let background = vec![
             tokio::spawn(event_loop(Arc::clone(&core))),
-            tokio::spawn(config_watcher(Arc::clone(&core))),
+            tokio::spawn(config_watcher(
+                Arc::clone(&core),
+                Arc::clone(&cfg),
+                start_paused,
+            )),
         ];
 
         // ---- repair: re-add orphans ----------------------------------------------------
@@ -437,68 +498,33 @@ impl App {
         // ---- HTTP(S) -------------------------------------------------------------------
         let backend: Arc<dyn fenzbd_api::Backend> = Arc::new(ApiBackend::new(Arc::clone(&core)));
         let stop_http = CancellationToken::new();
-        let host = cfg.misc.host.clone();
-        let port = u16::try_from(cfg.misc.port).unwrap_or(8080);
-        let https_port: Option<u16> = cfg.misc.https_port.trim().parse().ok();
-        let https_only = cfg.misc.enable_https && https_port.is_none();
         let mut http_addr = None;
         let mut https_addr = None;
-        let main_listener = bind(&host, port, cfg.misc.fixed_ports).await?;
-        let main_addr = main_listener.local_addr()?;
-        if port != 0 && main_addr.port() != port {
-            tracing::warn!("Port {port} is in use; using {}", main_addr.port());
-            let p = i64::from(main_addr.port());
-            let _ = config.update_unlocked(|c| {
-                c.misc.port = p;
-                Ok(())
-            });
-        }
-        let tls_config = if cfg.misc.enable_https {
-            match tls::ensure_certificate(&paths.https_cert, &paths.https_key).and_then(|_| {
-                tls::server_config(
-                    &paths.https_cert,
-                    &paths.https_key,
-                    paths.https_chain.as_deref(),
-                )
-            }) {
-                Ok(c) => Some(c),
-                Err(e) => {
-                    tracing::error!("HTTPS disabled: {e}");
-                    None
-                }
-            }
-        } else {
-            None
-        };
+        let mut web_tasks = Vec::new();
         let router = fenzbd_api::router(Arc::clone(&backend));
-        match (&tls_config, https_only) {
-            (Some(tc), true) => {
-                https_addr = Some(main_addr);
-                background.push(tokio::spawn(tls::serve_tls(
-                    main_listener,
-                    router.clone(),
-                    tc.clone(),
-                    stop_http.clone(),
-                )));
-            }
-            _ => {
-                http_addr = Some(main_addr);
-                let stop = stop_http.clone();
-                let b = Arc::clone(&backend);
-                background.push(tokio::spawn(async move {
-                    if let Err(e) =
-                        fenzbd_api::serve(main_listener, b, async move { stop.cancelled().await })
-                            .await
-                    {
-                        tracing::error!("web server failed: {e}");
-                    }
-                }));
-            }
+        if let (Some(tc), true) = (&tls_config, https_only) {
+            https_addr = Some(main_addr);
+            web_tasks.push(tokio::spawn(tls::serve_tls(
+                main_listener,
+                router.clone(),
+                tc.clone(),
+                stop_http.clone(),
+            )));
+        } else {
+            http_addr = Some(main_addr);
+            let stop = stop_http.clone();
+            let b = Arc::clone(&backend);
+            web_tasks.push(tokio::spawn(async move {
+                if let Err(e) =
+                    fenzbd_api::serve(main_listener, b, async move { stop.cancelled().await }).await
+                {
+                    tracing::error!("web server failed: {e}");
+                }
+            }));
         }
-        if let (Some(tc), Some(p), false) = (tls_config, https_port, https_only) {
-            let l = bind(&host, p, true).await?;
-            https_addr = Some(l.local_addr()?);
-            background.push(tokio::spawn(tls::serve_tls(
+        if let (Some(tc), Some(l)) = (tls_config, https_listener) {
+            https_addr = l.local_addr().ok();
+            web_tasks.push(tokio::spawn(tls::serve_tls(
                 l,
                 router,
                 tc,
@@ -545,6 +571,7 @@ impl App {
             http_addr,
             https_addr,
             stop_http,
+            web_tasks,
             background,
             pid_file,
             exit_rx,
@@ -595,9 +622,10 @@ async fn event_loop(core: Arc<Core>) {
 
 /// Pushes configuration changes (made through the API) to the engine, downloader,
 /// post-processor and scheduler. `ConfigStore` has no change notification, so this
-/// compares the `Arc` it hands out a few times a second.
-async fn config_watcher(core: Arc<Core>) {
-    let mut last = core.config.get();
+/// compares the `Arc` it hands out a few times a second. `initial` is the configuration the
+/// components were started with; a change that fails to apply is retried on the next tick.
+async fn config_watcher(core: Arc<Core>, initial: Arc<fenzbd_config::Config>, start_paused: bool) {
+    let mut last = initial;
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     loop {
         tick.tick().await;
@@ -606,14 +634,22 @@ async fn config_watcher(core: Arc<Core>) {
             continue;
         }
         tracing::debug!("configuration changed; applying");
-        let paused = core.engine.snapshot().borrow().paused;
-        let _ = core
+        // `start_paused` only matters at engine start; the live paused state belongs to the
+        // engine and `set_config` does not touch it.
+        if let Err(e) = core
             .engine
-            .set_config(convert::engine_config(&cur, &core.roots, paused))
-            .await;
+            .set_config(convert::engine_config(&cur, &core.roots, start_paused))
+            .await
+        {
+            tracing::warn!("Cannot apply configuration to the engine: {e}");
+            continue;
+        }
         let servers = convert::server_specs(&cur);
-        if servers != convert::server_specs(&last) {
-            let _ = core.engine.set_servers(servers).await;
+        if servers != convert::server_specs(&last)
+            && let Err(e) = core.engine.set_servers(servers).await
+        {
+            tracing::warn!("Cannot apply the server list: {e}");
+            continue;
         }
         core.post
             .set_config(PostConfig::from_config(&cur, &core.roots));
@@ -698,7 +734,17 @@ impl AppHandle {
     /// When the engine fails to persist its state.
     pub async fn stop(mut self) -> Result<()> {
         tracing::info!("Shutting down");
+        // Let in-flight responses (e.g. the `mode=shutdown` reply) finish first.
         self.stop_http.cancel();
+        for t in self.web_tasks.drain(..) {
+            let abort = t.abort_handle();
+            if tokio::time::timeout(Duration::from_secs(5), t)
+                .await
+                .is_err()
+            {
+                abort.abort();
+            }
+        }
         if let Some(s) = self.core.services.get() {
             let tasks =
                 std::mem::take(&mut *s.tasks.lock().unwrap_or_else(PoisonError::into_inner));
@@ -731,4 +777,24 @@ impl AppHandle {
 pub(crate) fn write_repair_marker(core: &Core) {
     let p = core.paths().admin_dir.join("repair-all.sab");
     let _ = std::fs::write(p, b"1");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fenzbd_core::NzoId;
+    use fenzbd_store::{HistoryRecord, StageLog};
+
+    #[test]
+    fn script_exit_code_from_stage_log() {
+        let mut r = HistoryRecord::new(NzoId::new("x"), "x", JobStatus::Completed, 0);
+        assert_eq!(script_exit_code(&r), 0);
+        r.stage_log = vec![StageLog {
+            name: "Script".into(),
+            actions: vec!["Exit(3): boom ".into()],
+        }];
+        assert_eq!(script_exit_code(&r), 3);
+        r.stage_log[0].actions = vec!["Script exit code is 127".into()];
+        assert_eq!(script_exit_code(&r), 127);
+    }
 }
