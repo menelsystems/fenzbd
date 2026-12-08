@@ -523,6 +523,14 @@ version = "0.1.0"
 [[package]]
 name = "fenzbd-sorting"
 version = "0.1.0"
+dependencies = [
+ "fenzbd-nzb",
+ "regex",
+ "tempfile",
+ "thiserror",
+ "tracing",
+ "unicode-normalization",
+]
 
 [[package]]
 name = "fenzbd-store"
