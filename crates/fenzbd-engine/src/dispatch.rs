@@ -142,10 +142,13 @@ impl ServerTable {
             .all(|b| tried.contains(b) || excluded.contains(b))
     }
 
-    /// Whether some active server has not tried the article yet.
-    pub(crate) fn has_untried_active(&self, tried: &ServerSet, excluded: &ServerSet) -> bool {
-        self.active
+    /// Whether some server that is active, or will become active again after its penalty,
+    /// has not tried the article yet. Only when this is false is an article missing: a
+    /// failure while every other server is penalised waits for them instead of failing.
+    pub(crate) fn has_untried(&self, tried: &ServerSet, excluded: &ServerSet) -> bool {
+        self.servers
             .iter()
+            .map(|s| s.spec.idx)
             .any(|s| !tried.contains(s) && !excluded.contains(s))
     }
 
@@ -161,6 +164,14 @@ impl ServerTable {
             })
             .map(|s| s.spec.idx)
             .collect()
+    }
+
+    /// Whether an active server with a better priority (not excluded by retention) exists:
+    /// then only articles some server already tried can be eligible for `idx`.
+    pub(crate) fn has_better_active(&self, idx: ServerIdx, excluded: &ServerSet) -> bool {
+        self.by_idx
+            .get(&idx)
+            .is_some_and(|p| self.better_active[*p].iter().any(|b| !excluded.contains(b)))
     }
 
     /// Whether the server is required (its connection failures are never final).
@@ -192,6 +203,7 @@ pub(crate) fn collect(
     }
     let excluded = job.retention_excluded.clone();
     let stat_only = job.precheck;
+    let backup = table.has_better_active(server, &excluded);
 
     // Phase 1: first articles, NZB order.
     if job.first_pending > 0 {
@@ -229,16 +241,40 @@ pub(crate) fn collect(
         while f.cursor < f.articles.len() && f.articles[f.cursor].state.settled() {
             f.cursor += 1;
         }
-        let mut i = f.cursor;
-        while i < job.files[fi].articles.len() {
-            let a = &job.files[fi].articles[i];
-            if a.state == ArtState::Pending && table.eligible(server, &a.tried, &excluded) {
-                take(job, fi, i, server, stat_only, out);
-                if out.len() >= max {
-                    return;
+        if backup {
+            // Only articles a better server already tried can be eligible here.
+            f.retry.retain(|i| {
+                f.articles
+                    .get(*i as usize)
+                    .is_some_and(|a| !a.state.settled())
+            });
+            let mut k = 0;
+            while k < job.files[fi].retry.len() {
+                let i = job.files[fi].retry[k] as usize;
+                let a = &job.files[fi].articles[i];
+                if a.state == ArtState::Pending && table.eligible(server, &a.tried, &excluded) {
+                    take(job, fi, i, server, stat_only, out);
+                    if out.len() >= max {
+                        return;
+                    }
                 }
+                k += 1;
             }
-            i += 1;
+        } else {
+            let mut i = f.scan_start(server);
+            while i < job.files[fi].articles.len() {
+                let a = &job.files[fi].articles[i];
+                if a.state == ArtState::Pending && table.eligible(server, &a.tried, &excluded) {
+                    take(job, fi, i, server, stat_only, out);
+                    if out.len() >= max {
+                        job.files[fi].set_scan_start(server, i + 1);
+                        return;
+                    }
+                }
+                i += 1;
+            }
+            let len = job.files[fi].articles.len();
+            job.files[fi].set_scan_start(server, len);
         }
         job.files[fi].exhausted.insert(server);
     }
@@ -274,8 +310,8 @@ fn take(
     job.in_flight += 1;
 }
 
-/// Articles of `job` that no active server can still fetch (every active server tried them)
-/// while nothing is in flight; the caller fails them (sabnzbd `stop_idle_jobs`).
+/// Pending articles that no configured server can still fetch (all tried them, e.g. after a
+/// server table change); the caller fails them (sabnzbd `stop_idle_jobs`).
 pub(crate) fn stalled_articles(job: &Job, table: &ServerTable) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     for (fi, f) in job.files.iter().enumerate() {
@@ -286,8 +322,7 @@ pub(crate) fn stalled_articles(job: &Job, table: &ServerTable) -> Vec<(usize, us
             if f.postponed && !(ai == 0 && !f.first_settled) {
                 continue;
             }
-            if a.state == ArtState::Pending
-                && !table.has_untried_active(&a.tried, &job.retention_excluded)
+            if a.state == ArtState::Pending && !table.has_untried(&a.tried, &job.retention_excluded)
             {
                 out.push((fi, ai));
             }
@@ -330,8 +365,8 @@ pub(crate) mod tests {
         assert!(t.eligible(s2, &set(&[0, 1]), &none));
         // Tried servers never get it again.
         assert!(!t.eligible(s0, &set(&[0]), &none));
-        assert!(t.has_untried_active(&set(&[0, 1]), &none));
-        assert!(!t.has_untried_active(&set(&[0, 1, 2]), &none));
+        assert!(t.has_untried(&set(&[0, 1]), &none));
+        assert!(!t.has_untried(&set(&[0, 1, 2]), &none));
     }
 
     #[test]
@@ -343,10 +378,12 @@ pub(crate) mod tests {
         assert!(!t.set_active(ServerIdx(0), false));
         assert!(t.eligible(ServerIdx(1), &set(&[]), &none));
         assert!(!t.eligible(ServerIdx(0), &set(&[]), &none));
-        // Failure on the only active server: no active server left → missing.
-        assert!(!t.has_untried_active(&set(&[1]), &none));
+        // Failure on the only active server: the penalised server will come back, so the
+        // article is not missing yet.
+        assert!(t.has_untried(&set(&[1]), &none));
+        assert!(!t.has_untried(&set(&[0, 1]), &none));
         t.set_active(ServerIdx(0), true);
-        assert!(t.has_untried_active(&set(&[1]), &none));
+        assert!(t.has_untried(&set(&[1]), &none));
     }
 
     #[test]
@@ -368,7 +405,7 @@ pub(crate) mod tests {
         assert!(t.retention_excluded(now - 86_400, now).is_empty());
         assert!(!t.eligible(ServerIdx(0), &ServerSet::new(), &old));
         assert!(t.eligible(ServerIdx(1), &ServerSet::new(), &old));
-        assert!(!t.has_untried_active(&set(&[1]), &old));
+        assert!(!t.has_untried(&set(&[1]), &old));
     }
 
     #[test]
@@ -415,7 +452,7 @@ pub(crate) mod tests {
         assert!(job.exhausted.contains(ServerIdx(1)));
         // Server 0 fails article 0.
         job.files[0].articles[0].tried.insert(ServerIdx(0));
-        job.invalidate(Some(0), Some(ServerIdx(0)));
+        job.invalidate(Some((0, 0)), Some(ServerIdx(0)));
         collect(&mut job, ServerIdx(1), &t, 10, &mut out);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].key.index, 0);

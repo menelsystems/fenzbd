@@ -190,6 +190,10 @@ pub(crate) enum Reply {
     ConnFail,
     BadCrc,
     Cancel,
+    /// STAT success (pre-check).
+    Exists,
+    /// Reports a successful write without writing anything (simulates a lost part file).
+    Phantom,
 }
 
 pub(crate) fn spec(idx: u16, priority: u8) -> ServerSpec {
@@ -338,6 +342,14 @@ impl Harness {
             Reply::NotFound => ArticleResult::NotFound,
             Reply::ConnFail => ArticleResult::ConnectionFailed,
             Reply::Cancel => ArticleResult::Cancelled,
+            Reply::Exists => ArticleResult::Exists,
+            Reply::Phantom => ArticleResult::Written {
+                offset: data.offset as u64,
+                len: data.len as u32,
+                crc_ok: true,
+                crc32: 0,
+                first: None,
+            },
             Reply::Ok | Reply::BadCrc => {
                 let chunk = &data.file.data[data.offset..data.offset + data.len];
                 if let Some(parent) = r.target.part_path.parent() {

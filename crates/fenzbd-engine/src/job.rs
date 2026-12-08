@@ -73,8 +73,8 @@ pub(crate) fn apply_outcome(
     }
     {
         let f = &mut job.files[fi];
-        f.in_flight -= 1;
-        job.in_flight -= 1;
+        f.in_flight = f.in_flight.saturating_sub(1);
+        job.in_flight = job.in_flight.saturating_sub(1);
         f.articles[ai].state = ArtState::Pending;
     }
     let server = o.server;
@@ -126,15 +126,15 @@ pub(crate) fn apply_outcome(
                 a.conn_failures = 0;
                 fail_on_server(job, fi, ai, server, table, FailKind::Missing, &mut ap);
             } else {
-                requeue(job, fi, &mut ap);
+                requeue(job, fi, ai, &mut ap);
             }
         }
         ArticleResult::WriteFailed { reason, disk_full } => {
             ap.write_error = Some((reason.clone(), *disk_full));
-            requeue(job, fi, &mut ap);
+            requeue(job, fi, ai, &mut ap);
         }
         // Cancelled, and anything a future downloader may add: back to the pool untouched.
-        _ => requeue(job, fi, &mut ap),
+        _ => requeue(job, fi, ai, &mut ap),
     }
     ap
 }
@@ -145,8 +145,8 @@ enum FailKind {
     Malformed,
 }
 
-fn requeue(job: &mut Job, fi: usize, ap: &mut Applied) {
-    job.invalidate(Some(fi), None);
+fn requeue(job: &mut Job, fi: usize, ai: usize, ap: &mut Applied) {
+    job.invalidate(Some((fi, ai)), None);
     ap.requeued = true;
 }
 
@@ -160,12 +160,18 @@ fn fail_on_server(
     ap: &mut Applied,
 ) {
     let excluded = job.retention_excluded.clone();
-    let a = &mut job.files[fi].articles[ai];
+    let f = &mut job.files[fi];
+    let a = &mut f.articles[ai];
+    let first_try = a.tried.is_empty();
     a.tried.insert(server);
     a.conn_failures = 0;
-    if table.has_untried_active(&a.tried, &excluded) {
+    if first_try {
+        f.retry.push(ai as u32);
+    }
+    let a = &job.files[fi].articles[ai];
+    if table.has_untried(&a.tried, &excluded) {
         ap.tried = Some((fi, a.number, a.tried.clone()));
-        job.invalidate(Some(fi), Some(server));
+        job.invalidate(Some((fi, ai)), Some(server));
         ap.requeued = true;
     } else {
         match kind {
@@ -177,6 +183,25 @@ fn fail_on_server(
     }
 }
 
+/// Fails a pending article that no server can fetch any more (counted as missing), through
+/// the same bookkeeping as a downloader outcome.
+pub(crate) fn fail_stalled_article(job: &mut Job, fi: usize, ai: usize) -> Applied {
+    let mut ap = Applied::default();
+    let pending = job
+        .files
+        .get(fi)
+        .and_then(|f| f.articles.get(ai))
+        .is_some_and(|a| a.state == ArtState::Pending);
+    if !pending {
+        ap.stale = true;
+        return ap;
+    }
+    job.missing_articles += 1;
+    job.bad_articles += 1;
+    settle(job, fi, ai, Settled::Failed, &mut ap);
+    ap
+}
+
 fn settle(job: &mut Job, fi: usize, ai: usize, how: Settled, ap: &mut Applied) {
     let f = &mut job.files[fi];
     let a = &mut f.articles[ai];
@@ -186,7 +211,7 @@ fn settle(job: &mut Job, fi: usize, ai: usize, how: Settled, ap: &mut Applied) {
     };
     let bytes = u64::from(a.bytes);
     let number = a.number;
-    f.unsettled -= 1;
+    f.unsettled = f.unsettled.saturating_sub(1);
     f.bytes_left = f.bytes_left.saturating_sub(bytes);
     match how {
         Settled::Done => job.bytes_downloaded += bytes,
@@ -493,7 +518,13 @@ pub(crate) fn reset_after_precheck(job: &mut Job) {
     job.missing_articles = 0;
     job.malformed_articles = 0;
     job.first_pending = 0;
+    job.used_names.clear();
+    job.renames.clear();
     for f in &mut job.files {
+        f.final_name = None;
+        f.crc32 = None;
+        f.final_size = 0;
+        f.finalize_attempts = 0;
         if f.removed {
             continue;
         }
@@ -765,6 +796,49 @@ mod tests {
         job.files[0].subject_name = "file0.bin".into();
         job.used_names.insert("file0.bin".into());
         assert_eq!(reserve_final_name(&mut job, 1, &rules), "file0.1.bin");
+    }
+
+    /// 100k articles; the primary misses every 10th, the backup polls after every primary
+    /// batch. Backup polls must only look at retry candidates, not rescan the file.
+    #[test]
+    fn dispatch_100k_articles_with_backup_is_fast() {
+        let t = table(&[0, 1]);
+        let mut job = job_with_files(&[100_000]);
+        let start = std::time::Instant::now();
+        let mut backup_served = 0usize;
+        let mut polls = 0usize;
+        loop {
+            let mut out = Vec::new();
+            crate::dispatch::collect(&mut job, ServerIdx(0), &t, 50, &mut out);
+            let primary_done = out.is_empty();
+            for r in out {
+                let res = if r.key.index % 10 == 0 {
+                    ArticleResult::NotFound
+                } else {
+                    written(0)
+                };
+                apply_outcome(&mut job, &outcome(r.key, 0, res), &t, 3);
+            }
+            let mut out = Vec::new();
+            crate::dispatch::collect(&mut job, ServerIdx(1), &t, 10, &mut out);
+            polls += 1;
+            let backup_done = out.is_empty();
+            for r in out {
+                backup_served += 1;
+                apply_outcome(&mut job, &outcome(r.key, 1, written(0)), &t, 3);
+            }
+            if primary_done && backup_done {
+                break;
+            }
+        }
+        let elapsed = start.elapsed();
+        assert_eq!(backup_served, 10_000);
+        assert_eq!(job.files[0].unsettled, 0);
+        assert!(polls >= 2000);
+        assert!(
+            elapsed < std::time::Duration::from_secs(5),
+            "dispatch too slow: {elapsed:?}"
+        );
     }
 
     #[test]

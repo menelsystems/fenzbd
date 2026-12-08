@@ -24,20 +24,31 @@ pub(crate) fn job_extra(job: &Job) -> JobExtra {
         files: job
             .files
             .iter()
-            .map(|f| FileExtra {
-                first_settled: f.first_settled,
-                postponed: f.postponed,
-                phase: Some(f.phase),
-                encoded_name: f.encoded_name.clone(),
-                yenc_size: f.yenc_size,
-                final_name: f.final_name.clone(),
-                final_size: f.final_size,
-                removed: f.removed,
+            .map(|f| {
+                if job.precheck {
+                    // Pre-check progress is not persisted: a restart checks again.
+                    return FileExtra {
+                        postponed: f.postponed,
+                        removed: f.removed,
+                        ..FileExtra::default()
+                    };
+                }
+                FileExtra {
+                    first_settled: f.first_settled,
+                    postponed: f.postponed,
+                    phase: Some(f.phase),
+                    encoded_name: f.encoded_name.clone(),
+                    yenc_size: f.yenc_size,
+                    final_name: f.final_name.clone(),
+                    final_size: f.final_size,
+                    removed: f.removed,
+                }
             })
             .collect(),
         duplicate: job.duplicate,
         oversized: job.oversized,
         unwanted: job.unwanted,
+        unwanted_override: job.unwanted_override,
         precheck: job.precheck,
         reuse: job.reuse,
         propagate_until: job.propagate_until,
@@ -216,8 +227,12 @@ pub(crate) fn restore_job(rec: JobRecord, key: JobKey) -> Job {
             encoded_name: fx.encoded_name.clone(),
             yenc_size: fx.yenc_size,
             md5_16k,
+            // A name chosen (and persisted) before the rename is kept so a restart adopts
+            // the renamed file.
             final_name: if complete {
                 fx.final_name.clone().or(Some(fr.filename.clone()))
+            } else if fr.filename_checked {
+                Some(fr.filename.clone())
             } else {
                 None
             },
@@ -232,6 +247,9 @@ pub(crate) fn restore_job(rec: JobRecord, key: JobKey) -> Job {
                 expected_size: fx.yenc_size,
             }),
             removed: fx.removed,
+            server_cursor: Vec::new(),
+            retry: Vec::new(),
+            finalize_attempts: 0,
         };
         if complete {
             f.articles.clear();
@@ -319,6 +337,9 @@ pub(crate) fn restore_job(rec: JobRecord, key: JobKey) -> Job {
         used_names,
         refetches: extra.refetches,
         ending: false,
+        alive: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        prospective_pending: false,
+        unwanted_override: extra.unwanted_override,
     }
 }
 
@@ -429,7 +450,7 @@ pub(crate) fn post_job(job: &Job, now: i64) -> PostJob {
         url: job.url.clone(),
         missing_articles: u64::from(job.missing_articles),
         precheck: job.precheck,
-        unwanted_ext_override: false,
+        unwanted_ext_override: job.unwanted_override,
     }
 }
 

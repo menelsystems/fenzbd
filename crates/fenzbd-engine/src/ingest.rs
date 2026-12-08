@@ -31,6 +31,8 @@ pub(crate) struct Prepared {
     pub to_history: Option<String>,
     /// Insert at this queue position instead of by priority (URL fulfilment).
     pub position: Option<usize>,
+    /// Duplicate detection applies: the actor re-checks the queue atomically at insertion.
+    pub dupe_check: bool,
 }
 
 /// Queue-side duplicate facts the actor answers during [`prepare`].
@@ -223,6 +225,7 @@ async fn prepare_one(
                     job,
                     to_history: Some("Rejected by pre-queue script".to_owned()),
                     position: None,
+                    dupe_check: false,
                 });
             }
             PreQueueVerdict::Accept {
@@ -317,17 +320,18 @@ async fn prepare_one(
         job.propagate_until = Some(job.avg_stamp + delay);
     }
     // Duplicates (O:1848-1935).
-    if !opts.skip_dupe_check
+    let dupe_check = !opts.skip_dupe_check
         && reuse.work_dir.is_none()
         && job.priority != Priority::Repair
-        && let Some(msg) = check_duplicates(env, &mut job).await?
-    {
+        && (config.no_dupes != DupeAction::Off || config.no_smart_dupes != DupeAction::Off);
+    if dupe_check && let Some(msg) = check_duplicates(env, &mut job).await? {
         to_history = Some(msg);
     }
     Ok(Prepared {
         job,
         to_history,
         position: None,
+        dupe_check,
     })
 }
 
@@ -568,6 +572,9 @@ pub(crate) fn new_job(
                     expected_size: None,
                 }),
                 removed: false,
+                server_cursor: Vec::new(),
+                retry: Vec::new(),
+                finalize_attempts: 0,
             }
         })
         .collect();
@@ -645,6 +652,9 @@ pub(crate) fn new_job(
         used_names: HashSet::new(),
         refetches: 0,
         ending: false,
+        alive: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        prospective_pending: false,
+        unwanted_override: false,
     }
 }
 

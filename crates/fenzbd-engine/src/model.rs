@@ -142,6 +142,12 @@ pub(crate) struct JobFile {
     pub in_flight: u32,
     /// Servers for which a full scan of this file found nothing eligible.
     pub exhausted: ServerSet,
+    /// Per server: index from which a scan must resume (articles before it were taken or
+    /// not eligible for that server when last looked at). Absent = 0.
+    pub server_cursor: Vec<(ServerIdx, usize)>,
+    /// Pending articles some server already tried: the only candidates for servers that
+    /// have a better active server. May hold settled entries (pruned while scanning).
+    pub retry: Vec<u32>,
     pub par2: Option<Par2Name>,
     /// par2 volume held back until repair needs it.
     pub postponed: bool,
@@ -159,9 +165,39 @@ pub(crate) struct JobFile {
     pub target: Arc<FileTarget>,
     /// Dropped by the user (`delete_nzf`).
     pub removed: bool,
+    /// Failed close/rename attempts.
+    pub finalize_attempts: u8,
 }
 
 impl JobFile {
+    /// Where a scan for `server` starts.
+    pub(crate) fn scan_start(&self, server: ServerIdx) -> usize {
+        let c = self
+            .server_cursor
+            .iter()
+            .find(|(s, _)| *s == server)
+            .map_or(0, |(_, c)| *c);
+        c.max(self.cursor)
+    }
+
+    /// Records where the scan for `server` stopped.
+    pub(crate) fn set_scan_start(&mut self, server: ServerIdx, at: usize) {
+        match self.server_cursor.iter_mut().find(|(s, _)| *s == server) {
+            Some(e) => e.1 = at,
+            None => self.server_cursor.push((server, at)),
+        }
+    }
+
+    /// Article `idx` may have become eligible for every server but `except`.
+    pub(crate) fn rewind(&mut self, idx: usize, except: Option<ServerIdx>) {
+        for (s, c) in &mut self.server_cursor {
+            if Some(*s) != except && *c > idx {
+                *c = idx;
+            }
+        }
+        clear_except(&mut self.exhausted, except);
+    }
+
     pub(crate) fn is_par2(&self) -> bool {
         self.par2.is_some()
     }
@@ -174,6 +210,13 @@ impl JobFile {
     /// Recomputes counters from the article list (after loading).
     pub(crate) fn recount(&mut self) {
         self.unsettled = self.articles.iter().filter(|a| !a.state.settled()).count() as u32;
+        self.retry = self
+            .articles
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| !a.state.settled() && !a.tried.is_empty())
+            .map(|(i, _)| i as u32)
+            .collect();
         self.in_flight = 0;
         self.failed_articles = self
             .articles
@@ -309,6 +352,13 @@ pub(crate) struct Job {
     pub refetches: u32,
     /// Being ended early (Stop priority, hopeless): finish once finalising drains.
     pub ending: bool,
+    /// Cleared when the job leaves the engine; finalisation tasks check it before touching
+    /// the work dir.
+    pub alive: Arc<std::sync::atomic::AtomicBool>,
+    /// A prospective par2 add was skipped by the rate limit and is still due.
+    pub prospective_pending: bool,
+    /// The user resumed a job paused for unwanted extensions (keep them).
+    pub unwanted_override: bool,
 }
 
 impl Job {
@@ -342,14 +392,18 @@ impl Job {
                     .all(|f| f.phase == FilePhase::Complete))
     }
 
-    /// Clears the "nothing for this server" caches of the job and of `file` (all servers,
-    /// or all but `except`).
-    pub(crate) fn invalidate(&mut self, file: Option<usize>, except: Option<ServerIdx>) {
+    /// Article `(file, index)` may have become eligible for every server but `except`:
+    /// clears the job's "nothing for this server" set and rewinds the file's scan cursors.
+    pub(crate) fn invalidate(
+        &mut self,
+        article: Option<(usize, usize)>,
+        except: Option<ServerIdx>,
+    ) {
         clear_except(&mut self.exhausted, except);
-        if let Some(fi) = file
+        if let Some((fi, ai)) = article
             && let Some(f) = self.files.get_mut(fi)
         {
-            clear_except(&mut f.exhausted, except);
+            f.rewind(ai, except);
         }
     }
 
@@ -358,6 +412,7 @@ impl Job {
         self.exhausted.clear();
         for f in &mut self.files {
             f.exhausted.clear();
+            f.server_cursor.clear();
         }
     }
 
@@ -429,6 +484,8 @@ pub(crate) struct JobExtra {
     pub oversized: bool,
     #[serde(default)]
     pub unwanted: bool,
+    #[serde(default)]
+    pub unwanted_override: bool,
     #[serde(default)]
     pub precheck: bool,
     #[serde(default)]
@@ -554,6 +611,9 @@ mod tests {
                 expected_size: None,
             }),
             removed: false,
+            server_cursor: Vec::new(),
+            retry: Vec::new(),
+            finalize_attempts: 0,
         }
     }
 }
