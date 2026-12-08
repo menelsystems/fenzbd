@@ -594,14 +594,18 @@ pub trait Backend: Send + Sync + 'static {
         archive: bool,
     ) -> Result<(), ApiError> {
         run_store(self.store(), move |s| {
-            s.history_purge(scope, search.as_deref(), archive).map(|_| ())
+            s.history_purge(scope, search.as_deref(), archive)
+                .map(|_| ())
         })
         .await
     }
     /// Marks a history row `Completed`.
     async fn history_mark_completed(&self, id: &NzoId) -> Result<(), ApiError> {
         let id = id.clone();
-        run_store(self.store(), move |s| s.history_mark_completed(&id).map(|_| ())).await
+        run_store(self.store(), move |s| {
+            s.history_mark_completed(&id).map(|_| ())
+        })
+        .await
     }
 
     // ---- optional extras (defaults are "not supported") -------------------------------

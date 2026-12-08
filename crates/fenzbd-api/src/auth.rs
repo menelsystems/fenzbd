@@ -646,6 +646,27 @@ mod tests {
     }
 
     #[test]
+    fn tables_are_pruned() {
+        let s = SessionStore::default();
+        let fp = credential_fingerprint("u", "p");
+        for i in 0..5 {
+            s.create("ip", "ua", &fp, 1000 + i);
+        }
+        assert_eq!(s.list().len(), 5);
+        // a much later login drops every expired session
+        s.create("ip", "ua", &fp, 1000 + 20 * 86_400);
+        assert_eq!(s.list().len(), 1);
+
+        let l = LoginLimiter::default();
+        let t0 = Instant::now();
+        for i in 0..10 {
+            l.record_failure(&format!("ip{i}"), t0);
+        }
+        l.record_failure("late", t0 + Duration::from_secs(400));
+        assert_eq!(l.lock().len(), 1);
+    }
+
+    #[test]
     fn keys() {
         assert_eq!(random_key().len(), 32);
         assert_ne!(random_token(), random_token());

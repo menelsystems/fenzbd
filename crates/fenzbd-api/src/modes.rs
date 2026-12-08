@@ -822,10 +822,11 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
             let keyword = p.get_nonempty("keyword");
             let map = flat_params(p);
             let (sec, kwd) = (section.to_owned(), keyword.map(str::to_owned));
-            let res = match config_blocking(s, move |c| c.set_config(&sec, kwd.as_deref(), &map)).await {
-                Ok(r) => r,
-                Err(e) => return e,
-            };
+            let res =
+                match config_blocking(s, move |c| c.set_config(&sec, kwd.as_deref(), &map)).await {
+                    Ok(r) => r,
+                    Err(e) => return e,
+                };
             match res {
                 Ok(json) => kw("config", Value::from(json)),
                 Err(e) => cfg_err(&e),
@@ -1210,15 +1211,21 @@ async fn history_delete(s: &ApiState, p: &Params, value: &str) -> Reply {
                 Err(e) => return store_err(e),
             }
         }
-        if special == "all" || special == "failed" {
-            if let Err(e) = b.history_purge(PurgeScope::Failed, search.clone(), archive).await {
-                return store_err(e);
-            }
+        let purge_failed = special == "all" || special == "failed";
+        if purge_failed
+            && let Err(e) = b
+                .history_purge(PurgeScope::Failed, search.clone(), archive)
+                .await
+        {
+            return store_err(e);
         }
-        if special == "all" || special == "completed" {
-            if let Err(e) = b.history_purge(PurgeScope::Completed, search, archive).await {
-                return store_err(e);
-            }
+        let purge_completed = special == "all" || special == "completed";
+        if purge_completed
+            && let Err(e) = b
+                .history_purge(PurgeScope::Completed, search, archive)
+                .await
+        {
+            return store_err(e);
         }
         b.remove_paths(paths).await;
         return ok();

@@ -13,11 +13,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use rust_embed::RustEmbed;
 
+use crate::auth;
 use crate::auth::{
     Client, LocalNets, LoginLimiter, SessionStore, check_access, credential_fingerprint, ct_eq,
     hmac_sha256_hex, host_allowed, msg, random_key, resolve_client,
 };
-use crate::auth;
 use crate::backend::Backend;
 use crate::modes::{self, CONFIG_LOCKED, Reply};
 use crate::params::{Params, Upload, UploadContent};
@@ -275,7 +275,12 @@ const MAX_FIELDS: usize = 64;
 const MAX_TEXT_FIELD: usize = 64 * 1024;
 
 fn reject(status: StatusCode, message: &'static str) -> Response {
-    (status, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], message).into_response()
+    (
+        status,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        message,
+    )
+        .into_response()
 }
 
 /// Reads one file field, spooling to disk above [`SPOOL_THRESHOLD`]. `total` counts every body
@@ -297,11 +302,15 @@ async fn read_file_field(
         };
         *total += chunk.len();
         if *total > limit {
-            return Err(reject(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large"));
+            return Err(reject(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Request body too large",
+            ));
         }
         if spool.is_none() && mem.len() + chunk.len() > SPOOL_THRESHOLD {
-            let tmp = tempfile::NamedTempFile::new()
-                .map_err(|_| reject(StatusCode::INTERNAL_SERVER_ERROR, "Cannot create temp file"))?;
+            let tmp = tempfile::NamedTempFile::new().map_err(|_| {
+                reject(StatusCode::INTERNAL_SERVER_ERROR, "Cannot create temp file")
+            })?;
             let (file, path) = tmp.into_parts();
             let mut file = tokio::fs::File::from_std(file);
             file.write_all(&mem)
@@ -415,7 +424,10 @@ async fn api_handler(State(st): State<Shared>, req: Request) -> Response {
     // Authenticate from the query string and cookie *before* buffering a large body: only a
     // caller that already proved itself may send an upload bigger than PRE_AUTH_LIMIT. Clients
     // that put mode/apikey in the body get the small limit.
-    let pre_spec = modes::resolve(query.get("mode").unwrap_or(""), query.get("name").unwrap_or(""));
+    let pre_spec = modes::resolve(
+        query.get("mode").unwrap_or(""),
+        query.get("name").unwrap_or(""),
+    );
     let pre_authed = query.get("mode").is_some()
         && ctx.access(pre_spec.level).is_ok()
         && (matches!(query.get("mode"), Some("version" | "auth"))

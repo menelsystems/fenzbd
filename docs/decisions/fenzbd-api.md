@@ -13,3 +13,8 @@
 - **`browse` — adds a `..` parent entry; hidden entries are skipped unless `show_hidden_folders`; no Windows drive list.**
 - **`mode=test_server` — hostname/connection/masked-password validation happens in the API crate; a masked password is replaced by the stored password of the named server.**
 - **Embedded UI — `rust-embed` over `ui/` (read from disk in debug builds); `build.rs` creates the folder when absent. `mock.js` is excluded. Strict CSP `default-src 'self'; img-src 'self' data:`.**
+- **Request bodies — authentication happens before large bodies are buffered.** `mode`/`apikey` (or cookie + CSRF token) are read from the query string first; only an authenticated `addfile`/`retry` may exceed the 1 MiB pre-auth cap (256 MiB). Clients that put the key only in the body are limited to 1 MiB. File fields above 8 MiB are spooled to a temp file (`AddSource::Spooled`); at most 64 fields, 64 KiB per text field. Malformed, truncated or over-limit bodies return 400/413.
+- **Missing `ConnectInfo` fails closed** (peer treated as `0.0.0.0`, i.e. external). `serve()` always supplies it.
+- **CSRF — `index.html` gets `<meta name="fenzbd-csrf">`** (HMAC of the session cookie, or the anonymous identity when login is bypassed); `X-SABnzbd-CSRF` plus the cookie authenticates `/api`, and `/logout` requires it.
+- **`Backend::config()` returns `Arc<ConfigStore>`** so config writes run on the blocking pool; history archive/delete/purge/mark-completed go through `Backend` (defaults use the store) so the engine can coordinate with post-processing.
+- **`X-Forwarded-Proto` is honoured only from a trusted proxy** (loopback or local peer with `verify_xff_header`).
