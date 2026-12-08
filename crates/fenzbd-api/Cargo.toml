@@ -4,8 +4,37 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+build = "build.rs"
+
+[features]
+default = []
+# Exposes `testing::FakeBackend` (used by the contract tests and UI development).
+testing = []
 
 [dependencies]
+fenzbd-core.workspace = true
+fenzbd-store.workspace = true
+fenzbd-config.workspace = true
+async-trait = "0.1"
+axum = { version = "0.8", features = ["multipart"] }
+bytes.workspace = true
+mime_guess = "2"
+rand = "0.9"
+rust-embed = { version = "8", features = ["include-exclude"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+subtle = "2"
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+serde_json = { workspace = true, features = ["preserve_order"] }
+fenzbd-api = { path = ".", features = ["testing"] }
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
 
 [lints]
 workspace = true
