@@ -10,7 +10,7 @@ use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequest, Multipart, Reque
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get, post};
+use axum::routing::{get, post};
 use rust_embed::RustEmbed;
 
 use crate::auth::{
@@ -53,7 +53,7 @@ pub fn router(backend: Arc<dyn Backend>) -> Router {
     });
     let base = normalize_base(&state.backend.config().get().misc.url_base);
     let inner = Router::new()
-        .route("/api", any(api_handler))
+        .route("/api", get(api_handler).post(api_handler))
         .route("/login", get(login_page).post(login_post))
         .route("/logout", post(logout))
         .route("/robots.txt", get(robots))
