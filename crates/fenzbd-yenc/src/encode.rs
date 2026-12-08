@@ -149,7 +149,8 @@ pub fn dot_stuff(body: &[u8]) -> Vec<u8> {
 }
 
 /// UUencode `data` as a complete single-part body (`begin 644 name` ... `end`),
-/// 45 bytes per line, CRLF endings.
+/// 45 bytes per line, CRLF endings. Not dot-stuffed (a line can start with `..`);
+/// use [`dot_stuff`] before decoding with `Dots::Stuffed`.
 pub fn encode_uu(data: &[u8], name: &str) -> Vec<u8> {
     let enc = |v: u8| if v == 0 { b'`' } else { v + 32 };
     let mut out = format!("begin 644 {name}\r\n").into_bytes();

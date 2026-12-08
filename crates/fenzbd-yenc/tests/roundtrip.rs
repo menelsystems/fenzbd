@@ -5,6 +5,25 @@
 use fenzbd_yenc::{Dots, EncodeOptions, Verification, decode, dot_stuff, encode_part, encode_uu};
 use proptest::prelude::*;
 
+/// Regression: a UU line of 14 bytes can start with `..` (length char '.'), which
+/// is only valid input for the Stuffed decoder after dot-stuffing.
+#[test]
+fn uu_roundtrip_every_length() {
+    for n in 1..=200usize {
+        let data: Vec<u8> = (0..n).map(|i| (i * 7 + 56) as u8).collect();
+        let wire = encode_uu(&data, "u.bin");
+        let u = decode(&wire, Dots::Unstuffed).unwrap();
+        assert_eq!(u.data, data, "unstuffed n={n}");
+        let s = decode(&dot_stuff(&wire), Dots::Stuffed).unwrap();
+        assert_eq!(s.data, data, "stuffed n={n}");
+    }
+    // 14 bytes whose first six bits are 14 give a literal ".." line.
+    let data = [56u8; 14];
+    let wire = encode_uu(&data, "u");
+    assert!(wire.windows(3).any(|w| w == b"\n.."));
+    assert_eq!(decode(&dot_stuff(&wire), Dots::Stuffed).unwrap().data, data);
+}
+
 proptest! {
     #[test]
     fn roundtrip_any_data_any_line_length(
@@ -76,7 +95,10 @@ proptest! {
 
     #[test]
     fn uu_roundtrip(data in prop::collection::vec(any::<u8>(), 1..3000)) {
-        let d = decode(&encode_uu(&data, "u.bin"), Dots::Stuffed).unwrap();
+        let wire = encode_uu(&data, "u.bin");
+        let u = decode(&wire, Dots::Unstuffed).unwrap();
+        prop_assert_eq!(&u.data, &data);
+        let d = decode(&dot_stuff(&wire), Dots::Stuffed).unwrap();
         prop_assert_eq!(&d.data, &data);
         prop_assert!(!d.is_damaged());
     }
