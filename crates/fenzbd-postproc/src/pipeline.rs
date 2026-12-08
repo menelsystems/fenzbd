@@ -286,7 +286,9 @@ impl<'a> Pipeline<'a> {
                     episode_name: first("episodename"),
                     year: first("year"),
                 });
-                let dir = l.final_dir(&cfg.complete_dir);
+                // Like sabnzbd's `get_complete_directory`, the sort string is relative to the
+                // category folder.
+                let dir = l.final_dir(&base);
                 if l.absolute || dir.starts_with(&cfg.complete_dir) {
                     base = dir;
                     layout = Some(l);
