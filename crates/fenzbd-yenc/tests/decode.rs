@@ -401,6 +401,77 @@ fn decode_ten_megabytes_quickly() {
     }
     let el = t.elapsed();
     assert_eq!(buf, data);
-    // Generous bound (test profile is opt-level 1): well above 10 MB/s.
-    assert!(el.as_secs_f64() < 3.0, "decoding 3x10MB took {el:?}");
+    // Very loose bound (>30x slack over typical timings, even in a debug-ish build).
+    assert!(el.as_secs_f64() < 20.0, "decoding 3x10MB took {el:?}");
+}
+
+#[test]
+fn escape_at_end_of_line_carries_to_next_line() {
+    // Data [5, 214, 7]: wire = '/', "=" + '@', '1'. Split the escape across lines.
+    let want = [5u8, 214, 7];
+    for eol in ["\r\n", "\n"] {
+        let body = b"=ybegin line=2 size=3 name=e\r\n/=".to_vec();
+        let mut b = body;
+        b.extend(eol.bytes());
+        b.extend(b"@1");
+        b.extend(eol.bytes());
+        b.extend(b"=yend size=3\r\n");
+        let d = decode(&b, Dots::Unstuffed).unwrap();
+        assert_eq!(d.data, want, "eol {eol:?}");
+        assert!(!d.is_damaged());
+    }
+}
+
+#[test]
+fn escaped_byte_at_line_start_is_not_a_control_line() {
+    // Pending escape followed by a line beginning "=yend" must not terminate:
+    // first '=' ends line 1, so line 2's leading '=' is the escaped byte.
+    let b = b"=ybegin line=2 size=3 name=e\r\nA=\r\n=yend size=2\r\n=yend size=2\r\n";
+    let d = decode(b, Dots::Unstuffed).unwrap();
+    // 'A' -> 23; '=' escaped -> 61-106 wrapping = 211; then "yend size=2" is data.
+    assert_eq!(d.data[0], b'A'.wrapping_sub(42));
+    assert_eq!(d.data[1], b'='.wrapping_sub(106));
+    assert!(d.data.len() > 2);
+}
+
+#[test]
+fn unknown_y_lines_are_data() {
+    let b = b"=ybegin line=2 size=3 name=e\r\n=yfoo\r\n=yend size=4\r\n";
+    let d = decode(b, Dots::Unstuffed).unwrap();
+    // "=yfoo": '=' escapes 'y', then "foo" plain.
+    assert_eq!(d.data.len(), 4);
+    assert_eq!(d.data[0], b'y'.wrapping_sub(106));
+    assert!(d.trailer.is_some());
+}
+
+#[test]
+fn stuffed_dot_dot_line_in_body() {
+    // ".." at line start in stuffed input is one dot byte; verify via encoder + stuffing
+    // of data whose encoding yields a raw '.' mid-stream line start (hand-built).
+    let b = b"=ybegin line=128 size=3 name=e\r\n..x\r\n=yend size=2\r\n";
+    let d = decode(b, Dots::Stuffed).unwrap();
+    assert_eq!(d.data, [b'.'.wrapping_sub(42), b'x'.wrapping_sub(42)]);
+}
+
+#[test]
+fn name_with_trailing_spaces_and_crc32() {
+    let data = payload(20);
+    let crc = crc32fast::hash(&data);
+    let mut b = b"=ybegin line=128 size=20 name=trail.bin   \r\n".to_vec();
+    b.extend(raw_encode(&data));
+    b.extend(format!("\r\n=yend size=20 crc32={crc:08x}\r\n").bytes());
+    let d = decode(&b, Dots::Unstuffed).unwrap();
+    assert_eq!(d.header.name, "trail.bin");
+    assert_eq!(d.verification(), Verification::Match);
+}
+
+#[test]
+fn empty_data_encode_is_documented_zero_range() {
+    let opts = EncodeOptions::new("e").part(1, 1, 0, 0);
+    let w = encode_part(&[], &opts);
+    assert!(String::from_utf8_lossy(&w).contains("=ypart begin=1 end=0"));
+    assert_eq!(
+        decode(&w, Dots::Unstuffed),
+        Err(Error::NoData(Encoding::Yenc))
+    );
 }

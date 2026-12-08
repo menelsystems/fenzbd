@@ -51,15 +51,20 @@ fn decode_yenc(begin_rest: &[u8], mut lines: Lines<'_>, out: &mut Vec<u8>) -> Re
 
     out.reserve(lines.remaining());
     let mut trailer = None;
+    // True when the previous line ended in an `=` whose escaped byte starts this line.
+    let mut pending = false;
     for line in first_data.into_iter().chain(&mut lines) {
-        if line.starts_with(b"=y") {
+        if !pending && line.starts_with(b"=y") {
             if let Some(rest) = tag_rest(line, b"=yend") {
                 trailer = Some(parse_yend(rest));
                 break;
             }
-            continue; // stray =ybegin / =ypart / unknown tag
+            if tag_rest(line, b"=ybegin").is_some() || tag_rest(line, b"=ypart").is_some() {
+                continue; // stray control line
+            }
+            // Any other `=y...` line is ordinary data.
         }
-        decode_line(line, out);
+        decode_line(line, out, &mut pending);
     }
 
     let data = &out[start..];
@@ -107,10 +112,21 @@ fn decode_yenc(begin_rest: &[u8], mut lines: Lines<'_>, out: &mut Vec<u8>) -> Re
     Ok(info)
 }
 
-/// Decode one yEnc data line (no `\n`). Stray `\r` bytes are dropped; a trailing
-/// `=` with nothing to escape is ignored.
-fn decode_line(line: &[u8], out: &mut Vec<u8>) {
+/// Decode one yEnc data line (no `\n`). Stray `\r` bytes are dropped. An `=` at the
+/// end of the line sets `pending`, so the first byte of the next line is taken as
+/// the escaped byte (sabyenc behaviour).
+fn decode_line(line: &[u8], out: &mut Vec<u8>, pending: &mut bool) {
     let mut rest = line;
+    if *pending {
+        let skip = rest.iter().take_while(|&&c| c == b'\r').count();
+        rest = &rest[skip..];
+        let Some((&c, tail)) = rest.split_first() else {
+            return;
+        };
+        out.push(c.wrapping_sub(106));
+        *pending = false;
+        rest = tail;
+    }
     loop {
         let Some(i) = memchr::memchr2(b'=', b'\r', rest) else {
             out.extend(rest.iter().map(|&b| b.wrapping_sub(42)));
@@ -121,12 +137,17 @@ fn decode_line(line: &[u8], out: &mut Vec<u8>) {
             rest = &rest[i + 1..];
             continue;
         }
-        match rest.get(i + 1) {
-            Some(&c) if c != b'\r' => {
+        let tail = &rest[i + 1..];
+        let skip = tail.iter().take_while(|&&c| c == b'\r').count();
+        match tail.get(skip) {
+            Some(&c) => {
                 out.push(c.wrapping_sub(106)); // 64 (escape) + 42 (offset)
-                rest = &rest[i + 2..];
+                rest = &tail[skip + 1..];
             }
-            _ => rest = &rest[i + 1..],
+            None => {
+                *pending = true;
+                return;
+            }
         }
     }
 }

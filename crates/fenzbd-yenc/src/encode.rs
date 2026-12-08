@@ -63,6 +63,10 @@ impl EncodeOptions {
 /// Encode `data` as a complete yEnc article body (CRLF line endings, `=ybegin`,
 /// optional `=ypart`, `=yend` with `pcrc32`/`crc32`). Not dot-stuffed; see
 /// [`dot_stuff`].
+///
+/// Empty `data` is encoded with no data lines and, for multipart, an `=ypart` range
+/// of `end = begin - 1` (a zero-length range). The decoder reports such an article
+/// as [`crate::Error::NoData`]; do not post empty parts.
 pub fn encode_part(data: &[u8], opts: &EncodeOptions) -> Vec<u8> {
     let line = opts.line_length.max(2);
     let crc = crc32fast::hash(data);
