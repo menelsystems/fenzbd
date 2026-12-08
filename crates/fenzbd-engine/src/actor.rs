@@ -2464,8 +2464,38 @@ fn finalize_fs(
     taken: &HashSet<String>,
 ) -> Result<Finalized, String> {
     use std::io::Read;
-    let name = unique_name(name, taken, |n| work_dir.join(n).exists());
+    // Renamed before a crash or shutdown, but not recorded: adopt the existing file.
+    let adopted = !part.exists() && work_dir.join(name).is_file();
+    let name = if adopted {
+        name.to_owned()
+    } else {
+        unique_name(name, taken, |n| work_dir.join(n).exists())
+    };
     let dest = work_dir.join(&name);
+    if !adopted {
+        rename_part(part, &dest, expected)?;
+    }
+    let size = std::fs::metadata(&dest).map_err(|e| e.to_string())?.len();
+    let mut head = [0u8; 8];
+    let is_par2 = std::fs::File::open(&dest)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && crate::par2::has_par2_signature(&head);
+    let par2 = is_par2.then(|| crate::par2::inspect(&dest).map_err(|e| e.to_string()));
+    Ok(Finalized {
+        name,
+        size,
+        is_par2,
+        par2,
+        free_space: None,
+    })
+}
+
+fn rename_part(
+    part: &std::path::Path,
+    dest: &std::path::Path,
+    expected: Option<u64>,
+) -> Result<(), String> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("creating {}: {e}", parent.display()))?;
@@ -2484,19 +2514,5 @@ fn finalize_fs(
             f.set_len(size).map_err(|e| e.to_string())?;
         }
     }
-    std::fs::rename(part, &dest).map_err(|e| format!("renaming to {}: {e}", dest.display()))?;
-    let size = std::fs::metadata(&dest).map_err(|e| e.to_string())?.len();
-    let mut head = [0u8; 8];
-    let is_par2 = std::fs::File::open(&dest)
-        .and_then(|mut f| f.read_exact(&mut head))
-        .is_ok()
-        && crate::par2::has_par2_signature(&head);
-    let par2 = is_par2.then(|| crate::par2::inspect(&dest).map_err(|e| e.to_string()));
-    Ok(Finalized {
-        name,
-        size,
-        is_par2,
-        par2,
-        free_space: None,
-    })
+    std::fs::rename(part, dest).map_err(|e| format!("renaming to {}: {e}", dest.display()))
 }

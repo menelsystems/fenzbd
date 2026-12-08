@@ -25,4 +25,5 @@ tracing.workspace = true
 workspace = true
 
 [dev-dependencies]
+md-5 = "0.11"
 tempfile.workspace = true
