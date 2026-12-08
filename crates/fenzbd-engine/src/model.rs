@@ -152,6 +152,8 @@ pub(crate) struct JobFile {
     /// Final name relative to the work dir, once renamed.
     pub final_name: Option<String>,
     pub final_size: u64,
+    /// Whole-file CRC32 computed at completion.
+    pub crc32: Option<u32>,
     pub failed_articles: u32,
     pub failed_bytes: u64,
     pub target: Arc<FileTarget>,
@@ -292,7 +294,7 @@ pub(crate) struct Job {
     /// Bytes received per server name.
     pub server_bytes: BTreeMap<String, u64>,
     /// Seconds spent with articles in flight (download time).
-    pub download_secs: u64,
+    pub download_ms: u64,
     pub finalizing: u32,
     /// Monotonic seconds of the last prospective par2 add.
     pub last_prospective: Option<std::time::Instant>,
@@ -302,6 +304,8 @@ pub(crate) struct Job {
     pub used_names: HashSet<String>,
     /// Number of times post-processing asked for more blocks.
     pub refetches: u32,
+    /// Being ended early (Stop priority, hopeless): finish once finalising drains.
+    pub ending: bool,
 }
 
 impl Job {
@@ -327,11 +331,11 @@ impl Job {
     /// Whether every non-postponed file is complete and nothing is being finalised.
     pub(crate) fn download_finished(&self) -> bool {
         self.finalizing == 0
-            && self
+            && (self.ending || self
                 .files
                 .iter()
                 .filter(|f| !f.postponed && !f.removed)
-                .all(|f| f.phase == FilePhase::Complete)
+                .all(|f| f.phase == FilePhase::Complete))
     }
 
     /// Clears the "nothing for this server" caches of the job and of `file` (all servers,
@@ -390,6 +394,9 @@ impl Job {
         if !matches!(self.status, JobStatus::Queued | JobStatus::Checking) {
             return false;
         }
+        if self.ending {
+            return false;
+        }
         if self.priority == Priority::Force {
             return true;
         }
@@ -437,7 +444,7 @@ pub(crate) struct JobExtra {
     #[serde(default)]
     pub server_bytes: BTreeMap<String, u64>,
     #[serde(default)]
-    pub download_secs: u64,
+    pub download_ms: u64,
     #[serde(default)]
     pub renames: BTreeMap<String, String>,
     #[serde(default)]
@@ -533,6 +540,7 @@ mod tests {
             md5_16k: None,
             final_name: None,
             final_size: 0,
+            crc32: None,
             failed_articles: 0,
             failed_bytes: 0,
             target: Arc::new(FileTarget {

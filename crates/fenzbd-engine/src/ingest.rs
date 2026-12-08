@@ -462,6 +462,7 @@ pub(crate) fn new_job(
                 md5_16k: None,
                 final_name: None,
                 final_size: 0,
+                crc32: None,
                 failed_articles: 0,
                 failed_bytes: 0,
                 target: Arc::new(FileTarget {
@@ -539,12 +540,13 @@ pub(crate) fn new_job(
         propagate_until: None,
         par2: Par2State::default(),
         server_bytes: BTreeMap::new(),
-        download_secs: 0,
+        download_ms: 0,
         finalizing: 0,
         last_prospective: None,
         renames: BTreeMap::new(),
         used_names: HashSet::new(),
         refetches: 0,
+        ending: false,
     }
 }
 
