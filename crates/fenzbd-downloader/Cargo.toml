@@ -6,12 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bytes.workspace = true
 fenzbd-core.workspace = true
 fenzbd-nntp.workspace = true
 fenzbd-yenc.workspace = true
 md-5 = { version = "0.10", default-features = false }
-thiserror.workspace = true
 tokio.workspace = true
 tokio-util = { version = "0.7.20", default-features = false }
 tracing.workspace = true
