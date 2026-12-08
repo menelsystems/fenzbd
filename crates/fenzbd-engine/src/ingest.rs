@@ -15,7 +15,9 @@ use fenzbd_core::{JobKey, JobStatus, NzoId, Priority, ServerSet};
 use fenzbd_nzb::{JOB_ADMIN, JobName, Nzb};
 use fenzbd_store::Store;
 
-use crate::config::{DupeAction, EngineConfig, UnwantedAction, cat_convert, cat_to_opts, stateless_priority};
+use crate::config::{
+    DupeAction, EngineConfig, UnwantedAction, cat_convert, cat_to_opts, stateless_priority,
+};
 use crate::deps::{DuplicateKeyFn, PreQueueHook};
 use crate::model::{Article, DuplicateStatus, FilePhase, Job, JobFile, Par2Name, Par2State};
 use crate::naming::apply_name_replacements;
@@ -46,7 +48,15 @@ pub(crate) struct IngestEnv<'a> {
     pub pre_queue: Option<Arc<dyn PreQueueHook>>,
     pub duplicate_key: Option<DuplicateKeyFn>,
     /// Asks the actor whether a queued job matches `(name, md5, smart key)`.
-    pub queue_dupes: &'a (dyn Fn(String, Option<String>, Option<String>) -> crate::deps::BoxFuture<'static, QueueDupes> + Send + Sync),
+    pub queue_dupes: &'a (
+            dyn Fn(
+        String,
+        Option<String>,
+        Option<String>,
+    ) -> crate::deps::BoxFuture<'static, QueueDupes>
+                + Send
+                + Sync
+        ),
     /// Paused priorities (scheduler `pause_all_low` etc.).
     pub paused_priorities: Vec<Priority>,
 }
@@ -59,13 +69,20 @@ pub(crate) struct Reuse {
 }
 
 /// Parses and prepares every NZB contained in `data`.
-pub(crate) async fn prepare(env: &IngestEnv<'_>, data: Vec<u8>, filename: String, mut opts: AddOptions, reuse: Reuse) -> Result<Vec<Prepared>, AddError> {
+pub(crate) async fn prepare(
+    env: &IngestEnv<'_>,
+    data: Vec<u8>,
+    filename: String,
+    mut opts: AddOptions,
+    reuse: Reuse,
+) -> Result<Vec<Prepared>, AddError> {
     sanitize_opts(&mut opts);
     let hint = filename.clone();
-    let parsed = tokio::task::spawn_blocking(move || fenzbd_nzb::parse_container(&data, Some(&hint)))
-        .await
-        .map_err(|e| AddError::Io(std::io::Error::other(e)))?
-        .map_err(|e| AddError::NoFiles(e.to_string()))?;
+    let parsed =
+        tokio::task::spawn_blocking(move || fenzbd_nzb::parse_container(&data, Some(&hint)))
+            .await
+            .map_err(|e| AddError::Io(std::io::Error::other(e)))?
+            .map_err(|e| AddError::NoFiles(e.to_string()))?;
     let single = parsed.len() == 1;
     let mut out = Vec::with_capacity(parsed.len());
     for (i, (member, nzb)) in parsed.into_iter().enumerate() {
@@ -76,7 +93,11 @@ pub(crate) async fn prepare(env: &IngestEnv<'_>, data: Vec<u8>, filename: String
         if i > 0 {
             o.nzo_id = None;
         }
-        let member_name = if member.is_empty() { filename.clone() } else { member };
+        let member_name = if member.is_empty() {
+            filename.clone()
+        } else {
+            member
+        };
         match prepare_one(env, &nzb, &member_name, o, &reuse).await {
             Ok(p) => out.push(p),
             Err(e) if single => return Err(e),
@@ -90,15 +111,13 @@ pub(crate) async fn prepare(env: &IngestEnv<'_>, data: Vec<u8>, filename: String
 }
 
 fn sanitize_opts(o: &mut AddOptions) {
-    if o
-        .category
+    if o.category
         .as_deref()
         .is_some_and(|c| c.trim().is_empty() || c.trim().eq_ignore_ascii_case("none"))
     {
         o.category = None;
     }
-    if o
-        .script
+    if o.script
         .as_deref()
         .is_some_and(|s| s.trim().is_empty() || s.trim().eq_ignore_ascii_case("default"))
     {
@@ -112,7 +131,13 @@ fn sanitize_opts(o: &mut AddOptions) {
     }
 }
 
-async fn prepare_one(env: &IngestEnv<'_>, nzb: &Nzb, filename: &str, opts: AddOptions, reuse: &Reuse) -> Result<Prepared, AddError> {
+async fn prepare_one(
+    env: &IngestEnv<'_>,
+    nzb: &Nzb,
+    filename: &str,
+    opts: AddOptions,
+    reuse: &Reuse,
+) -> Result<Prepared, AddError> {
     let config = &env.config;
     let rules = &config.fs_rules;
 
@@ -134,7 +159,12 @@ async fn prepare_one(env: &IngestEnv<'_>, nzb: &Nzb, filename: &str, opts: AddOp
     if password.is_none() {
         password = nzb.meta.password().map(str::to_owned);
     }
-    name = apply_name_replacements(&name, config.replace_spaces, config.replace_dots, config.replace_underscores);
+    name = apply_name_replacements(
+        &name,
+        config.replace_spaces,
+        config.replace_dots,
+        config.replace_underscores,
+    );
 
     // Category from the NZB when none was given (O:459-463).
     let mut category = opts.category.clone().or_else(|| from_file.category.clone());
@@ -143,13 +173,28 @@ async fn prepare_one(env: &IngestEnv<'_>, nzb: &Nzb, filename: &str, opts: AddOp
             .meta
             .category
             .iter()
-            .chain(nzb.meta.other.iter().filter(|(k, _)| k == "category").map(|(_, v)| v))
+            .chain(
+                nzb.meta
+                    .other
+                    .iter()
+                    .filter(|(k, _)| k == "category")
+                    .map(|(_, v)| v),
+            )
             .find_map(|c| cat_convert(config, c));
     }
     if category.is_none() {
-        category = nzb.groups().into_iter().find_map(|g| cat_convert(config, g));
+        category = nzb
+            .groups()
+            .into_iter()
+            .find_map(|g| cat_convert(config, g));
     }
-    let mut r = cat_to_opts(config, category.as_deref(), opts.pp, opts.script.as_deref(), opts.priority);
+    let mut r = cat_to_opts(
+        config,
+        category.as_deref(),
+        opts.pp,
+        opts.script.as_deref(),
+        opts.priority,
+    );
 
     // Pre-queue script; explicit add-time values outrank its category-derived ones.
     let groups: Vec<String> = nzb.groups().into_iter().map(str::to_owned).collect();
@@ -170,19 +215,38 @@ async fn prepare_one(env: &IngestEnv<'_>, nzb: &Nzb, filename: &str, opts: AddOp
         match verdict {
             PreQueueVerdict::Reject => return Err(AddError::PreQueueRejected),
             PreQueueVerdict::RejectToHistory => {
-                let job = build_job(env, nzb, filename, name, password, &r, &opts, reuse, &groups).await?;
+                let job = build_job(
+                    env, nzb, filename, name, password, &r, &opts, reuse, &groups,
+                )
+                .await?;
                 return Ok(Prepared {
                     job,
                     to_history: Some("Rejected by pre-queue script".to_owned()),
                     position: None,
                 });
             }
-            PreQueueVerdict::Accept { name: n, pp, category: c, script, priority } => {
+            PreQueueVerdict::Accept {
+                name: n,
+                pp,
+                category: c,
+                script,
+                priority,
+            } => {
                 if let Some(n) = n.filter(|n| !n.trim().is_empty()) {
                     name = JobName::from_job_name_with(&n, rules).name;
                 }
                 if let Some(c) = c {
-                    let cat_r = cat_to_opts(config, Some(&c), opts.pp.or(pp), opts.script.as_deref().or(script.as_deref()), if opts.priority == Priority::Default { priority.unwrap_or(Priority::Default) } else { opts.priority });
+                    let cat_r = cat_to_opts(
+                        config,
+                        Some(&c),
+                        opts.pp.or(pp),
+                        opts.script.as_deref().or(script.as_deref()),
+                        if opts.priority == Priority::Default {
+                            priority.unwrap_or(Priority::Default)
+                        } else {
+                            opts.priority
+                        },
+                    );
                     r = cat_r;
                 } else {
                     if opts.pp.is_none()
@@ -205,7 +269,10 @@ async fn prepare_one(env: &IngestEnv<'_>, nzb: &Nzb, filename: &str, opts: AddOp
         }
     }
 
-    let mut job = build_job(env, nzb, filename, name, password, &r, &opts, reuse, &groups).await?;
+    let mut job = build_job(
+        env, nzb, filename, name, password, &r, &opts, reuse, &groups,
+    )
+    .await?;
     let mut to_history = None;
 
     // Paused priority (O:538-540) and scheduler priority pauses.
@@ -227,13 +294,19 @@ async fn prepare_one(env: &IngestEnv<'_>, nzb: &Nzb, filename: &str, opts: AddOp
         let unwanted = job.files.iter().any(|f| {
             let (_, ext) = crate::naming::splitext(&f.subject_name);
             let ext = ext.trim_start_matches('.').to_lowercase();
-            !ext.is_empty() && config.unwanted_extensions.iter().any(|u| u.eq_ignore_ascii_case(&ext))
+            !ext.is_empty()
+                && config
+                    .unwanted_extensions
+                    .iter()
+                    .any(|u| u.eq_ignore_ascii_case(&ext))
         });
         if unwanted {
             job.unwanted = true;
             match config.action_on_unwanted {
                 UnwantedAction::Pause => job.status = JobStatus::Paused,
-                UnwantedAction::Abort => to_history = Some("Aborted, unwanted extension detected".to_owned()),
+                UnwantedAction::Abort => {
+                    to_history = Some("Aborted, unwanted extension detected".to_owned());
+                }
                 UnwantedAction::Off => {}
             }
         }
@@ -244,10 +317,12 @@ async fn prepare_one(env: &IngestEnv<'_>, nzb: &Nzb, filename: &str, opts: AddOp
         job.propagate_until = Some(job.avg_stamp + delay);
     }
     // Duplicates (O:1848-1935).
-    if !opts.skip_dupe_check && reuse.work_dir.is_none() && job.priority != Priority::Repair {
-        if let Some(msg) = check_duplicates(env, &mut job).await? {
-            to_history = Some(msg);
-        }
+    if !opts.skip_dupe_check
+        && reuse.work_dir.is_none()
+        && job.priority != Priority::Repair
+        && let Some(msg) = check_duplicates(env, &mut job).await?
+    {
+        to_history = Some(msg);
     }
     Ok(Prepared {
         job,
@@ -301,13 +376,17 @@ async fn check_duplicates(env: &IngestEnv<'_>, job: &mut Job) -> Result<Option<S
     } else {
         None
     };
-    let Some(status) = status else { return Ok(None) };
+    let Some(status) = status else {
+        return Ok(None);
+    };
     if job.priority == Priority::Force {
         return Ok(None);
     }
     job.duplicate = Some(status);
     let action = match status {
-        DuplicateStatus::SmartDuplicate | DuplicateStatus::SmartDuplicateAlternative => config.no_smart_dupes,
+        DuplicateStatus::SmartDuplicate | DuplicateStatus::SmartDuplicateAlternative => {
+            config.no_smart_dupes
+        }
         _ => config.no_dupes,
     };
     match status {
@@ -349,10 +428,15 @@ async fn build_job(
         let wanted = name.clone();
         let reuse_dir = reuse.work_dir.clone();
         let nzb_xml = nzb.to_xml();
-        let nzb_file = format!("{}.nzb.gz", fenzbd_nzb::sanitize_filename(&name, &config.fs_rules));
-        tokio::task::spawn_blocking(move || create_work_dir(&base, &wanted, reuse_dir, &nzb_file, nzb_xml.as_bytes()))
-            .await
-            .map_err(|e| AddError::Io(std::io::Error::other(e)))??
+        let nzb_file = format!(
+            "{}.nzb.gz",
+            fenzbd_nzb::sanitize_filename(&name, &config.fs_rules)
+        );
+        tokio::task::spawn_blocking(move || {
+            create_work_dir(&base, &wanted, reuse_dir, &nzb_file, nzb_xml.as_bytes())
+        })
+        .await
+        .map_err(|e| AddError::Io(std::io::Error::other(e)))??
     };
     let key = JobKey(0);
     let mut job = new_job(nzb, nzo_id, key, name, filename, &work_dir, config, r.pp);
@@ -373,7 +457,13 @@ async fn build_job(
 }
 
 /// Creates `<base>/<name>[.N]/__ADMIN__` (or re-uses `reuse`) and writes the gzip NZB.
-fn create_work_dir(base: &Path, name: &str, reuse: Option<PathBuf>, nzb_file: &str, nzb: &[u8]) -> std::io::Result<(PathBuf, PathBuf)> {
+fn create_work_dir(
+    base: &Path,
+    name: &str,
+    reuse: Option<PathBuf>,
+    nzb_file: &str,
+    nzb: &[u8],
+) -> std::io::Result<(PathBuf, PathBuf)> {
     let dir = match reuse {
         Some(d) => {
             std::fs::create_dir_all(&d)?;
@@ -434,7 +524,13 @@ pub(crate) fn new_job(
             let articles: Vec<Article> = f
                 .segments
                 .iter()
-                .map(|s| Article::new(s.number, u32::try_from(s.bytes).unwrap_or(u32::MAX), Arc::from(s.message_id.as_str())))
+                .map(|s| {
+                    Article::new(
+                        s.number,
+                        u32::try_from(s.bytes).unwrap_or(u32::MAX),
+                        Arc::from(s.message_id.as_str()),
+                    )
+                })
                 .collect();
             let bytes = f.total_bytes();
             let par2 = Par2Name::from_filename(f.filename());
@@ -475,7 +571,9 @@ pub(crate) fn new_job(
             }
         })
         .collect();
-    let mut order: Vec<u32> = (0..files.len() as u32).filter(|i| !files[*i as usize].postponed).collect();
+    let mut order: Vec<u32> = (0..files.len() as u32)
+        .filter(|i| !files[*i as usize].postponed)
+        .collect();
     order.sort_by_key(|i| nzb.files[*i as usize].download_order_key());
     let bytes = files.iter().map(|f| f.bytes).sum();
     let bytes_par2 = nzb.par2_bytes();
@@ -610,19 +708,40 @@ mod tests {
     fn job_from_nzb() {
         let nzb = sample_nzb();
         let cfg = EngineConfig::default();
-        let job = new_job(&nzb, NzoId::new("x"), JobKey(3), "show".into(), "show.nzb", Path::new("/w/show"), &cfg, fenzbd_core::PostProcessing::Delete);
+        let job = new_job(
+            &nzb,
+            NzoId::new("x"),
+            JobKey(3),
+            "show".into(),
+            "show.nzb",
+            Path::new("/w/show"),
+            &cfg,
+            fenzbd_core::PostProcessing::Delete,
+        );
         assert_eq!(job.bytes, 1050);
         assert_eq!(job.bytes_par2, 150);
         // vol file postponed (index present), order: par2 index first, then rar.
         assert!(job.files[0].postponed);
         assert_eq!(job.order, vec![2, 1]);
         assert_eq!(job.first_pending, 3);
-        assert_eq!(job.files[1].target.part_path, Path::new("/w/show/__ADMIN__/1.part"));
+        assert_eq!(
+            job.files[1].target.part_path,
+            Path::new("/w/show/__ADMIN__/1.part")
+        );
         assert_eq!(job.meta["password"], vec!["secret".to_string()]);
         assert_eq!(job.remaining(), 950);
 
         // pp without repair: nothing postponed.
-        let job = new_job(&nzb, NzoId::new("x"), JobKey(3), "show".into(), "show.nzb", Path::new("/w"), &cfg, fenzbd_core::PostProcessing::Nothing);
+        let job = new_job(
+            &nzb,
+            NzoId::new("x"),
+            JobKey(3),
+            "show".into(),
+            "show.nzb",
+            Path::new("/w"),
+            &cfg,
+            fenzbd_core::PostProcessing::Nothing,
+        );
         assert!(!job.files[0].postponed);
         assert_eq!(job.order, vec![2, 1, 0]);
     }
@@ -636,7 +755,8 @@ mod tests {
         assert_eq!(b, dir.path().join("job.1"));
         assert!(nzb.exists());
         assert!(a.join("__ADMIN__").is_dir());
-        let (c, _) = create_work_dir(dir.path(), "x", Some(a.clone()), "job.nzb.gz", b"<nzb/>").unwrap();
+        let (c, _) =
+            create_work_dir(dir.path(), "x", Some(a.clone()), "job.nzb.gz", b"<nzb/>").unwrap();
         assert_eq!(c, a);
     }
 }

@@ -205,7 +205,10 @@ impl JobFile {
             if w.offset != pos {
                 return None;
             }
-            hasher.combine(&crc32fast::Hasher::new_with_initial_len(w.crc32, u64::from(w.len)));
+            hasher.combine(&crc32fast::Hasher::new_with_initial_len(
+                w.crc32,
+                u64::from(w.len),
+            ));
             pos += u64::from(w.len);
         }
         if let Some(size) = self.yenc_size
@@ -331,11 +334,12 @@ impl Job {
     /// Whether every non-postponed file is complete and nothing is being finalised.
     pub(crate) fn download_finished(&self) -> bool {
         self.finalizing == 0
-            && (self.ending || self
-                .files
-                .iter()
-                .filter(|f| !f.postponed && !f.removed)
-                .all(|f| f.phase == FilePhase::Complete))
+            && (self.ending
+                || self
+                    .files
+                    .iter()
+                    .filter(|f| !f.postponed && !f.removed)
+                    .all(|f| f.phase == FilePhase::Complete))
     }
 
     /// Clears the "nothing for this server" caches of the job and of `file` (all servers,

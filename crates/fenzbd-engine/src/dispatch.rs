@@ -125,7 +125,12 @@ impl ServerTable {
     }
 
     /// Whether `server` may fetch an article with this try-set.
-    pub(crate) fn eligible(&self, server: ServerIdx, tried: &ServerSet, excluded: &ServerSet) -> bool {
+    pub(crate) fn eligible(
+        &self,
+        server: ServerIdx,
+        tried: &ServerSet,
+        excluded: &ServerSet,
+    ) -> bool {
         let Some(&pos) = self.by_idx.get(&server) else {
             return false;
         };
@@ -171,7 +176,13 @@ impl ServerTable {
 
 /// Appends up to `max - out.len()` eligible articles of `job` for `server` to `out`.
 /// The caller has checked that the job is servable.
-pub(crate) fn collect(job: &mut Job, server: ServerIdx, table: &ServerTable, max: usize, out: &mut Vec<ArticleRequest>) {
+pub(crate) fn collect(
+    job: &mut Job,
+    server: ServerIdx,
+    table: &ServerTable,
+    max: usize,
+    out: &mut Vec<ArticleRequest>,
+) {
     if out.len() >= max || job.exhausted.contains(server) {
         return;
     }
@@ -234,7 +245,14 @@ pub(crate) fn collect(job: &mut Job, server: ServerIdx, table: &ServerTable, max
     job.exhausted.insert(server);
 }
 
-fn take(job: &mut Job, fi: usize, ai: usize, server: ServerIdx, stat_only: bool, out: &mut Vec<ArticleRequest>) {
+fn take(
+    job: &mut Job,
+    fi: usize,
+    ai: usize,
+    server: ServerIdx,
+    stat_only: bool,
+    out: &mut Vec<ArticleRequest>,
+) {
     let key = job.key;
     let f = &mut job.files[fi];
     let first_of_file = ai == 0 && !f.first_settled;
@@ -268,7 +286,9 @@ pub(crate) fn stalled_articles(job: &Job, table: &ServerTable) -> Vec<(usize, us
             if f.postponed && !(ai == 0 && !f.first_settled) {
                 continue;
             }
-            if a.state == ArtState::Pending && !table.has_untried_active(&a.tried, &job.retention_excluded) {
+            if a.state == ArtState::Pending
+                && !table.has_untried_active(&a.tried, &job.retention_excluded)
+            {
                 out.push((fi, ai));
             }
         }

@@ -9,11 +9,12 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use fenzbd_core::ServerIdx;
 use fenzbd_core::post::{PostJob, PostOutcome, PostProgress};
 use fenzbd_core::work::{FileTarget, ServerSpec};
-use fenzbd_core::ServerIdx;
 use fenzbd_store::Store;
 use tokio::sync::mpsc;
+pub use tokio_util::sync::CancellationToken;
 
 use crate::clock::Clock;
 use crate::config::EngineConfig;
@@ -52,8 +53,14 @@ pub trait DownloaderControl: Send + Sync + 'static {
 
 /// Runs post-processing for one job (implemented by `fenzbd-postproc`).
 pub trait PostProcessor: Send + Sync + 'static {
-    /// Processes `job`, sending progress updates, and returns the outcome.
-    fn process(&self, job: PostJob, progress: mpsc::Sender<PostProgress>) -> BoxFuture<'_, PostOutcome>;
+    /// Processes `job`, sending progress updates, and returns the outcome. `cancel` aborts it
+    /// (the outcome is then a failure, "Post-processing was aborted").
+    fn process(
+        &self,
+        job: PostJob,
+        progress: mpsc::Sender<PostProgress>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, PostOutcome>;
 }
 
 /// The pre-queue user script (sabnzbd `pre_script`).

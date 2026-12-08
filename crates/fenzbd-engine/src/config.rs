@@ -350,7 +350,10 @@ pub(crate) fn cat_to_opts(
         }
         Some(c) => c,
     };
-    let my = config.category(cat_name).cloned().unwrap_or_else(|| def.clone());
+    let my = config
+        .category(cat_name)
+        .cloned()
+        .unwrap_or_else(|| def.clone());
     let category = if my.name == "*" {
         "*".to_owned()
     } else {
@@ -453,14 +456,23 @@ mod tests {
         assert_eq!(r.script.as_deref(), Some("tv.py"));
         assert_eq!(r.priority, Priority::High);
 
-        let r = cat_to_opts(&c, Some("unknown"), Some(PostProcessing::Nothing), Some("Default"), Priority::Low);
+        let r = cat_to_opts(
+            &c,
+            Some("unknown"),
+            Some(PostProcessing::Nothing),
+            Some("Default"),
+            Priority::Low,
+        );
         assert_eq!(r.category, "*");
         assert_eq!(r.pp, PostProcessing::Nothing);
         assert_eq!(r.script, None);
         assert_eq!(r.priority, Priority::Low);
 
         let r = cat_to_opts(&c, Some("none"), None, Some("x.sh"), Priority::Default);
-        assert_eq!((r.category.as_str(), r.script.as_deref()), ("*", Some("x.sh")));
+        assert_eq!(
+            (r.category.as_str(), r.script.as_deref()),
+            ("*", Some("x.sh"))
+        );
         assert_eq!(r.priority, Priority::Normal);
     }
 

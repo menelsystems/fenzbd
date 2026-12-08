@@ -444,8 +444,14 @@ mod tests {
         assert_eq!(SpeedLimit::parse("50"), Some(SpeedLimit::Percent(50)));
         assert_eq!(SpeedLimit::parse("50%"), Some(SpeedLimit::Percent(50)));
         assert_eq!(SpeedLimit::parse("500K"), Some(SpeedLimit::Bytes(512_000)));
-        assert_eq!(SpeedLimit::parse("2m"), Some(SpeedLimit::Bytes(2 * 1024 * 1024)));
-        assert_eq!(SpeedLimit::parse("1048576"), Some(SpeedLimit::Bytes(1_048_576)));
+        assert_eq!(
+            SpeedLimit::parse("2m"),
+            Some(SpeedLimit::Bytes(2 * 1024 * 1024))
+        );
+        assert_eq!(
+            SpeedLimit::parse("1048576"),
+            Some(SpeedLimit::Bytes(1_048_576))
+        );
         assert_eq!(SpeedLimit::parse("abc"), None);
     }
 }

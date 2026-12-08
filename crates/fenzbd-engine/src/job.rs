@@ -53,7 +53,12 @@ pub(crate) struct Applied {
 }
 
 /// Applies one downloader outcome to `job`.
-pub(crate) fn apply_outcome(job: &mut Job, o: &ArticleOutcome, table: &ServerTable, max_art_tries: u8) -> Applied {
+pub(crate) fn apply_outcome(
+    job: &mut Job,
+    o: &ArticleOutcome,
+    table: &ServerTable,
+    max_art_tries: u8,
+) -> Applied {
     let mut ap = Applied::default();
     let fi = o.key.file as usize;
     let ai = o.key.index as usize;
@@ -145,7 +150,15 @@ fn requeue(job: &mut Job, fi: usize, ap: &mut Applied) {
     ap.requeued = true;
 }
 
-fn fail_on_server(job: &mut Job, fi: usize, ai: usize, server: ServerIdx, table: &ServerTable, kind: FailKind, ap: &mut Applied) {
+fn fail_on_server(
+    job: &mut Job,
+    fi: usize,
+    ai: usize,
+    server: ServerIdx,
+    table: &ServerTable,
+    kind: FailKind,
+    ap: &mut Applied,
+) {
     let excluded = job.retention_excluded.clone();
     let a = &mut job.files[fi].articles[ai];
     a.tried.insert(server);
@@ -255,8 +268,13 @@ pub(crate) fn lost_blocks(job: &Job, fi: usize, slice: u64) -> u32 {
 }
 
 /// Per par2 set (lower-cased name): `(index file present, [(file, blocks, postponed, complete)])`.
-pub(crate) fn par2_sets(job: &Job) -> BTreeMap<String, (bool, Vec<(usize, u32, bool, bool)>)> {
-    let mut sets: BTreeMap<String, (bool, Vec<(usize, u32, bool, bool)>)> = BTreeMap::new();
+/// `(file, blocks, postponed, complete)` of one par2 volume.
+pub(crate) type VolInfo = (usize, u32, bool, bool);
+/// Set name → (index file present, volumes).
+pub(crate) type SetMap = BTreeMap<String, (bool, Vec<VolInfo>)>;
+
+pub(crate) fn par2_sets(job: &Job) -> SetMap {
+    let mut sets: SetMap = BTreeMap::new();
     for (fi, f) in job.files.iter().enumerate() {
         if f.removed {
             continue;
@@ -265,7 +283,9 @@ pub(crate) fn par2_sets(job: &Job) -> BTreeMap<String, (bool, Vec<(usize, u32, b
         let e = sets.entry(p.set.clone()).or_default();
         match p.blocks {
             None => e.0 = true,
-            Some(b) => e.1.push((fi, b, f.postponed, f.phase == FilePhase::Complete)),
+            Some(b) => {
+                e.1.push((fi, b, f.postponed, f.phase == FilePhase::Complete));
+            }
         }
     }
     sets
@@ -274,7 +294,9 @@ pub(crate) fn par2_sets(job: &Job) -> BTreeMap<String, (bool, Vec<(usize, u32, b
 /// Damaged non-par2 files mapped to a set: `(set → destroyed blocks, unmapped damage)`.
 fn damage_by_set(job: &Job, slice: Option<u64>) -> (BTreeMap<String, u32>, bool) {
     let sets = par2_sets(job);
-    let only_set = (sets.len() == 1).then(|| sets.keys().next().cloned()).flatten();
+    let only_set = (sets.len() == 1)
+        .then(|| sets.keys().next().cloned())
+        .flatten();
     let mut out: BTreeMap<String, u32> = BTreeMap::new();
     let mut unmapped = false;
     for (fi, f) in job.files.iter().enumerate() {
@@ -445,7 +467,10 @@ pub(crate) fn apply_par2_info(job: &mut Job, set: &str, info: &Par2Info) {
 /// against names already used in the job).
 pub(crate) fn reserve_final_name(job: &mut Job, fi: usize, rules: &FsRules) -> String {
     let f = &job.files[fi];
-    let par2_name = f.md5_16k.and_then(|h| job.par2.md5_names.get(&h)).map(String::as_str);
+    let par2_name = f
+        .md5_16k
+        .and_then(|h| job.par2.md5_names.get(&h))
+        .map(String::as_str);
     let name = decide_name(
         NameSources {
             subject_name: &f.subject_name,
@@ -496,7 +521,13 @@ mod tests {
     use fenzbd_core::work::FirstArticleInfo;
 
     fn table(prios: &[u8]) -> ServerTable {
-        ServerTable::new(prios.iter().enumerate().map(|(i, p)| spec(i as u16, *p)).collect())
+        ServerTable::new(
+            prios
+                .iter()
+                .enumerate()
+                .map(|(i, p)| spec(i as u16, *p))
+                .collect(),
+        )
     }
 
     fn dispatch_all(job: &mut Job, server: u16, t: &ServerTable) -> Vec<ArticleKey> {
@@ -562,7 +593,10 @@ mod tests {
         let ap = apply_outcome(&mut job, &outcome(k, 1, ArticleResult::NotFound), &t, 3);
         assert_eq!(ap.settled, Some((0, 1, Settled::Failed)));
         assert_eq!(ap.file_done, Some(0));
-        assert_eq!((job.bad_articles, job.missing_articles, job.bytes_missing), (1, 1, 1000));
+        assert_eq!(
+            (job.bad_articles, job.missing_articles, job.bytes_missing),
+            (1, 1, 1000)
+        );
     }
 
     #[test]
@@ -571,11 +605,21 @@ mod tests {
         let mut job = job_with_files(&[1]);
         for _ in 0..3 {
             let k = dispatch_all(&mut job, 0, &t)[0];
-            let ap = apply_outcome(&mut job, &outcome(k, 0, ArticleResult::ConnectionFailed), &t, 3);
+            let ap = apply_outcome(
+                &mut job,
+                &outcome(k, 0, ArticleResult::ConnectionFailed),
+                &t,
+                3,
+            );
             assert!(ap.requeued && ap.tried.is_none());
         }
         let k = dispatch_all(&mut job, 0, &t)[0];
-        let ap = apply_outcome(&mut job, &outcome(k, 0, ArticleResult::ConnectionFailed), &t, 3);
+        let ap = apply_outcome(
+            &mut job,
+            &outcome(k, 0, ArticleResult::ConnectionFailed),
+            &t,
+            3,
+        );
         assert!(ap.tried.is_some());
         assert_eq!(dispatch_all(&mut job, 1, &t).len(), 1);
     }
@@ -590,7 +634,14 @@ mod tests {
         let k = dispatch_all(&mut job, 0, &t)[0];
         let ap = apply_outcome(
             &mut job,
-            &outcome(k, 0, ArticleResult::WriteFailed { reason: "full".into(), disk_full: true }),
+            &outcome(
+                k,
+                0,
+                ArticleResult::WriteFailed {
+                    reason: "full".into(),
+                    disk_full: true,
+                },
+            ),
             &t,
             3,
         );
@@ -602,7 +653,13 @@ mod tests {
     fn bad_crc_retries_elsewhere_then_keeps_data() {
         let t = table(&[0, 1]);
         let mut job = job_with_files(&[1]);
-        let bad = ArticleResult::Written { offset: 0, len: 10, crc_ok: false, crc32: 1, first: None };
+        let bad = ArticleResult::Written {
+            offset: 0,
+            len: 10,
+            crc_ok: false,
+            crc32: 1,
+            first: None,
+        };
         let k = dispatch_all(&mut job, 0, &t)[0];
         assert!(apply_outcome(&mut job, &outcome(k, 0, bad.clone()), &t, 3).requeued);
         let k = dispatch_all(&mut job, 1, &t)[0];
@@ -636,7 +693,13 @@ mod tests {
     fn par2_job() -> Job {
         // data.rar (10 articles), set.par2, set.vol00+01, set.vol01+02, set.vol03+04
         let mut job = job_with_files(&[10, 1, 1, 1, 1]);
-        let names = ["data.rar", "set.par2", "set.vol00+01.par2", "set.vol01+02.par2", "set.vol03+04.par2"];
+        let names = [
+            "data.rar",
+            "set.par2",
+            "set.vol00+01.par2",
+            "set.vol01+02.par2",
+            "set.vol03+04.par2",
+        ];
         for (f, n) in job.files.iter_mut().zip(names) {
             f.subject_name = n.into();
             f.par2 = Par2Name::from_filename(n);

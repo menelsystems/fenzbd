@@ -86,7 +86,10 @@ pub fn is_probably_obfuscated(name: &str) -> bool {
     let decimals = base.chars().filter(|c| c.is_numeric()).count();
     let upper = base.chars().filter(|c| c.is_uppercase()).count();
     let lower = base.chars().filter(|c| c.is_lowercase()).count();
-    let spaces = base.chars().filter(|c| matches!(c, ' ' | '.' | '_')).count();
+    let spaces = base
+        .chars()
+        .filter(|c| matches!(c, ' ' | '.' | '_'))
+        .count();
     if upper >= 2 && lower >= 2 && spaces >= 1 {
         return false;
     }
@@ -217,17 +220,31 @@ mod tests {
     #[test]
     fn obfuscation_cases_from_sabnzbd() {
         // tests/test_deobfuscate_filenames.py
-        assert!(is_probably_obfuscated("599c1c9e2bdfb5114044bf25152b7eaa.mkv"));
-        assert!(is_probably_obfuscated("/my/blabla/directory/stuff/599c1c9e2bdfb5114044bf25152b7eaa.mkv"));
-        assert!(is_probably_obfuscated("/my/blabla/directory/stuff/afgm.avi"));
-        assert!(is_probably_obfuscated("/my/blabla/directory/stuff/afgm2020.avi"));
+        assert!(is_probably_obfuscated(
+            "599c1c9e2bdfb5114044bf25152b7eaa.mkv"
+        ));
+        assert!(is_probably_obfuscated(
+            "/my/blabla/directory/stuff/599c1c9e2bdfb5114044bf25152b7eaa.mkv"
+        ));
+        assert!(is_probably_obfuscated(
+            "/my/blabla/directory/stuff/afgm.avi"
+        ));
+        assert!(is_probably_obfuscated(
+            "/my/blabla/directory/stuff/afgm2020.avi"
+        ));
         assert!(is_probably_obfuscated("MUGNjK3zi65TtN.mkv"));
         assert!(is_probably_obfuscated("T306077.avi"));
         assert!(is_probably_obfuscated("bar10nmbkkjjdfr.mkv"));
         assert!(is_probably_obfuscated("4rFF-fdtd480p.bin"));
-        assert!(is_probably_obfuscated("e0nFmxBNTprpbQiVQ44WeEwSrBkLlJ7IgaSj3uzFu455FVYG3q.bin"));
-        assert!(is_probably_obfuscated("e0nFmxBNTprpbQiVQ44WeEwSrBkLlJ7IgaSj3uzFu455FVYG3q"));
-        assert!(is_probably_obfuscated("0675e29e9abfd2.f7d069dab0b853283cc1b069a25f82.6547"));
+        assert!(is_probably_obfuscated(
+            "e0nFmxBNTprpbQiVQ44WeEwSrBkLlJ7IgaSj3uzFu455FVYG3q.bin"
+        ));
+        assert!(is_probably_obfuscated(
+            "e0nFmxBNTprpbQiVQ44WeEwSrBkLlJ7IgaSj3uzFu455FVYG3q"
+        ));
+        assert!(is_probably_obfuscated(
+            "0675e29e9abfd2.f7d069dab0b853283cc1b069a25f82.6547"
+        ));
         assert!(is_probably_obfuscated(
             "[BlaBla] something [More] something b2.bef89a622e4a23f07b0d3757ad5e8a.a0 [Brrr]"
         ));
@@ -236,13 +253,21 @@ mod tests {
         assert!(is_probably_obfuscated("greatdistro.iso"));
         assert!(is_probably_obfuscated("my.download.2020"));
 
-        assert!(!is_probably_obfuscated("/my/blabla/directory/stuff/My Favorite Distro S03E04.iso"));
-        assert!(!is_probably_obfuscated("/my/blabla/directory/stuff/Great Distro (2020).iso"));
+        assert!(!is_probably_obfuscated(
+            "/my/blabla/directory/stuff/My Favorite Distro S03E04.iso"
+        ));
+        assert!(!is_probably_obfuscated(
+            "/my/blabla/directory/stuff/Great Distro (2020).iso"
+        ));
         assert!(!is_probably_obfuscated("ubuntu.2004.iso"));
-        assert!(!is_probably_obfuscated("/my/blabla/directory/stuff/GreatDistro2020.iso"));
+        assert!(!is_probably_obfuscated(
+            "/my/blabla/directory/stuff/GreatDistro2020.iso"
+        ));
         assert!(!is_probably_obfuscated("Catullus.avi"));
         assert!(!is_probably_obfuscated("Der.Mechaniker.HDRip.XviD-SG.avi"));
-        assert!(!is_probably_obfuscated("Bonjour.1969.FRENCH.BRRiP.XviD.AC3-HuSh.avi"));
+        assert!(!is_probably_obfuscated(
+            "Bonjour.1969.FRENCH.BRRiP.XviD.AC3-HuSh.avi"
+        ));
         assert!(!is_probably_obfuscated("Bonjour.1969.avi"));
         assert!(!is_probably_obfuscated("This That S01E11"));
         assert!(!is_probably_obfuscated("This_That_S01E11"));
@@ -320,7 +345,13 @@ mod tests {
 
     #[test]
     fn replacements() {
-        assert_eq!(apply_name_replacements("a b.c_d", true, false, false), "a_b.c_d");
-        assert_eq!(apply_name_replacements("a b.c_d", false, true, true), "a b c d");
+        assert_eq!(
+            apply_name_replacements("a b.c_d", true, false, false),
+            "a_b.c_d"
+        );
+        assert_eq!(
+            apply_name_replacements("a b.c_d", false, true, true),
+            "a b c d"
+        );
     }
 }

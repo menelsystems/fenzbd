@@ -34,10 +34,8 @@ pub(crate) fn has_par2_signature(head: &[u8]) -> bool {
 pub(crate) fn inspect(path: &Path) -> Result<Par2Info, fenzbd_par2::Error> {
     let index = fenzbd_par2::Par2Index::from_file(path)?;
     let unique = index.unique_hash16k();
-    let hash16k: Vec<([u8; 16], String)> = unique
-        .iter()
-        .map(|(h, n)| (*h, (*n).to_owned()))
-        .collect();
+    let hash16k: Vec<([u8; 16], String)> =
+        unique.iter().map(|(h, n)| (*h, (*n).to_owned())).collect();
     let mut ambiguous: Vec<[u8; 16]> = index
         .files
         .iter()

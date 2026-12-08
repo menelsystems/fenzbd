@@ -22,19 +22,48 @@ use tokio::sync::{mpsc, oneshot};
 /// One write.
 #[derive(Debug)]
 pub(crate) enum StoreOp {
-    InsertJob { record: Box<JobRecord>, at: InsertAt },
+    InsertJob {
+        record: Box<JobRecord>,
+        at: InsertAt,
+    },
     UpdateJob(Box<JobRecord>),
     RemoveJob(NzoId),
     SetOrder(Vec<NzoId>),
-    UpdateFile { nzo: NzoId, file: u32, record: Box<FileRecord> },
-    FinishFile { nzo: NzoId, file: u32, crc32: Option<u32>, md5: Option<[u8; 16]> },
-    Article { nzo: NzoId, file: u32, number: u32, state: ArticleState },
-    Tried { nzo: NzoId, file: u32, number: u32, tried: ServerSet },
-    FileLeft { nzo: NzoId, file: u32, left: u64 },
+    UpdateFile {
+        nzo: NzoId,
+        file: u32,
+        record: Box<FileRecord>,
+    },
+    FinishFile {
+        nzo: NzoId,
+        file: u32,
+        crc32: Option<u32>,
+        md5: Option<[u8; 16]>,
+    },
+    Article {
+        nzo: NzoId,
+        file: u32,
+        number: u32,
+        state: ArticleState,
+    },
+    Tried {
+        nzo: NzoId,
+        file: u32,
+        number: u32,
+        tried: ServerSet,
+    },
+    FileLeft {
+        nzo: NzoId,
+        file: u32,
+        left: u64,
+    },
     Progress(JobProgress),
     ResetTried(NzoId),
-    FinishJob { nzo: NzoId, record: Box<HistoryRecord>, script_log: Option<String> },
-    HistoryAdd(Box<HistoryRecord>),
+    FinishJob {
+        nzo: NzoId,
+        record: Box<HistoryRecord>,
+        script_log: Option<String>,
+    },
     HistoryDelete(Vec<NzoId>),
     Stats(Vec<StatDelta>),
     Quota(QuotaState),
@@ -65,7 +94,10 @@ struct Writer {
 }
 
 /// Spawns the writer. `files` seeds the file-id map for jobs loaded at startup.
-pub(crate) fn spawn(store: Store, files: HashMap<NzoId, Vec<FileId>>) -> (mpsc::UnboundedSender<StoreOp>, tokio::task::JoinHandle<()>) {
+pub(crate) fn spawn(
+    store: Store,
+    files: HashMap<NzoId, Vec<FileId>>,
+) -> (mpsc::UnboundedSender<StoreOp>, tokio::task::JoinHandle<()>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let w = Writer {
         store,
@@ -105,18 +137,33 @@ impl Writer {
     }
 
     fn file_id(&self, nzo: &NzoId, file: u32) -> Option<FileId> {
-        self.files.get(nzo).and_then(|v| v.get(file as usize)).copied()
+        self.files
+            .get(nzo)
+            .and_then(|v| v.get(file as usize))
+            .copied()
     }
 
     fn add(&mut self, op: StoreOp) {
         self.pending += 1;
         match op {
-            StoreOp::Article { nzo, file, number, state } => {
+            StoreOp::Article {
+                nzo,
+                file,
+                number,
+                state,
+            } => {
                 if let Some(id) = self.file_id(&nzo, file) {
-                    self.batch.articles.push((ArticleRef { file: id, number }, state));
+                    self.batch
+                        .articles
+                        .push((ArticleRef { file: id, number }, state));
                 }
             }
-            StoreOp::Tried { nzo, file, number, tried } => {
+            StoreOp::Tried {
+                nzo,
+                file,
+                number,
+                tried,
+            } => {
                 if let Some(id) = self.file_id(&nzo, file) {
                     self.tried.push((ArticleRef { file: id, number }, tried));
                 }
@@ -165,7 +212,10 @@ impl Writer {
                 }
             }
             StoreOp::UpdateJob(record) => {
-                report(blocking(move || store.update_job(&record)).await, "update job");
+                report(
+                    blocking(move || store.update_job(&record)).await,
+                    "update job",
+                );
             }
             StoreOp::RemoveJob(nzo) => {
                 self.files.remove(&nzo);
@@ -188,22 +238,44 @@ impl Writer {
                 .await;
                 report(res, "reorder queue");
             }
-            StoreOp::UpdateFile { nzo, file, mut record } => {
+            StoreOp::UpdateFile {
+                nzo,
+                file,
+                mut record,
+            } => {
                 if let Some(id) = self.file_id(&nzo, file) {
                     record.id = id;
-                    report(blocking(move || store.update_file(&record)).await, "update file");
+                    report(
+                        blocking(move || store.update_file(&record)).await,
+                        "update file",
+                    );
                 }
             }
-            StoreOp::FinishFile { nzo, file, crc32, md5 } => {
+            StoreOp::FinishFile {
+                nzo,
+                file,
+                crc32,
+                md5,
+            } => {
                 if let Some(id) = self.file_id(&nzo, file) {
-                    let res = blocking(move || store.finish_file(id, crc32, md5.as_ref().map(|m| &m[..]))).await;
+                    let res = blocking(move || {
+                        store.finish_file(id, crc32, md5.as_ref().map(|m| &m[..]))
+                    })
+                    .await;
                     report(res, "finish file");
                 }
             }
             StoreOp::ResetTried(nzo) => {
-                report(blocking(move || store.reset_tried_servers(&nzo)).await, "reset tried");
+                report(
+                    blocking(move || store.reset_tried_servers(&nzo)).await,
+                    "reset tried",
+                );
             }
-            StoreOp::FinishJob { nzo, record, script_log } => {
+            StoreOp::FinishJob {
+                nzo,
+                record,
+                script_log,
+            } => {
                 self.files.remove(&nzo);
                 let res = blocking(move || {
                     store.finish_job(&nzo, &record)?;
@@ -215,15 +287,6 @@ impl Writer {
                 })
                 .await;
                 report(res, "finish job");
-            }
-            StoreOp::HistoryAdd(record) => {
-                let res = blocking(move || {
-                    store.history_add(&record)?;
-                    store.kv_incr(keys::HISTORY_UPDATED)?;
-                    Ok(())
-                })
-                .await;
-                report(res, "add history");
             }
             StoreOp::HistoryDelete(ids) => {
                 let res = blocking(move || {
@@ -246,7 +309,10 @@ impl Writer {
             StoreOp::Flush(done) => {
                 let _ = done.send(());
             }
-            StoreOp::Article { .. } | StoreOp::Tried { .. } | StoreOp::FileLeft { .. } | StoreOp::Progress(_) => {}
+            StoreOp::Article { .. }
+            | StoreOp::Tried { .. }
+            | StoreOp::FileLeft { .. }
+            | StoreOp::Progress(_) => {}
         }
     }
 }
@@ -257,7 +323,10 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(f).await
 }
 
-fn report<T>(res: Result<fenzbd_store::Result<T>, tokio::task::JoinError>, what: &str) -> Option<T> {
+fn report<T>(
+    res: Result<fenzbd_store::Result<T>, tokio::task::JoinError>,
+    what: &str,
+) -> Option<T> {
     match res {
         Ok(Ok(v)) => Some(v),
         Ok(Err(e)) => {

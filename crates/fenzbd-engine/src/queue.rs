@@ -12,7 +12,11 @@ use crate::config::{SortDirection, SortField};
 
 /// Index at which a job of priority `p` is inserted: the end of its priority group
 /// (`bisect_right` on `-priority`).
-pub(crate) fn insert_position<K: Copy>(order: &[K], prio: impl Fn(K) -> Priority, p: Priority) -> usize {
+pub(crate) fn insert_position<K: Copy>(
+    order: &[K],
+    prio: impl Fn(K) -> Priority,
+    p: Priority,
+) -> usize {
     order
         .iter()
         .position(|k| prio(*k).as_i8() < p.as_i8())
@@ -20,7 +24,12 @@ pub(crate) fn insert_position<K: Copy>(order: &[K], prio: impl Fn(K) -> Priority
 }
 
 /// Inserts `key` at the end of its priority group; returns the position.
-pub(crate) fn insert<K: Copy>(order: &mut Vec<K>, key: K, prio: impl Fn(K) -> Priority, p: Priority) -> usize {
+pub(crate) fn insert<K: Copy>(
+    order: &mut Vec<K>,
+    key: K,
+    prio: impl Fn(K) -> Priority,
+    p: Priority,
+) -> usize {
     let at = insert_position(order, prio, p);
     order.insert(at, key);
     at
@@ -96,7 +105,12 @@ pub(crate) struct SortKeys {
 /// sabnzbd's `sort_queue`: a stable sort by the field (avg_age's direction is flipped so
 /// "ascending" means oldest first... reversed like sabnzbd), then a stable sort by priority
 /// descending to restore the grouping.
-pub(crate) fn sort<K: Copy>(order: &mut [K], field: SortField, dir: SortDirection, keys: impl Fn(K) -> SortKeys) {
+pub(crate) fn sort<K: Copy>(
+    order: &mut [K],
+    field: SortField,
+    dir: SortDirection,
+    keys: impl Fn(K) -> SortKeys,
+) {
     let mut reverse = dir == SortDirection::Desc;
     if field == SortField::AvgAge {
         reverse = !reverse;
@@ -132,7 +146,11 @@ pub(crate) fn sort<K: Copy>(order: &mut [K], field: SortField, dir: SortDirectio
 }
 
 /// Moves `key` to `index` (clamped). Returns the final index.
-pub(crate) fn move_to<K: Copy + PartialEq>(order: &mut Vec<K>, key: K, index: usize) -> Option<usize> {
+pub(crate) fn move_to<K: Copy + PartialEq>(
+    order: &mut Vec<K>,
+    key: K,
+    index: usize,
+) -> Option<usize> {
     let cur = order.iter().position(|k| *k == key)?;
     order.remove(cur);
     let to = index.min(order.len());
@@ -192,8 +210,8 @@ pub(crate) fn move_bulk<K: Copy + PartialEq>(order: &mut [K], selected: &[K], ho
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
     use Priority::*;
+    use std::collections::HashMap;
 
     fn prios(list: &[(u32, Priority)]) -> (Vec<u32>, HashMap<u32, Priority>) {
         (
@@ -204,7 +222,8 @@ mod tests {
 
     #[test]
     fn insert_at_end_of_group() {
-        let (mut order, mut map) = prios(&[(1, Force), (2, High), (3, Normal), (4, Normal), (5, Low)]);
+        let (mut order, mut map) =
+            prios(&[(1, Force), (2, High), (3, Normal), (4, Normal), (5, Low)]);
         map.insert(6, Normal);
         let at = insert(&mut order, 6, |k| map[&k], Normal);
         assert_eq!(at, 4);
@@ -212,7 +231,10 @@ mod tests {
         map.insert(7, Repair);
         assert_eq!(insert(&mut order, 7, |k| map[&k], Repair), 0);
         map.insert(8, Low);
-        assert_eq!(insert(&mut order, 8, |k| map[&k], Low), order.len() - 1 + 1 - 1);
+        assert_eq!(
+            insert(&mut order, 8, |k| map[&k], Low),
+            order.len() - 1 + 1 - 1
+        );
         assert_eq!(*order.last().unwrap(), 8);
     }
 
@@ -232,33 +254,57 @@ mod tests {
     fn switch_semantics() {
         // Same priorities: plain move into the target's slot.
         let (mut order, map) = prios(&[(1, Normal), (2, Normal), (3, Normal)]);
-        assert_eq!(switch(&mut order, 3, SwitchTarget::Job(1), |k| map[&k]), Some((0, Normal)));
+        assert_eq!(
+            switch(&mut order, 3, SwitchTarget::Job(1), |k| map[&k]),
+            Some((0, Normal))
+        );
         assert_eq!(order, vec![3, 1, 2]);
 
         // Target given as id with a different priority: adopt it.
         let (mut order, map) = prios(&[(1, High), (2, Normal), (3, Normal)]);
-        assert_eq!(switch(&mut order, 3, SwitchTarget::Job(1), |k| map[&k]), Some((0, High)));
+        assert_eq!(
+            switch(&mut order, 3, SwitchTarget::Job(1), |k| map[&k]),
+            Some((0, High))
+        );
 
         // Index target: job below has our priority and target is lower → keep ours.
         let (mut order, map) = prios(&[(1, High), (2, Low), (3, High)]);
         // move 1 to index 1 (job 2, Low); below (index 2) is job 3 (High == p1) → keep High.
-        assert_eq!(switch(&mut order, 1, SwitchTarget::Index(1), |k| map[&k]), Some((1, High)));
+        assert_eq!(
+            switch(&mut order, 1, SwitchTarget::Index(1), |k| map[&k]),
+            Some((1, High))
+        );
         assert_eq!(order, vec![2, 1, 3]);
 
         // Index target with higher priority → adopt.
         let (mut order, map) = prios(&[(1, Force), (2, Normal), (3, Normal)]);
-        assert_eq!(switch(&mut order, 3, SwitchTarget::Index(0), |k| map[&k]), Some((0, Force)));
+        assert_eq!(
+            switch(&mut order, 3, SwitchTarget::Index(0), |k| map[&k]),
+            Some((0, Force))
+        );
 
         // Index target, last element (no job below) → adopt.
         let (mut order, map) = prios(&[(1, Normal), (2, Low)]);
-        assert_eq!(switch(&mut order, 1, SwitchTarget::Index(1), |k| map[&k]), Some((1, Low)));
+        assert_eq!(
+            switch(&mut order, 1, SwitchTarget::Index(1), |k| map[&k]),
+            Some((1, Low))
+        );
         assert_eq!(order, vec![2, 1]);
 
         // Missing/same.
         let (mut order, map) = prios(&[(1, Normal), (2, Normal)]);
-        assert_eq!(switch(&mut order, 1, SwitchTarget::Job(1), |k| map[&k]), None);
-        assert_eq!(switch(&mut order, 1, SwitchTarget::Index(5), |k| map[&k]), None);
-        assert_eq!(switch(&mut order, 9, SwitchTarget::Job(1), |k| map[&k]), None);
+        assert_eq!(
+            switch(&mut order, 1, SwitchTarget::Job(1), |k| map[&k]),
+            None
+        );
+        assert_eq!(
+            switch(&mut order, 1, SwitchTarget::Index(5), |k| map[&k]),
+            None
+        );
+        assert_eq!(
+            switch(&mut order, 9, SwitchTarget::Job(1), |k| map[&k]),
+            None
+        );
     }
 
     fn keys(name: &str, bytes: u64, age: i64, remaining: u64, p: Priority) -> SortKeys {
@@ -282,19 +328,34 @@ mod tests {
         .into_iter()
         .collect();
         let mut order = vec![1, 2, 3, 4];
-        sort(&mut order, SortField::Name, SortDirection::Asc, |k| jobs[&k].clone());
+        sort(&mut order, SortField::Name, SortDirection::Asc, |k| {
+            jobs[&k].clone()
+        });
         assert_eq!(order, vec![3, 2, 1, 4]);
-        sort(&mut order, SortField::Name, SortDirection::Desc, |k| jobs[&k].clone());
+        sort(&mut order, SortField::Name, SortDirection::Desc, |k| {
+            jobs[&k].clone()
+        });
         assert_eq!(order, vec![3, 4, 1, 2]);
-        sort(&mut order, SortField::Size, SortDirection::Asc, |k| jobs[&k].clone());
+        sort(&mut order, SortField::Size, SortDirection::Asc, |k| {
+            jobs[&k].clone()
+        });
         assert_eq!(order, vec![3, 4, 2, 1]);
         // avg_age ascending = newest stamp first (direction flipped).
-        sort(&mut order, SortField::AvgAge, SortDirection::Asc, |k| jobs[&k].clone());
+        sort(&mut order, SortField::AvgAge, SortDirection::Asc, |k| {
+            jobs[&k].clone()
+        });
         assert_eq!(order, vec![3, 2, 1, 4]);
-        sort(&mut order, SortField::Remaining, SortDirection::Asc, |k| jobs[&k].clone());
+        sort(&mut order, SortField::Remaining, SortDirection::Asc, |k| {
+            jobs[&k].clone()
+        });
         // fractions: 1 → 1.0, 2 → 0.5, 4 → 1.0
         assert_eq!(order, vec![3, 2, 1, 4]);
-        sort(&mut order, SortField::RemainingBytes, SortDirection::Desc, |k| jobs[&k].clone());
+        sort(
+            &mut order,
+            SortField::RemainingBytes,
+            SortDirection::Desc,
+            |k| jobs[&k].clone(),
+        );
         assert_eq!(order, vec![3, 1, 2, 4]);
     }
 

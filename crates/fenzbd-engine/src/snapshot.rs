@@ -26,7 +26,12 @@ pub(crate) struct Globals {
 /// Display status of a queue slot.
 pub(crate) fn slot_status(job: &Job, paused: bool, now: i64) -> JobStatus {
     let raw = job.status;
-    if !paused && !matches!(raw, JobStatus::Paused | JobStatus::Fetching | JobStatus::Grabbing) {
+    if !paused
+        && !matches!(
+            raw,
+            JobStatus::Paused | JobStatus::Fetching | JobStatus::Grabbing
+        )
+    {
         if job.propagation_left_min(now).is_some() && job.priority != Priority::Force {
             JobStatus::Propagating
         } else if job.precheck {
@@ -34,7 +39,12 @@ pub(crate) fn slot_status(job: &Job, paused: bool, now: i64) -> JobStatus {
         } else {
             JobStatus::Downloading
         }
-    } else if job.priority == Priority::Force && !matches!(raw, JobStatus::Paused | JobStatus::Grabbing | JobStatus::Fetching) {
+    } else if job.priority == Priority::Force
+        && !matches!(
+            raw,
+            JobStatus::Paused | JobStatus::Grabbing | JobStatus::Fetching
+        )
+    {
         JobStatus::Downloading
     } else {
         raw
@@ -42,7 +52,11 @@ pub(crate) fn slot_status(job: &Job, paused: bool, now: i64) -> JobStatus {
 }
 
 fn eta(bytes: u64, bps: u64) -> u64 {
-    if bytes == 0 || bps == 0 { 0 } else { bytes / bps }
+    if bytes == 0 || bps == 0 {
+        0
+    } else {
+        bytes / bps
+    }
 }
 
 /// Builds the snapshot from the queue (in order) and the post-processing list.
@@ -56,13 +70,21 @@ pub(crate) fn build(queue: &[&Job], pp: Vec<PpSlot>, g: Globals) -> QueueSnapsho
         let total = job.active_bytes();
         let left = job.remaining();
         let forced = job.priority == Priority::Force;
-        if forced || !matches!(job.status, JobStatus::Paused | JobStatus::Checking | JobStatus::Grabbing) {
+        if forced
+            || !matches!(
+                job.status,
+                JobStatus::Paused | JobStatus::Checking | JobStatus::Grabbing
+            )
+        {
             counted += 1;
             bytes_total += total;
             bytes_left += left;
         }
         let status = slot_status(job, g.paused, g.now);
-        let downloading = matches!(status, JobStatus::Downloading | JobStatus::Fetching | JobStatus::Queued);
+        let downloading = matches!(
+            status,
+            JobStatus::Downloading | JobStatus::Fetching | JobStatus::Queued
+        );
         let propagating = job.propagation_left_min(g.now).is_some() && !forced;
         let timeleft = if (g.paused && !forced) || propagating || !(downloading || forced) {
             0
@@ -155,17 +177,34 @@ mod tests {
         assert_eq!(snap.bytes_left, 4000 + 2000);
         assert_eq!(snap.status, Some(QueueStatus::Downloading));
         let s = &snap.slots;
-        assert_eq!((s[0].status, s[0].percentage, s[0].timeleft_secs), (JobStatus::Downloading, 60, 4));
+        assert_eq!(
+            (s[0].status, s[0].percentage, s[0].timeleft_secs),
+            (JobStatus::Downloading, 60, 4)
+        );
         assert_eq!((s[1].status, s[1].timeleft_secs), (JobStatus::Paused, 0));
         assert_eq!(s[2].status, JobStatus::Propagating);
         assert_eq!(s[2].labels, vec!["PROPAGATING 2 min".to_string()]);
         assert_eq!(s[2].timeleft_secs, 0);
 
-        let snap = build(&[&a], Vec::new(), Globals { paused: true, ..Globals::default() });
+        let snap = build(
+            &[&a],
+            Vec::new(),
+            Globals {
+                paused: true,
+                ..Globals::default()
+            },
+        );
         assert_eq!(snap.slots[0].status, JobStatus::Queued);
         assert_eq!(snap.status, Some(QueueStatus::Paused));
         a.priority = Priority::Force;
-        let snap = build(&[&a], Vec::new(), Globals { paused: true, ..Globals::default() });
+        let snap = build(
+            &[&a],
+            Vec::new(),
+            Globals {
+                paused: true,
+                ..Globals::default()
+            },
+        );
         assert_eq!(snap.slots[0].status, JobStatus::Downloading);
     }
 }

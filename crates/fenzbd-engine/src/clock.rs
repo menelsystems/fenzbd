@@ -36,7 +36,14 @@ pub trait Clock: Send + Sync + 'static {
     }
 
     /// Unix time of the given local date and time (first match on DST ambiguity).
-    fn local_to_unix(&self, year: i32, month: u32, day: u32, hour: u32, minute: u32) -> Option<i64> {
+    fn local_to_unix(
+        &self,
+        year: i32,
+        month: u32,
+        day: u32,
+        hour: u32,
+        minute: u32,
+    ) -> Option<i64> {
         let naive = NaiveDate::from_ymd_opt(year, month, day)?.and_hms_opt(hour, minute, 0)?;
         match Local.from_local_datetime(&naive) {
             LocalResult::Single(d) | LocalResult::Ambiguous(d, _) => Some(d.timestamp()),

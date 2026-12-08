@@ -1,6 +1,6 @@
 //! Conversions between the in-memory [`Job`] and store records / post-processing messages.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -178,7 +178,11 @@ pub(crate) fn restore_job(rec: JobRecord, key: JobKey) -> Job {
         };
         let subject_name = {
             let s = fenzbd_nzb::sanitize_filename(&subject_name, &fenzbd_nzb::FsRules::default());
-            if s.is_empty() { "unknown".to_owned() } else { s }
+            if s.is_empty() {
+                "unknown".to_owned()
+            } else {
+                s
+            }
         };
         let par2 = Par2Name::from_filename(&subject_name).or_else(|| {
             fr.par2_set.clone().map(|set| Par2Name {
@@ -186,7 +190,10 @@ pub(crate) fn restore_job(rec: JobRecord, key: JobKey) -> Job {
                 blocks: fr.par2_blocks,
             })
         });
-        let md5_16k = fr.md5_16k.as_deref().and_then(|m| <[u8; 16]>::try_from(m).ok());
+        let md5_16k = fr
+            .md5_16k
+            .as_deref()
+            .and_then(|m| <[u8; 16]>::try_from(m).ok());
         let mut f = JobFile {
             subject: fr.subject.clone(),
             subject_name,
@@ -329,7 +336,10 @@ pub(crate) fn download_report(job: &Job, now: i64) -> Vec<String> {
         lines.push(format!("Age: {}", calc_age(job.avg_stamp, now)));
     }
     if job.malformed_articles > 0 {
-        lines.push(format!("{} articles were malformed", job.malformed_articles));
+        lines.push(format!(
+            "{} articles were malformed",
+            job.malformed_articles
+        ));
     }
     if job.missing_articles > 0 {
         lines.push(format!("{} articles were missing", job.missing_articles));
@@ -357,7 +367,24 @@ pub(crate) fn post_job(job: &Job, now: i64) -> PostJob {
             continue;
         }
         let Some(f) = job.files.get(fi) else { continue };
-        if f.removed || f.phase != FilePhase::Complete {
+        if f.removed {
+            continue;
+        }
+        if f.postponed && f.phase != FilePhase::Complete {
+            // Not downloaded: post-processing reads the block count from the name and may
+            // ask for it with `RetryRequest::FetchMoreBlocks`.
+            files.push(FileInfo {
+                path: PathBuf::from(&f.subject_name),
+                original_name: f.subject_name.clone(),
+                size: 0,
+                crc32: None,
+                md5_16k: None,
+                missing_articles: 0,
+                is_par2: true,
+            });
+            continue;
+        }
+        if f.phase != FilePhase::Complete {
             continue;
         }
         let Some(name) = &f.final_name else { continue };
@@ -484,7 +511,9 @@ mod tests {
         job.order = vec![1, 0];
         let mut rec = job_record(&job, true);
         // Simulate the store: done articles and finished files' articles are not loaded.
-        rec.files[0].articles.retain(|a| a.state != ArticleState::Done);
+        rec.files[0]
+            .articles
+            .retain(|a| a.state != ArticleState::Done);
         rec.files[1].articles.clear();
         rec.files[1].state = FileState::Done;
         let back = restore_job(rec, JobKey(9));
@@ -497,7 +526,10 @@ mod tests {
         assert_eq!(back.files[1].phase, FilePhase::Complete);
         assert_eq!(back.files[1].final_name.as_deref(), Some("y.bin"));
         assert_eq!(back.first_pending, 0);
-        assert_eq!(back.par2.md5_names.get(&[3; 16]).map(String::as_str), Some("z"));
+        assert_eq!(
+            back.par2.md5_names.get(&[3; 16]).map(String::as_str),
+            Some("z")
+        );
         assert_eq!(back.files[0].target.job, JobKey(9));
     }
 
@@ -509,7 +541,10 @@ mod tests {
         job.missing_articles = 2;
         job.avg_stamp = 0;
         let lines = download_report(&job, 3 * 86_400);
-        assert_eq!(lines[0], "Downloaded in 10 seconds at an average of 1.0 MB/s");
+        assert_eq!(
+            lines[0],
+            "Downloaded in 10 seconds at an average of 1.0 MB/s"
+        );
         assert_eq!(lines[1], "Age: 3d");
         assert_eq!(lines[2], "2 articles were missing");
     }

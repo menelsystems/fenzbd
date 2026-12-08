@@ -18,8 +18,18 @@ pub(crate) struct StatsAccum {
 
 impl StatsAccum {
     /// Records one article attempt on `server` on local day `day`.
-    pub(crate) fn record(&mut self, server: &str, day: &str, bytes: u64, tried: bool, failed: bool) {
-        let e = self.pending.entry((server.to_owned(), day.to_owned())).or_default();
+    pub(crate) fn record(
+        &mut self,
+        server: &str,
+        day: &str,
+        bytes: u64,
+        tried: bool,
+        failed: bool,
+    ) {
+        let e = self
+            .pending
+            .entry((server.to_owned(), day.to_owned()))
+            .or_default();
         e.0 += bytes;
         e.1 += u64::from(tried);
         e.2 += u64::from(failed);
@@ -30,7 +40,13 @@ impl StatsAccum {
     pub(crate) fn take(&mut self) -> Vec<StatDelta> {
         std::mem::take(&mut self.pending)
             .into_iter()
-            .map(|((server, day), (bytes, tried, failed))| StatDelta { server, day, bytes, tried, failed })
+            .map(|((server, day), (bytes, tried, failed))| StatDelta {
+                server,
+                day,
+                bytes,
+                tried,
+                failed,
+            })
             .collect()
     }
 
@@ -78,7 +94,11 @@ pub(crate) struct Quota {
 }
 
 impl Quota {
-    pub(crate) fn new(config: Option<QuotaConfig>, saved: Option<QuotaState>, clock: &dyn Clock) -> Self {
+    pub(crate) fn new(
+        config: Option<QuotaConfig>,
+        saved: Option<QuotaState>,
+        clock: &dyn Clock,
+    ) -> Self {
         let mut q = Self {
             config,
             state: saved.unwrap_or_default(),
@@ -97,7 +117,8 @@ impl Quota {
             }
             Some(c) => {
                 if self.state.quota != c.size {
-                    let used = i64::try_from(self.state.quota).unwrap_or(i64::MAX) - self.state.left;
+                    let used =
+                        i64::try_from(self.state.quota).unwrap_or(i64::MAX) - self.state.left;
                     self.state.left = if self.state.quota == 0 {
                         i64::try_from(c.size).unwrap_or(i64::MAX)
                     } else {
@@ -139,7 +160,9 @@ impl Quota {
 
     /// Resets the period when due (or `force`). Returns `true` if a reset happened.
     pub(crate) fn maybe_reset(&mut self, now: i64, force: bool, clock: &dyn Clock) -> bool {
-        let Some(c) = self.config.clone() else { return false };
+        let Some(c) = self.config.clone() else {
+            return false;
+        };
         if !force && (self.state.reset_at == 0 || now < self.state.reset_at - 50) {
             return false;
         }
@@ -157,7 +180,11 @@ pub(crate) fn next_reset(c: &QuotaConfig, now: i64, clock: &dyn Clock) -> Option
     match c.period {
         QuotaPeriod::Day => {
             let today = clock.local_to_unix(p.year, p.month, p.day, h, m)?;
-            if today > now { Some(today) } else { Some(today + 86_400) }
+            if today > now {
+                Some(today)
+            } else {
+                Some(today + 86_400)
+            }
         }
         QuotaPeriod::Week => {
             let target = c.day.clamp(1, 7);
@@ -185,7 +212,11 @@ pub(crate) fn next_reset(c: &QuotaConfig, now: i64, clock: &dyn Clock) -> Option
             if this > now {
                 return Some(this);
             }
-            let (y, mo) = if p.month == 12 { (p.year + 1, 1) } else { (p.year, p.month + 1) };
+            let (y, mo) = if p.month == 12 {
+                (p.year + 1, 1)
+            } else {
+                (p.year, p.month + 1)
+            };
             at(y, mo)
         }
     }
@@ -197,7 +228,14 @@ mod tests {
     use crate::clock::ManualClock;
 
     fn cfg(period: QuotaPeriod, day: u32) -> QuotaConfig {
-        QuotaConfig { size: 1000, period, day, hour: 0, minute: 0, resume: true }
+        QuotaConfig {
+            size: 1000,
+            period,
+            day,
+            hour: 0,
+            minute: 0,
+            resume: true,
+        }
     }
 
     #[test]
@@ -214,7 +252,13 @@ mod tests {
         assert_eq!(q.state.left, 1000);
         // Raising the quota keeps usage.
         q.consume(400);
-        q.reconfigure(Some(QuotaConfig { size: 2000, ..cfg(QuotaPeriod::Month, 1) }), &clock);
+        q.reconfigure(
+            Some(QuotaConfig {
+                size: 2000,
+                ..cfg(QuotaPeriod::Month, 1)
+            }),
+            &clock,
+        );
         assert_eq!(q.state.left, 1600);
     }
 
