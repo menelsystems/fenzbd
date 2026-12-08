@@ -585,3 +585,140 @@ async fn plain_client_against_tls_server_fails_cleanly() {
         .with_timeout(Duration::from_millis(300));
     assert!(Connection::connect(&opts).await.is_err());
 }
+
+// ---- cancellation, limits, deadlines ----
+
+#[tokio::test]
+async fn cancelled_body_marks_connection_broken() {
+    let server = plain()
+        .article("a@x", &b"d\r\n"[..])
+        .latency(Duration::from_millis(400))
+        .build()
+        .await;
+    let mut c = connect(&server).await;
+    let r = tokio::time::timeout(Duration::from_millis(50), c.body(&id("a@x"))).await;
+    assert!(r.is_err(), "expected the outer timeout to fire");
+    assert!(c.is_broken());
+    assert!(matches!(
+        c.stat(&id("a@x")).await,
+        Err(ArticleError::Connection(Error::Broken))
+    ));
+}
+
+#[tokio::test]
+async fn cancelled_stat_and_group_mark_connection_broken() {
+    let server = plain()
+        .article("a@x", &b"d\r\n"[..])
+        .latency(Duration::from_millis(400))
+        .build()
+        .await;
+    let mut c = connect(&server).await;
+    let _ = tokio::time::timeout(Duration::from_millis(50), c.stat(&id("a@x"))).await;
+    assert!(c.is_broken());
+    let mut c = connect(&server).await;
+    let _ = tokio::time::timeout(Duration::from_millis(50), c.group("g")).await;
+    assert!(c.is_broken());
+}
+
+#[tokio::test]
+async fn cancelled_pipeline_next_marks_connection_broken() {
+    let server = plain()
+        .article("a@x", &b"d\r\n"[..])
+        .latency(Duration::from_millis(400))
+        .build()
+        .await;
+    let mut c = connect(&server).await;
+    {
+        let mut pipe = c.body_pipelined(vec![id("a@x"); 4], 4);
+        let r = tokio::time::timeout(Duration::from_millis(50), pipe.next()).await;
+        assert!(r.is_err());
+    }
+    assert!(c.is_broken());
+}
+
+#[tokio::test]
+async fn completed_commands_leave_connection_healthy() {
+    let server = plain().article("a@x", &b"d\r\n"[..]).build().await;
+    let mut c = connect(&server).await;
+    c.body(&id("a@x")).await.unwrap();
+    let _ = c.body(&id("zz@x")).await;
+    c.stat(&id("a@x")).await.unwrap();
+    assert!(!c.is_broken());
+}
+
+#[tokio::test]
+async fn max_body_size_is_enforced() {
+    let server = plain()
+        .article("big@x", vec![b'x'; 200_000])
+        .article("ok@x", vec![b'x'; 100])
+        .build()
+        .await;
+    let opts = server.options().with_max_body_size(10_000);
+    let mut c = Connection::connect(&opts).await.unwrap();
+    c.body(&id("ok@x")).await.unwrap();
+    let err = c.body(&id("big@x")).await.unwrap_err();
+    assert!(
+        matches!(err, ArticleError::Connection(Error::Protocol(_))),
+        "{err:?}"
+    );
+    assert!(c.is_broken());
+}
+
+#[tokio::test]
+async fn article_deadline_applies_even_if_data_trickles() {
+    // 1-byte writes with a pause each keep the per-read timeout satisfied.
+    let server = plain()
+        .article("slow@x", vec![b'x'; 5000])
+        .write_chunk(1)
+        .build()
+        .await;
+    let opts = server
+        .options()
+        .with_article_timeout(Duration::from_millis(200));
+    let mut c = Connection::connect(&opts).await.unwrap();
+    let start = Instant::now();
+    let err = c.body(&id("slow@x")).await.unwrap_err();
+    assert!(
+        matches!(err, ArticleError::Connection(Error::Timeout)),
+        "{err:?}"
+    );
+    assert!(start.elapsed() < Duration::from_secs(3));
+    assert!(c.is_broken());
+}
+
+#[tokio::test]
+async fn unexpected_reply_codes_are_protocol_errors() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (client, mut srv) = tokio::io::duplex(4096);
+    tokio::spawn(async move {
+        srv.write_all(b"200 hi\r\n").await.unwrap();
+        let mut buf = [0u8; 256];
+        loop {
+            if srv.read(&mut buf).await.unwrap_or(0) == 0 {
+                return;
+            }
+            srv.write_all(b"100 help text follows\r\n").await.unwrap();
+        }
+    });
+    let opts = ConnectOptions::new("unused", 0).with_timeout(Duration::from_secs(2));
+    let mut c = Connection::establish(client, &opts).await.unwrap();
+    let err = c.stat(&id("a@x")).await.unwrap_err();
+    assert!(
+        matches!(err, ArticleError::Connection(Error::Protocol(_))),
+        "{err:?}"
+    );
+    assert!(c.is_broken());
+}
+
+#[tokio::test]
+async fn bare_lf_in_stored_body_is_normalised_by_mock() {
+    let server = plain()
+        .article("a@x", &b"one\ntwo\r\nthree\n"[..])
+        .build()
+        .await;
+    let mut c = connect(&server).await;
+    assert_eq!(
+        &c.body(&id("a@x")).await.unwrap()[..],
+        b"one\r\ntwo\r\nthree\r\n"
+    );
+}

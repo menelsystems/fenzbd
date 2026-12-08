@@ -70,9 +70,16 @@ pub struct ConnectOptions {
     pub username: Option<String>,
     /// `AUTHINFO PASS` value (empty if `None`).
     pub password: Option<String>,
-    /// Applied to the TCP connect, the TLS handshake, every read and every write
-    /// (an idle timeout, not a deadline for a whole article). Default 60 s as in sabnzbd.
+    /// Applied to the whole TCP connect (DNS plus all addresses), the TLS handshake,
+    /// every read and every write (an idle timeout; see `article_timeout` for the
+    /// overall article deadline). Default 60 s as in sabnzbd.
     pub timeout: Duration,
+    /// Overall deadline for reading one `BODY` reply (status line plus body), on top
+    /// of the per-read `timeout`. Guards against servers that trickle data. Default 120 s.
+    pub article_timeout: Duration,
+    /// Largest accepted article body in bytes (before the connection is failed with
+    /// a protocol error). Default 8 MiB.
+    pub max_body_size: usize,
     /// IP family preference.
     pub ip: IpPreference,
     /// Send `GROUP <name>` after login (sabnzbd's `send_group` option).
@@ -100,6 +107,8 @@ impl ConnectOptions {
             username: None,
             password: None,
             timeout: Duration::from_secs(60),
+            article_timeout: Duration::from_secs(120),
+            max_body_size: crate::reader::DEFAULT_MAX_BLOCK,
             ip: IpPreference::Any,
             group: None,
             extra_roots: Vec::new(),
@@ -132,6 +141,20 @@ impl ConnectOptions {
     #[must_use]
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    /// Set the overall per-article deadline.
+    #[must_use]
+    pub fn with_article_timeout(mut self, timeout: Duration) -> Self {
+        self.article_timeout = timeout;
+        self
+    }
+
+    /// Set the maximum accepted body size.
+    #[must_use]
+    pub fn with_max_body_size(mut self, bytes: usize) -> Self {
+        self.max_body_size = bytes;
         self
     }
 

@@ -103,18 +103,28 @@ pub struct GroupInfo {
 /// connection: [`is_broken`](Connection::is_broken) turns true and every later command
 /// fails immediately with `Connection(Error::Broken)`. The owner must drop it and open a
 /// new one. Protocol-level negative replies such as `430 no such article` do **not**
-/// break it. This keeps the request/response stream in sync by construction: a
-/// connection that might be out of sync is never reused.
+/// break it.
+///
+/// ## Cancel safety
+///
+/// Commands are **not** resumable, but cancelling them is detected: each command
+/// records that a reply is owed before its first await and clears that only after the
+/// complete reply was read. A future dropped in between (e.g. by
+/// `tokio::time::timeout` or `select!`) therefore leaves
+/// [`is_broken`](Connection::is_broken) true, and the connection must be discarded.
 pub struct Connection {
     rd: FrameReader<Box<dyn Stream>>,
     broken: bool,
+    /// Replies still owed by the server (requests written or being written).
+    owed: usize,
+    article_timeout: Duration,
     counter: Arc<AtomicU64>,
 }
 
 impl fmt::Debug for Connection {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Connection")
-            .field("broken", &self.broken)
+            .field("broken", &self.is_broken())
             .field("bytes_received", &self.counter.load(Ordering::Relaxed))
             .finish_non_exhaustive()
     }
@@ -135,7 +145,7 @@ impl Connection {
             TlsMode::None => Box::new(tcp),
             TlsMode::Tls { verify } => {
                 if opts.ciphers.is_some() {
-                    tracing::debug!("custom TLS ciphers are ignored (rustls fixed suite set)");
+                    tracing::warn!("custom TLS ciphers are ignored (rustls fixed suite set)");
                 }
                 let config = tls::client_config(verify, &opts.extra_roots)?;
                 let name = ServerName::try_from(opts.host.clone())
@@ -169,10 +179,13 @@ impl Connection {
             rd: FrameReader::new(
                 boxed,
                 opts.timeout,
+                opts.max_body_size,
                 counter.clone(),
                 opts.rate_limiter.clone(),
             ),
             broken: false,
+            owed: 0,
+            article_timeout: opts.article_timeout,
             counter,
         };
 
@@ -233,10 +246,11 @@ impl Connection {
         }
     }
 
-    /// True once a transport error has occurred; the connection must be dropped.
+    /// True once a transport error has occurred, or a command was cancelled before its
+    /// reply was fully read; the connection must be dropped.
     #[must_use]
     pub fn is_broken(&self) -> bool {
-        self.broken
+        self.broken || self.owed > 0
     }
 
     /// Shared counter of bytes read from the socket (greeting included). Cheap to
@@ -254,7 +268,17 @@ impl Connection {
 
     // ---- low-level helpers -------------------------------------------------------
 
-    fn check_usable(&self) -> Result<(), ArticleError> {
+    /// Ready for a new standalone command: not broken and no reply outstanding.
+    fn usable(&self) -> Result<(), ArticleError> {
+        if self.broken || self.owed > 0 {
+            Err(ArticleError::Connection(Error::Broken))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Not broken (replies may still be owed; used when reading them).
+    fn check_open(&self) -> Result<(), ArticleError> {
         if self.broken {
             Err(ArticleError::Connection(Error::Broken))
         } else {
@@ -268,12 +292,29 @@ impl Connection {
         ArticleError::Connection(e)
     }
 
-    async fn send(&mut self, line: &str) -> Result<(), ArticleError> {
-        self.check_usable()?;
-        match self.rd.write_all(line.as_bytes()).await {
+    /// Write `n` requests. `owed` is raised **before the first await**, so if this
+    /// future is dropped mid-write the connection reads as broken.
+    async fn write_requests(&mut self, data: &str, n: usize) -> Result<(), Error> {
+        self.owed += n;
+        match self.rd.write_all(data.as_bytes()).await {
             Ok(()) => Ok(()),
-            Err(e) => Err(self.break_with(e)),
+            Err(e) => {
+                self.broken = true;
+                Err(e)
+            }
         }
+    }
+
+    async fn send(&mut self, line: &str) -> Result<(), ArticleError> {
+        self.usable()?;
+        self.write_requests(line, 1)
+            .await
+            .map_err(ArticleError::Connection)
+    }
+
+    /// One complete reply has been consumed.
+    fn done(&mut self) {
+        self.owed = self.owed.saturating_sub(1);
     }
 
     async fn status(&mut self) -> Result<Status, ArticleError> {
@@ -283,9 +324,14 @@ impl Connection {
         }
     }
 
-    /// Map a non-success status to an [`ArticleError`], breaking the connection for
-    /// codes after which servers hang up.
+    /// Map an unexpected status to an [`ArticleError`]. Codes outside 4xx/5xx here
+    /// (including 1xx and surprise 2xx/3xx) are protocol errors that break the
+    /// connection; 400/502/503 break it too since servers hang up after them.
     fn error_for(&mut self, st: Status) -> ArticleError {
+        if !(400..600).contains(&st.code) {
+            return self.unexpected("command", &st);
+        }
+        self.done();
         match st.code {
             430 | 423 | 420 => ArticleError::NotFound,
             411 => ArticleError::NoSuchGroup,
@@ -312,6 +358,10 @@ impl Connection {
     }
 
     // ---- commands ----------------------------------------------------------------
+    //
+    // Cancel safety: every command raises `owed` before its first await and lowers it
+    // only after the complete reply was read, so dropping a command future at any await
+    // point leaves `is_broken()` true instead of a silently desynchronised stream.
 
     /// `GROUP <name>`.
     ///
@@ -334,7 +384,10 @@ impl Connection {
             nums.next().flatten(),
             nums.next().flatten(),
         ) {
-            (Some(count), Some(low), Some(high)) => Ok(GroupInfo { count, low, high }),
+            (Some(count), Some(low), Some(high)) => {
+                self.done();
+                Ok(GroupInfo { count, low, high })
+            }
             _ => Err(self.unexpected("GROUP", &st)),
         }
     }
@@ -347,9 +400,8 @@ impl Connection {
         self.send(&format!("STAT {id}\r\n")).await?;
         let st = self.status().await?;
         if st.code == 223 {
+            self.done();
             Ok(())
-        } else if (200..400).contains(&st.code) {
-            Err(self.unexpected("STAT", &st))
         } else {
             Err(self.error_for(st))
         }
@@ -357,29 +409,37 @@ impl Connection {
 
     /// `BODY <id>`: fetch the raw article body. See [`Body`] for the exact byte contract.
     ///
+    /// Reading the reply is bounded by both the per-read idle timeout and the overall
+    /// [`article_timeout`](ConnectOptions::article_timeout).
+    ///
     /// # Errors
     /// [`ArticleError::NotFound`] for 430/423/420; [`ArticleError::AuthRequired`] for
     /// 412/480; other statuses as [`ArticleError::Server`]; transport failures as
     /// [`ArticleError::Connection`] (and the connection is then broken).
     pub async fn body(&mut self, id: &MessageId) -> Result<Body, ArticleError> {
-        self.send_body(id).await?;
+        self.send(&format!("BODY {id}\r\n")).await?;
         self.recv_body().await
     }
 
-    async fn send_body(&mut self, id: &MessageId) -> Result<(), ArticleError> {
-        self.send(&format!("BODY {id}\r\n")).await
+    async fn recv_body(&mut self) -> Result<Body, ArticleError> {
+        self.check_open()?;
+        let deadline = self.article_timeout;
+        match tokio::time::timeout(deadline, self.recv_body_inner()).await {
+            Ok(r) => r,
+            Err(_) => Err(self.break_with(Error::Timeout)),
+        }
     }
 
-    async fn recv_body(&mut self) -> Result<Body, ArticleError> {
-        self.check_usable()?;
+    async fn recv_body_inner(&mut self) -> Result<Body, ArticleError> {
         let st = self.status().await?;
         if st.code == 222 {
             match self.rd.read_block().await {
-                Ok(b) => Ok(Body(b)),
+                Ok(b) => {
+                    self.done();
+                    Ok(Body(b))
+                }
                 Err(e) => Err(self.break_with(e)),
             }
-        } else if (200..400).contains(&st.code) {
-            Err(self.unexpected("BODY", &st))
         } else {
             Err(self.error_for(st))
         }
@@ -389,11 +449,12 @@ impl Connection {
     /// pipelining; sabnzbd's `pipelining_requests`). Results come back **in request
     /// order** from [`BodyPipeline::next`]. `depth` is clamped to
     /// `1..=`[`MAX_PIPELINE_DEPTH`]; depth 1 behaves like sequential `body` calls.
+    /// Requests are topped up in batches, one write per batch.
     ///
     /// The pipeline mutably borrows the connection, so it cannot be interleaved with
-    /// other commands. Dropping it early with requests in flight leaves unread
-    /// responses on the wire and **breaks the connection** (it is marked so; use
-    /// [`BodyPipeline::finish`] to drain instead).
+    /// other commands. Dropping it (or a pending `next()` future) with replies
+    /// outstanding leaves the connection **broken**; use [`BodyPipeline::finish`] to
+    /// drain instead.
     pub fn body_pipelined<I>(&mut self, ids: I, depth: usize) -> BodyPipeline<'_, I::IntoIter>
     where
         I: IntoIterator<Item = MessageId>,
@@ -402,7 +463,7 @@ impl Connection {
             conn: self,
             ids: ids.into_iter(),
             inflight: VecDeque::new(),
-            unsent: None,
+            send_err: None,
             depth: depth.clamp(1, MAX_PIPELINE_DEPTH),
         }
     }
@@ -420,13 +481,15 @@ impl Connection {
 /// In-order stream of pipelined `BODY` results. Created by [`Connection::body_pipelined`].
 ///
 /// Not a `futures::Stream` (to avoid the dependency); call [`next`](BodyPipeline::next)
-/// in a loop.
+/// in a loop. Cancelling `next` breaks the connection (see [`Connection::is_broken`])
+/// rather than corrupting results.
 pub struct BodyPipeline<'c, I: Iterator<Item = MessageId>> {
     conn: &'c mut Connection,
     ids: I,
+    /// Ids whose request was written (or being written), oldest first.
     inflight: VecDeque<MessageId>,
-    /// An id whose request could not be written because the connection broke.
-    unsent: Option<MessageId>,
+    /// The real error from a failed batch write, reported on the first affected id.
+    send_err: Option<Error>,
     depth: usize,
 }
 
@@ -440,6 +503,26 @@ impl<I: Iterator<Item = MessageId>> fmt::Debug for BodyPipeline<'_, I> {
 }
 
 impl<I: Iterator<Item = MessageId>> BodyPipeline<'_, I> {
+    /// Top the pipeline up to `depth` with a single write.
+    async fn fill(&mut self) {
+        if self.conn.broken || self.send_err.is_some() {
+            return;
+        }
+        let mut batch = String::new();
+        let mut n = 0;
+        while self.inflight.len() < self.depth {
+            let Some(id) = self.ids.next() else { break };
+            batch.push_str(&format!("BODY {id}\r\n"));
+            self.inflight.push_back(id);
+            n += 1;
+        }
+        if n > 0
+            && let Err(e) = self.conn.write_requests(&batch, n).await
+        {
+            self.send_err = Some(e);
+        }
+    }
+
     /// Next result, in request order, or `None` when every id has been answered
     /// (or the connection broke and all in-flight requests have been reported).
     ///
@@ -447,41 +530,32 @@ impl<I: Iterator<Item = MessageId>> BodyPipeline<'_, I> {
     /// remaining in-flight ones `Connection(Error::Broken)`; ids never sent are available
     /// from [`into_unsent`](BodyPipeline::into_unsent).
     pub async fn next(&mut self) -> Option<(MessageId, Result<Body, ArticleError>)> {
-        while self.inflight.len() < self.depth && !self.conn.broken && self.unsent.is_none() {
-            let Some(id) = self.ids.next() else { break };
-            if self.conn.send_body(&id).await.is_ok() {
-                self.inflight.push_back(id);
-            } else {
-                self.unsent = Some(id);
-            }
+        self.fill().await;
+        if self.inflight.is_empty() {
+            return None;
         }
+        let result = match self.send_err.take() {
+            Some(e) => Err(ArticleError::Connection(e)),
+            None => self.conn.recv_body().await,
+        };
+        // Pop only once the reply is complete, so a cancelled `next` loses nothing.
         let id = self.inflight.pop_front()?;
-        let result = self.conn.recv_body().await;
         Some((id, result))
     }
 
     /// Ids that were never sent, to be re-queued after a connection failure.
+    /// (In-flight ids were already reported by [`next`](BodyPipeline::next).)
     #[must_use]
-    pub fn into_unsent(mut self) -> Vec<MessageId> {
-        let mut v: Vec<MessageId> = self.unsent.take().into_iter().collect();
-        v.extend(self.ids.by_ref());
-        v
+    pub fn into_unsent(self) -> Vec<MessageId> {
+        self.ids.collect()
     }
 
     /// Read and discard whatever is still in flight (sending nothing new), leaving the
     /// connection reusable if it is still healthy.
     pub async fn finish(mut self) {
-        while self.inflight.pop_front().is_some() {
+        while !self.inflight.is_empty() {
             let _ = self.conn.recv_body().await;
-        }
-    }
-}
-
-impl<I: Iterator<Item = MessageId>> Drop for BodyPipeline<'_, I> {
-    fn drop(&mut self) {
-        if !self.inflight.is_empty() {
-            // Unread responses are still on the wire; the stream is out of sync.
-            self.conn.broken = true;
+            self.inflight.pop_front();
         }
     }
 }
@@ -525,13 +599,15 @@ fn auth_failure(st: Status) -> Error {
     }
 }
 
+/// DNS plus all connection attempts share one `opts.timeout` deadline.
 async fn connect_tcp(opts: &ConnectOptions) -> Result<TcpStream, Error> {
-    let addrs = tokio::time::timeout(
-        opts.timeout,
-        tokio::net::lookup_host((opts.host.as_str(), opts.port)),
-    )
-    .await
-    .map_err(|_| Error::Timeout)??;
+    tokio::time::timeout(opts.timeout, connect_tcp_inner(opts))
+        .await
+        .map_err(|_| Error::Timeout)?
+}
+
+async fn connect_tcp_inner(opts: &ConnectOptions) -> Result<TcpStream, Error> {
+    let addrs = tokio::net::lookup_host((opts.host.as_str(), opts.port)).await?;
     let addrs = order_addrs(addrs.collect(), opts.ip);
     if addrs.is_empty() {
         return Err(Error::Io(std::io::Error::new(
@@ -539,15 +615,14 @@ async fn connect_tcp(opts: &ConnectOptions) -> Result<TcpStream, Error> {
             format!("no usable address for {} with {:?}", opts.host, opts.ip),
         )));
     }
-    let mut last = Error::Timeout;
+    let mut last = None;
     for addr in addrs {
-        match tokio::time::timeout(opts.timeout, TcpStream::connect(addr)).await {
-            Ok(Ok(s)) => return Ok(s),
-            Ok(Err(e)) => last = Error::Io(e),
-            Err(_) => last = Error::Timeout,
+        match TcpStream::connect(addr).await {
+            Ok(s) => return Ok(s),
+            Err(e) => last = Some(Error::Io(e)),
         }
     }
-    Err(last)
+    Err(last.unwrap_or(Error::Timeout))
 }
 
 fn order_addrs(mut addrs: Vec<SocketAddr>, pref: IpPreference) -> Vec<SocketAddr> {

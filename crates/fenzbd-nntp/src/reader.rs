@@ -22,8 +22,8 @@ use crate::rate::RateLimiter;
 
 /// Longest status line we accept (RFC 3977 says 512 bytes; be lenient).
 const MAX_LINE: usize = 8 * 1024;
-/// Largest multi-line block we accept. Articles are < 1 MiB in practice.
-pub(crate) const MAX_BLOCK: usize = 64 * 1024 * 1024;
+/// Default largest multi-line block we accept. Articles are < 1 MiB in practice.
+pub(crate) const DEFAULT_MAX_BLOCK: usize = 8 * 1024 * 1024;
 /// Grow the buffer when less than this much spare room is left.
 const MIN_SPARE: usize = 16 * 1024;
 const READ_CHUNK: usize = 64 * 1024;
@@ -43,6 +43,7 @@ pub(crate) struct FrameReader<S> {
     /// Bytes at the front of `buf` already searched without finding what we want.
     scanned: usize,
     timeout: Duration,
+    max_block: usize,
     counter: Arc<AtomicU64>,
     limiter: Option<Arc<dyn RateLimiter>>,
     finder: memmem::Finder<'static>,
@@ -52,6 +53,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FrameReader<S> {
     pub(crate) fn new(
         io: S,
         timeout: Duration,
+        max_block: usize,
         counter: Arc<AtomicU64>,
         limiter: Option<Arc<dyn RateLimiter>>,
     ) -> Self {
@@ -60,6 +62,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FrameReader<S> {
             buf: BytesMut::with_capacity(READ_CHUNK),
             scanned: 0,
             timeout,
+            max_block,
             counter,
             limiter,
             finder: memmem::Finder::new(TERMINATOR),
@@ -137,8 +140,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> FrameReader<S> {
                 return Ok(data);
             }
             self.scanned = self.buf.len();
-            if self.scanned > MAX_BLOCK {
-                return Err(Error::Protocol("multi-line block too large".into()));
+            // Checked before reading more, so the buffer never grows past the limit
+            // plus one read chunk.
+            if self.scanned > self.max_block {
+                return Err(Error::Protocol(format!(
+                    "multi-line block exceeds {} bytes",
+                    self.max_block
+                )));
             }
             self.fill().await?;
         }
@@ -214,6 +222,7 @@ mod tests {
         FrameReader::new(
             Chunks(chunks.into()),
             Duration::from_secs(5),
+            DEFAULT_MAX_BLOCK,
             Arc::new(AtomicU64::new(0)),
             None,
         )

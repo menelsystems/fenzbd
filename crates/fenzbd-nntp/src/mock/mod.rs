@@ -445,6 +445,9 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
         sent: 0,
     };
     if over_limit {
+        if !shared.cfg.latency.is_zero() {
+            tokio::time::sleep(shared.cfg.latency).await;
+        }
         let _ = out.send(b"502 Too many connections\r\n").await;
         return;
     }
@@ -604,16 +607,21 @@ fn render(verb: &str, id: &str, body: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Dot-stuff `body` (prefix every line that starts with `.`) and make sure it ends
-/// with CRLF.
+/// Dot-stuff `body` (prefix every line that starts with `.`), normalise bare LF to
+/// CRLF, and make sure it ends with CRLF.
 pub fn dot_stuff_into(body: &[u8], out: &mut Vec<u8>) {
     let mut at_line_start = true;
+    let mut prev = 0u8;
     for &b in body {
         if at_line_start && b == b'.' {
             out.push(b'.');
         }
+        if b == b'\n' && prev != b'\r' {
+            out.push(b'\r'); // normalise bare LF to CRLF
+        }
         out.push(b);
         at_line_start = b == b'\n';
+        prev = b;
     }
     if !body.is_empty() && !at_line_start {
         out.extend_from_slice(b"\r\n");
