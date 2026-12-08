@@ -24,7 +24,13 @@
 //!   slices, streamed in memory-bounded windows with rayon-parallel
 //!   multiply-accumulate (split 8-bit tables, 8 bytes per step). Output is
 //!   written to temporary files, MD5-checked per slice and per file, then
-//!   renamed into place.
+//!   renamed into place. Files outside the recoverable set never block the
+//!   repair of the others; they are listed in [`RepairOutcome::unrecoverable`].
+//! - **Limits and hostile input**: slice sizes are capped at 2^32, critical
+//!   packets at 4 MiB, packet ids are checked (main packet MD5 = set id, file
+//!   ids derived from their descriptions), names are sanitised to stay inside
+//!   the target directory, and no buffer is ever sized by an untrusted slice
+//!   size: large slices are hashed from disk in 1 MiB chunks.
 //! - **Creation** ([`create()`]): writes an index file and volume files in
 //!   par2cmdline's layout; used for fixtures and end-to-end tests.
 //!
@@ -71,10 +77,10 @@ pub use names::{
     VolumeName, count_recovery_markers, has_par2_in_filename, is_par2_file, parse_volume_name,
     uncovered_blocks,
 };
-pub use packet::{FileId, HASH16K_LEN, Md5Hash, SetId, SliceChecksum};
+pub use packet::{FileId, HASH16K_LEN, MAX_SLICE_SIZE, Md5Hash, SetId, SliceChecksum};
 pub use progress::{NoProgress, Progress, ProgressEvent, Stage};
 pub use repair::{RepairOptions, RepairOutcome, repair};
-pub use set::{FileEntry, IndexedFile, Par2Index, RecoverySet, RecoverySlice};
+pub use set::{FileEntry, IndexedFile, LoadOptions, Par2Index, RecoverySet, RecoverySlice};
 pub use verify::{
     FileReport, FileStatus, RollingScan, SourceReport, VerifyOptions, VerifyReport,
     candidate_extra_files, verify,
