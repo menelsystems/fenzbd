@@ -20,7 +20,7 @@ impl ApiClient {
     /// # Errors
     /// When the HTTP client cannot be built.
     pub fn new(base: impl Into<String>, apikey: impl Into<String>) -> Result<Self> {
-        fenzbd::tls::install_crypto_provider();
+        fenzbd_nntp::install_crypto_provider();
         Ok(Self {
             base: base.into(),
             apikey: apikey.into(),

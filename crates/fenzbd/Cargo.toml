@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 fenzbd-api.workspace = true
 fenzbd-config.workspace = true
+fenzbd-nntp.workspace = true
 fenzbd-core.workspace = true
 fenzbd-downloader = { path = "../fenzbd-downloader" }
 fenzbd-engine = { path = "../fenzbd-engine" }

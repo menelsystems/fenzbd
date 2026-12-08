@@ -13,6 +13,7 @@ chrono = "0.4.45"
 fancy-regex = "0.21.0"
 fenzbd-config.workspace = true
 fenzbd-core.workspace = true
+fenzbd-nntp.workspace = true
 fenzbd-nzb.workspace = true
 fenzbd-store.workspace = true
 flate2 = "1.1.11"

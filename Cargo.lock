@@ -941,6 +941,7 @@ dependencies = [
  "fancy-regex",
  "fenzbd-config",
  "fenzbd-core",
+ "fenzbd-nntp",
  "fenzbd-nzb",
  "fenzbd-store",
  "flate2",

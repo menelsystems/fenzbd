@@ -288,7 +288,6 @@ impl App {
     /// Config, store, engine or listener failures.
     pub async fn start(opts: Options) -> Result<AppHandle> {
         tls::install_crypto_provider();
-        fenzbd_services::install_crypto_provider();
         let roots = resolve_roots(&opts)?;
         if let Some(dir) = roots.ini.parent() {
             std::fs::create_dir_all(dir)

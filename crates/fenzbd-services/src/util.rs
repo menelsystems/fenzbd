@@ -6,16 +6,6 @@ use std::time::Duration;
 /// whitelist the string working).
 pub const SAB_VERSION: &str = "5.2.0";
 
-/// Install `ring` as the process-wide default rustls crypto provider (reqwest is built
-/// without a bundled provider, so `ClientConfig::builder()` would panic otherwise).
-/// Idempotent; an already installed provider is left alone. The services call it before
-/// creating HTTP clients, the daemon should also call it once at startup.
-pub fn install_crypto_provider() {
-    #[allow(deprecated)]
-    let provider = rustls::crypto::ring::default_provider();
-    let _ = provider.install_default();
-}
-
 /// The `User-Agent` sent with every outgoing request.
 pub fn user_agent() -> String {
     format!("SABnzbd/{SAB_VERSION}")
@@ -25,7 +15,7 @@ pub fn user_agent() -> String {
 /// followed, no automatic decompression (callers decode `Content-Encoding` themselves so a
 /// broken gzip body can fall back to being used as-is), certificate verification optional.
 pub(crate) fn http_client(verify_certs: bool) -> reqwest::Client {
-    install_crypto_provider();
+    fenzbd_nntp::install_crypto_provider();
     reqwest::Client::builder()
         .user_agent(user_agent())
         .timeout(Duration::from_secs(60))
