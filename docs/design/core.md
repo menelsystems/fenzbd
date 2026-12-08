@@ -21,8 +21,8 @@ and queue. fenzbd replaces it with **one owner per piece of state** and message 
 
 ## Crates
 
-- **fenzbd-core**: shared vocabulary only: ids, `Priority`/`PostProcessing`/`JobStatus` (re-exported
-  from `fenzbd-store::model`), `ServerId`, the article/work types exchanged between engine and
+- **fenzbd-core**: shared vocabulary only: ids, `Priority`/`PostProcessing`/`JobStatus` (defined
+  here; the store depends on core), `ServerId`, the article/work types exchanged between engine and
   downloader, `PostJob`/`PostOutcome` exchanged with postproc, `Event` enum, `Clock` trait.
   No IO. Written by the lead.
 - **fenzbd-downloader**: owns NNTP connections. Input: a `WorkSource` (the engine's dispatcher
@@ -74,21 +74,7 @@ and the scheduler.
 
 ## Interfaces (fenzbd-core)
 
-See crates/fenzbd-core/src — the code is the contract. Summary:
-
-```rust
-pub struct ArticleRequest { pub key: ArticleKey, pub message_id: MessageId, pub bytes: u32,
-                            pub file: FileTarget /* path, known size */, pub job: NzoId }
-pub enum ArticleResult { Decoded { decoded_bytes: u32, crc_ok: bool, yenc_name: Option<String>,
-                         file_size: Option<u64>, first_16k_md5: Option<[u8;16]> },
-                         NotFound, Damaged, ConnectionFailed, ... }
-pub struct ArticleOutcome { pub key: ArticleKey, pub server: ServerIdx, pub result: ArticleResult,
-                            pub wire_bytes: u64 }
-
-#[async_trait-free] pub trait WorkSource: Send + Sync + 'static {
-    /// Up to `max` articles this server may fetch now; empty = nothing eligible.
-    fn next_batch(&self, server: ServerIdx, max: usize) -> impl Future<Output=Vec<ArticleRequest>> + Send;
-    fn report(&self, outcomes: Vec<ArticleOutcome>);   // non-blocking (mpsc)
-    fn wait_for_work(&self) -> impl Future<Output=()> + Send; // resolves when queue/pause state changes
-}
-```
+The code in `crates/fenzbd-core/src` is the contract (`work.rs`: `WorkSource`, `ArticleRequest`,
+`ArticleOutcome`/`ArticleResult::Written{..}`, `ServerEvent`, `ServerSpec`; `post.rs`: `PostJob`,
+`FileInfo`, `PostOutcome`, `RetryRequest`, `PpStatus`). Secrets travel as `Secret`, which
+redacts itself in `Debug`.

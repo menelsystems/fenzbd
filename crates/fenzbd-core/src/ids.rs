@@ -23,7 +23,7 @@ impl NzoId {
     /// Taking the random part as an argument keeps this crate free of an RNG dependency and
     /// makes ids deterministic in tests.
     pub fn from_random(random: [u8; 8]) -> Self {
-        const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+        const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
         let suffix: String = random
             .iter()
             .map(|b| char::from(ALPHABET[usize::from(*b) % ALPHABET.len()]))
@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn nzo_id_format() {
         let id = NzoId::from_random([0, 1, 25, 26, 35, 36, 255, 7]);
-        assert_eq!(id.as_str(), "SABnzbd_nzo_abz09adh");
+        assert_eq!(id.as_str(), "SABnzbd_nzo_abz09_7h");
         assert!(id.as_str().starts_with(NzoId::PREFIX));
     }
 }
