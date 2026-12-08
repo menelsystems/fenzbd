@@ -16,7 +16,7 @@ use crate::backend::{
 };
 use crate::browse;
 use crate::format::to_units;
-use crate::params::{Params, bool_conv, comma_list};
+use crate::params::{Params, comma_list};
 use crate::server::ApiState;
 use crate::value::{Map, Value};
 use crate::views::{self, QueueFilter};

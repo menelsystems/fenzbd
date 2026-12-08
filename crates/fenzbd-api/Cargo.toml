@@ -9,7 +9,7 @@ build = "build.rs"
 [features]
 default = []
 # Exposes `testing::FakeBackend` (used by the contract tests and UI development).
-testing = []
+testing = ["dep:tempfile"]
 
 [dependencies]
 fenzbd-core.workspace = true
@@ -20,7 +20,7 @@ axum = { version = "0.8", features = ["multipart"] }
 bytes.workspace = true
 mime_guess = "2"
 rand = "0.9"
-rust-embed = "8"
+rust-embed = { version = "8", features = ["include-exclude"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
@@ -28,6 +28,7 @@ subtle = "2"
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+tempfile = { workspace = true, optional = true }
 
 [dev-dependencies]
 fenzbd-api = { path = ".", features = ["testing"] }

@@ -13,7 +13,7 @@ use crate::format::{
 use crate::value::{Map, Value};
 
 /// `build_header`: the fields shared by `queue` and `status`.
-pub fn header_into(m: &mut Map, h: &Header, version: &str) {
+pub(crate) fn header_into(m: &mut Map, h: &Header, version: &str) {
     m.insert("version", version);
     m.insert("paused", h.paused);
     m.insert("pause_int", pause_int(h.pause_remaining_secs));
@@ -49,7 +49,7 @@ pub fn header_into(m: &mut Map, h: &Header, version: &str) {
 
 /// Filters of `mode=queue`.
 #[derive(Debug, Default, Clone)]
-pub struct QueueFilter {
+pub(crate) struct QueueFilter {
     /// Offset.
     pub start: usize,
     /// Page size (0 = all).
@@ -104,7 +104,7 @@ fn matches_filter(job: &QueueJob, f: &QueueFilter) -> bool {
 }
 
 /// The `queue` object of `mode=queue`.
-pub fn build_queue(snap: &QueueSnapshot, f: &QueueFilter, version: &str, now: i64) -> Value {
+pub(crate) fn build_queue(snap: &QueueSnapshot, f: &QueueFilter, version: &str, now: i64) -> Value {
     let h = &snap.header;
     let mut total_bytes = 0u64;
     let mut left_bytes = 0u64;
@@ -231,7 +231,7 @@ fn queue_slot(
 }
 
 /// One history slot (`database.py` fetch + `unpack_history_info`).
-pub fn history_slot(r: &HistoryRecord, pp: Option<&PostprocItem>, retry_possible: bool) -> Value {
+pub(crate) fn history_slot(r: &HistoryRecord, pp: Option<&PostprocItem>, retry_possible: bool) -> Value {
     let status = r.status.as_str();
     let retry = (r.status == JobStatus::Failed && retry_possible) || r.report == "future";
     let stage_log: Vec<Value> = r
@@ -283,7 +283,7 @@ pub fn history_slot(r: &HistoryRecord, pp: Option<&PostprocItem>, retry_possible
 }
 
 /// A `get_files` row.
-pub fn file_row(f: &JobFile) -> Value {
+pub(crate) fn file_row(f: &JobFile) -> Value {
     let mut m = Map::new().with("filename", f.filename.as_str());
     if let Some(set) = &f.set {
         m.insert("set", set.as_str());
@@ -296,7 +296,7 @@ pub fn file_row(f: &JobFile) -> Value {
 }
 
 /// A `get_files` row with the age computed relative to `now`.
-pub fn file_row_at(f: &JobFile, now: i64) -> Value {
+pub(crate) fn file_row_at(f: &JobFile, now: i64) -> Value {
     let mut v = file_row(f);
     if let Value::Map(m) = &mut v {
         m.insert("age", calc_age(now - f.date));
@@ -307,7 +307,7 @@ pub fn file_row_at(f: &JobFile, now: i64) -> Value {
 }
 
 /// A warning object.
-pub fn warning_row(w: &WarningEntry) -> Value {
+pub(crate) fn warning_row(w: &WarningEntry) -> Value {
     Value::Map(
         Map::new()
             .with("type", w.kind.as_str())
@@ -318,7 +318,7 @@ pub fn warning_row(w: &WarningEntry) -> Value {
 }
 
 /// The `status` object of `fullstatus` / `status`.
-pub fn build_status(s: &StatusInfo, version: &str, skip_dashboard: bool) -> Value {
+pub(crate) fn build_status(s: &StatusInfo, version: &str, skip_dashboard: bool) -> Value {
     let mut m = Map::new();
     header_into(&mut m, &s.header, version);
     m.insert("logfile", s.logfile.as_str());
