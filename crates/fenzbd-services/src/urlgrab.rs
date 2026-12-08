@@ -40,7 +40,7 @@ use crate::rss::filter::CategoryTable;
 use crate::util;
 
 /// Largest NZB body the grabber accepts.
-pub const MAX_BODY_BYTES: usize = 256 * 1024 * 1024;
+pub const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 const VALID_EXTENSIONS: [&str; 6] = [".nzb", ".gz", ".bz2", ".zip", ".rar", ".7z"];
 
@@ -93,6 +93,8 @@ struct Inner {
     timings: Timings,
     tx: mpsc::UnboundedSender<Job>,
     rx: Mutex<Option<mpsc::UnboundedReceiver<Job>>>,
+    /// Retry timers; aborted when the worker stops.
+    delayed: Mutex<tokio::task::JoinSet<()>>,
 }
 
 /// The URL grabber service. Cheap to clone; call [`UrlGrabber::spawn`] once to start the
@@ -135,6 +137,7 @@ impl UrlGrabber {
                 timings: options.timings,
                 tx,
                 rx: Mutex::new(Some(rx)),
+                delayed: Mutex::new(tokio::task::JoinSet::new()),
             }),
         }
     }
@@ -163,16 +166,23 @@ impl UrlGrabber {
                     },
                 }
             }
+            // Stopping drops the pending retry timers with the worker.
+            if let Ok(mut set) = me.inner.delayed.lock() {
+                set.abort_all();
+            }
         }))
     }
 
     fn requeue(&self, job: Job, after: Duration) {
         let tx = self.inner.tx.clone();
         let deadline = tokio::time::Instant::now() + after;
-        tokio::spawn(async move {
-            tokio::time::sleep_until(deadline).await;
-            let _ = tx.send(job);
-        });
+        if let Ok(mut set) = self.inner.delayed.lock() {
+            while set.try_join_next().is_some() {}
+            set.spawn(async move {
+                tokio::time::sleep_until(deadline).await;
+                let _ = tx.send(job);
+            });
+        }
     }
 
     /// Count a retry; fails the job when `max_url_retries` is exceeded.
@@ -391,16 +401,6 @@ fn split_params(value: &str) -> Vec<String> {
     out
 }
 
-fn gunzip(data: &[u8]) -> Option<Vec<u8>> {
-    use std::io::Read;
-    let mut out = Vec::new();
-    flate2::read::GzDecoder::new(data)
-        .take(MAX_BODY_BYTES as u64)
-        .read_to_end(&mut out)
-        .ok()?;
-    Some(out)
-}
-
 /// Split `user:pass@` off a URL, returning the clean URL and the Basic credentials when both
 /// parts exist.
 fn split_credentials(url: &str) -> (String, Option<String>) {
@@ -541,27 +541,12 @@ pub(crate) async fn fetch(
     }
     let final_url = resp.url().to_string();
 
-    // Body
-    let mut body = Vec::new();
-    loop {
-        match resp.chunk().await {
-            Ok(Some(chunk)) => {
-                if body.len() + chunk.len() > MAX_BODY_BYTES {
-                    return Fetch::Fail("NZB file too large".into());
-                }
-                body.extend_from_slice(&chunk);
-            }
-            Ok(None) => break,
-            Err(_) => return Fetch::Fail("Server could not complete request".into()),
-        }
-    }
-    let mut data = body;
-    if gzipped {
-        match gunzip(&data) {
-            Some(d) => data = d,
-            None => tracing::info!("Unable to decompress response from {url}"),
-        }
-    }
+    // Body (decompressed while streaming, capped)
+    let data = match util::read_body(&mut resp, gzipped, MAX_BODY_BYTES).await {
+        Ok(d) => d,
+        Err(util::BodyError::TooLarge) => return Fetch::Fail("NZB file too large".into()),
+        Err(_) => return Fetch::Fail("Server could not complete request".into()),
+    };
 
     let mut filename = match filename {
         None => {
@@ -651,15 +636,5 @@ mod tests {
         ));
         assert!(!looks_like_html(b"<?xml version=\"1.0\"?><nzb></nzb>"));
         assert!(!looks_like_html(b"\x00\x01binary"));
-    }
-
-    #[test]
-    fn gzip_roundtrip() {
-        use std::io::Write;
-        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-        enc.write_all(b"<nzb/>").unwrap();
-        let gz = enc.finish().unwrap();
-        assert_eq!(gunzip(&gz).unwrap(), b"<nzb/>");
-        assert!(gunzip(b"not gzip").is_none());
     }
 }

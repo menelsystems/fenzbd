@@ -6,6 +6,16 @@ use std::time::Duration;
 /// whitelist the string working).
 pub const SAB_VERSION: &str = "5.2.0";
 
+/// Install `ring` as the process-wide default rustls crypto provider (reqwest is built
+/// without a bundled provider, so `ClientConfig::builder()` would panic otherwise).
+/// Idempotent; an already installed provider is left alone. The services call it before
+/// creating HTTP clients, the daemon should also call it once at startup.
+pub fn install_crypto_provider() {
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    let _ = provider.install_default();
+}
+
 /// The `User-Agent` sent with every outgoing request.
 pub fn user_agent() -> String {
     format!("SABnzbd/{SAB_VERSION}")
@@ -15,12 +25,115 @@ pub fn user_agent() -> String {
 /// followed, no automatic decompression (callers decode `Content-Encoding` themselves so a
 /// broken gzip body can fall back to being used as-is), certificate verification optional.
 pub(crate) fn http_client(verify_certs: bool) -> reqwest::Client {
+    install_crypto_provider();
     reqwest::Client::builder()
         .user_agent(user_agent())
         .timeout(Duration::from_secs(60))
         .danger_accept_invalid_certs(!verify_certs)
         .build()
         .unwrap_or_default()
+}
+
+/// Why [`read_body`] gave up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BodyError {
+    /// The (decompressed) body exceeds the cap.
+    TooLarge,
+    /// The connection broke while reading.
+    Transport,
+    /// `Content-Encoding: gzip` body that cannot be decoded (and was too big to fall back to).
+    BadGzip,
+}
+
+/// Raw bytes kept to fall back on when a gzip body turns out not to be gzip.
+const GZIP_FALLBACK_KEEP: usize = 1024 * 1024;
+
+struct Capped {
+    buf: Vec<u8>,
+    cap: usize,
+    overflow: bool,
+}
+
+impl std::io::Write for Capped {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if self.buf.len() + data.len() > self.cap {
+            self.overflow = true;
+            return Err(std::io::Error::other("decompressed body too large"));
+        }
+        self.buf.extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Read a response body in chunks, never holding more than `cap` bytes. With `gzip` the
+/// chunks are decompressed as they arrive (the compressed data is not buffered, except a
+/// small prefix kept so a body that is not really gzip is used as-is, like sabnzbd). Both the
+/// compressed and the decompressed size are limited by `cap`.
+pub(crate) async fn read_body(
+    resp: &mut reqwest::Response,
+    gzip: bool,
+    cap: usize,
+) -> Result<Vec<u8>, BodyError> {
+    use std::io::Write as _;
+    if !gzip {
+        let mut body = Vec::new();
+        loop {
+            match resp.chunk().await {
+                Ok(Some(c)) => {
+                    if body.len() + c.len() > cap {
+                        return Err(BodyError::TooLarge);
+                    }
+                    body.extend_from_slice(&c);
+                }
+                Ok(None) => return Ok(body),
+                Err(_) => return Err(BodyError::Transport),
+            }
+        }
+    }
+    let mut dec = flate2::write::GzDecoder::new(Capped {
+        buf: Vec::new(),
+        cap,
+        overflow: false,
+    });
+    let mut raw: Option<Vec<u8>> = Some(Vec::new());
+    let mut compressed = 0usize;
+    let mut failed = false;
+    loop {
+        let chunk = match resp.chunk().await {
+            Ok(Some(c)) => c,
+            Ok(None) => break,
+            Err(_) => return Err(BodyError::Transport),
+        };
+        compressed += chunk.len();
+        if compressed > cap {
+            return Err(BodyError::TooLarge);
+        }
+        if let Some(r) = raw.as_mut() {
+            if r.len() + chunk.len() <= GZIP_FALLBACK_KEEP {
+                r.extend_from_slice(&chunk);
+            } else {
+                raw = None;
+            }
+        }
+        if !failed && dec.write_all(&chunk).is_err() {
+            if dec.get_ref().overflow {
+                return Err(BodyError::TooLarge);
+            }
+            failed = true;
+        }
+    }
+    if !failed {
+        match dec.finish() {
+            Ok(w) => return Ok(w.buf),
+            Err(_) => failed = true,
+        }
+    }
+    debug_assert!(failed);
+    tracing::info!("Unable to decompress response");
+    raw.ok_or(BodyError::BadGzip)
 }
 
 /// Format a byte count like sabnzbd's `to_units`: `1.5 G`, `12 K`, `100`.

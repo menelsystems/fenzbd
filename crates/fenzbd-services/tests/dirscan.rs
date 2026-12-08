@@ -176,7 +176,7 @@ async fn engine_failures_are_retried_only_when_the_file_changes() {
     let path = r.dir.path().join("flaky.nzb");
     write(&path, "v1");
     r.control
-        .push_add_result(Err(ControlError::Retry("cannot read".into())));
+        .push_add_result(Err(ControlError::Failed("cannot read".into())));
     r.scanner.scan_now().await;
     assert_eq!(add_calls(&r.control).len(), 1);
     assert!(path.exists(), "failed files stay");
@@ -301,4 +301,56 @@ async fn background_task_scans_on_trigger_and_on_the_interval() {
     write(&r.dir.path().join("b.nzb"), "y");
     wait_for(|| (add_calls(&r.control).len() == 2).then_some(())).await;
     task.stop().await;
+}
+
+#[tokio::test]
+async fn transient_engine_errors_are_retried_at_the_next_scan() {
+    let r = rig();
+    let path = r.dir.path().join("t.nzb");
+    write(&path, "x");
+    r.control
+        .push_add_result(Err(ControlError::Retry("busy".into())));
+    r.control
+        .push_add_result(Err(ControlError::Unavailable("shutting down".into())));
+    r.scanner.scan_now().await;
+    r.scanner.scan_now().await;
+    assert_eq!(
+        add_calls(&r.control).len(),
+        2,
+        "retried without any file change"
+    );
+    let report = r.scanner.scan_now().await;
+    assert_eq!(report.added.len(), 1);
+    assert!(!path.exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn symlinks_are_not_followed() {
+    let r = rig();
+    let outside = tempfile::tempdir().unwrap();
+    write(&outside.path().join("secret.nzb"), "secret");
+    write(&outside.path().join("cat/c.nzb"), "c");
+    std::os::unix::fs::symlink(
+        outside.path().join("secret.nzb"),
+        r.dir.path().join("link.nzb"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(outside.path().join("cat"), r.dir.path().join("tv")).unwrap();
+    write(&r.dir.path().join("real.nzb"), "real");
+    r.scanner.scan_now().await;
+    let calls = add_calls(&r.control);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "real.nzb");
+    assert!(outside.path().join("secret.nzb").exists());
+}
+
+#[tokio::test]
+async fn many_files_are_all_imported_with_bounded_concurrency() {
+    let r = rig();
+    for i in 0..40 {
+        write(&r.dir.path().join(format!("f{i}.nzb")), "x");
+    }
+    let report = r.scanner.scan_now().await;
+    assert_eq!(report.added.len(), 40);
 }

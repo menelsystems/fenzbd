@@ -22,11 +22,15 @@ use fenzbd_store::{RssQuery, Store};
 #[derive(Default)]
 struct Sink {
     added: Mutex<Vec<(String, JobOptions)>>,
+    fail: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait]
 impl UrlSubmit for Sink {
     async fn add_url(&self, url: &str, options: JobOptions) -> Result<NzoId, ControlError> {
+        if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(ControlError::Unavailable("engine busy".into()));
+        }
         let mut a = self.added.lock().unwrap();
         a.push((url.to_owned(), options));
         Ok(NzoId::new(format!("SABnzbd_nzo_{:04}", a.len())))
@@ -666,4 +670,76 @@ async fn rss_scan_schedule_replaces_the_interval() {
     assert!(r.server.hits().is_empty(), "interval scanning is off");
     assert_eq!(r.svc.next_run(), 0);
     task.stop().await;
+}
+
+#[tokio::test]
+async fn failed_handover_is_not_marked_downloaded_and_is_retried() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let r = rig().await;
+    r.server.set(
+        "/feed.xml",
+        Resp::ok(rss_doc(&item("Seed", "http://dl/seed.nzb", None, 1))),
+    );
+    r.svc.process_feed("feed", ProcessOptions::SCHEDULED).await;
+    let doc = [
+        item("Seed", "http://dl/seed.nzb", None, 1),
+        item("New", "http://dl/new.nzb", None, 1),
+    ]
+    .concat();
+    r.server.set("/feed.xml", Resp::ok(rss_doc(&doc)));
+    r.sink.fail.store(true, SeqCst);
+    let rep = r.svc.process_feed("feed", ProcessOptions::SCHEDULED).await;
+    assert!(rep.downloaded.is_empty());
+    let it = find(&r.store, "http://dl/new.nzb");
+    assert_ne!(it.state, RssState::Downloaded);
+    assert!(it.downloaded_at.is_none());
+    // the next scan tries again and succeeds
+    r.sink.fail.store(false, SeqCst);
+    let rep = r.svc.process_feed("feed", ProcessOptions::SCHEDULED).await;
+    assert_eq!(rep.downloaded, ["New"]);
+    assert_eq!(
+        find(&r.store, "http://dl/new.nzb").state,
+        RssState::Downloaded
+    );
+}
+
+#[tokio::test]
+async fn gzip_feeds_are_decoded_and_oversized_ones_rejected() {
+    use std::io::Write;
+    let r = rig().await;
+    let gz = |s: &str| {
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        enc.write_all(s.as_bytes()).unwrap();
+        enc.finish().unwrap()
+    };
+    r.server.set(
+        "/feed.xml",
+        Resp::ok(gz(&rss_doc(&item("Zipped", "http://dl/z.nzb", None, 1))))
+            .header("Content-Encoding", "gzip"),
+    );
+    let rep = r.svc.process_feed("feed", ProcessOptions::PREVIEW).await;
+    assert!(rep.errors.is_empty(), "{rep:?}");
+    assert!(
+        r.store
+            .rss_get("feed", "http://dl/z.nzb")
+            .unwrap()
+            .is_some()
+    );
+    assert!(r.server.hits_for("/feed.xml")[0].headers["accept-encoding"].contains("gzip"));
+
+    // 11 MiB of padding is too large, plain and compressed
+    let big = rss_doc(&format!(
+        "{}<!--{}-->",
+        item("Big", "http://dl/b.nzb", None, 1),
+        "x".repeat(11 * 1024 * 1024)
+    ));
+    r.server.set("/feed.xml", Resp::ok(big.clone()));
+    let rep = r.svc.process_feed("feed", ProcessOptions::PREVIEW).await;
+    assert!(rep.errors[0].contains("too large"), "{rep:?}");
+    r.server.set(
+        "/feed.xml",
+        Resp::ok(gz(&big)).header("Content-Encoding", "gzip"),
+    );
+    let rep = r.svc.process_feed("feed", ProcessOptions::PREVIEW).await;
+    assert!(rep.errors[0].contains("too large"), "{rep:?}");
 }

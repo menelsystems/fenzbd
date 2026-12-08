@@ -37,15 +37,18 @@ async fn rig(setup: impl FnOnce(&mut Config, &TestServer)) -> Rig {
             .and_hms_opt(12, 0, 0)
             .unwrap(),
     ));
-    let notifier = Arc::new(Notifier::with_endpoints(
-        cell.source(),
-        clock.clone(),
-        Endpoints {
-            prowl: server.url("/prowl"),
-            pushover: server.url("/pushover"),
-            pushbullet: server.url("/pushbullet"),
-        },
-    ));
+    let notifier = Arc::new(
+        Notifier::with_endpoints(
+            cell.source(),
+            clock.clone(),
+            Endpoints {
+                prowl: server.url("/prowl"),
+                pushover: server.url("/pushover"),
+                pushbullet: server.url("/pushbullet"),
+            },
+        )
+        .danger_allow_plaintext_smtp_auth(),
+    );
     Rig {
         server,
         cell,
@@ -820,4 +823,60 @@ async fn custom_template_directory_replaces_the_builtin_templates() {
     r.notifier.rss_mail("f", &["t".into()]).await;
     assert!(sink.mails().is_empty());
     tokio::time::sleep(Duration::from_millis(10)).await;
+}
+
+#[tokio::test]
+async fn line_breaks_in_values_cannot_inject_headers() {
+    let sink = smtp_sink(None).await;
+    let r = rig(email_cfg(&sink)).await;
+    r.cell.update(|c| {
+        c.misc.email_endjob = 1;
+        c.misc.email_to = vec!["alice@example.com".into()];
+    });
+    let mut rep = report(true, false, "tv");
+    rep.name = "Job\r\nBcc: evil@example.com\n\nInjected body".into();
+    rep.script = "s".into();
+    rep.script_output = "line1\r\nline2".into();
+    r.notifier.endjob_mail(&rep).await.unwrap();
+    let m = &sink.mails()[0];
+    assert!(m.header("Bcc").is_none(), "{}", m.data);
+    let subject = m.header("Subject").unwrap();
+    assert!(subject.contains("Job Bcc: evil@example.com"), "{subject}");
+    let body = m.body();
+    assert!(
+        body.contains("line1\r\nline2"),
+        "multi-line values survive in the body: {body}"
+    );
+    assert_eq!(m.data.matches("Subject:").count(), 1);
+}
+
+#[tokio::test]
+async fn credentials_are_never_sent_over_plaintext() {
+    let sink = smtp_sink(Some(("user", "secret"))).await;
+    let r = rig(|c, s| {
+        email_cfg(&sink)(c, s);
+        c.misc.email_account = "user".into();
+        c.misc.email_pwd = "secret".into();
+    })
+    .await;
+    // a strict notifier (no test hook): the sink offers no STARTTLS, so nothing is sent
+    let strict = Notifier::new(r.cell.source(), r.clock.clone());
+    let e = strict
+        .test(TestKind::Email, &BTreeMap::new())
+        .await
+        .unwrap_err();
+    assert_eq!(e.to_string(), "Failed to initiate TLS connection");
+    assert!(sink.mails().is_empty());
+    // without credentials, plain delivery is still fine
+    r.cell.update(|c| {
+        c.misc.email_account = String::new();
+        c.misc.email_pwd = "".into();
+    });
+    assert_eq!(
+        strict
+            .test(TestKind::Email, &BTreeMap::new())
+            .await
+            .unwrap(),
+        "Email succeeded"
+    );
 }
