@@ -12,7 +12,7 @@ use serde_json::Value as Json;
 
 use crate::ini::Value;
 use crate::password::decode_password;
-use crate::secret::Secret;
+use fenzbd_core::Secret;
 use crate::types::{PostProc, Priority, SortType, SslVerify};
 
 /// Value normalisation applied by sabnzbd's pure validators.
