@@ -103,6 +103,8 @@ pub struct FileReport {
     pub slices_found: u32,
     /// Slices in this file.
     pub slices_total: u32,
+    /// File size in bytes.
+    pub size: u64,
     /// Whether the file is covered by recovery data.
     pub recoverable: bool,
 }
@@ -166,7 +168,7 @@ impl VerifyReport {
             .filter(|f| {
                 !f.recoverable
                     && matches!(f.status, FileStatus::Missing | FileStatus::Damaged { .. })
-                    && f.slices_total > 0
+                    && f.size > 0
             })
             .map(|f| f.name.clone())
             .collect()
@@ -961,6 +963,7 @@ pub fn verify(
             status,
             slices_found: found,
             slices_total: total,
+            size: f.size,
             recoverable: f.recoverable,
         });
     }

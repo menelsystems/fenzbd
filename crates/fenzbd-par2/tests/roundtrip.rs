@@ -291,6 +291,13 @@ fn duplicate_files_are_not_stolen_from_each_other() {
     )
     .unwrap();
     assert!(report.renames().is_empty());
+    // Identical 16k hashes are ambiguous for renaming.
+    assert!(
+        Par2Index::from_file(&par2[0])
+            .unwrap()
+            .unique_hash16k()
+            .is_empty()
+    );
     assert_eq!(report.blocks_needed, 0);
     repair(&set, &report, &RepairOptions::default(), &NoProgress).unwrap();
     assert_eq!(std::fs::read(&a).unwrap(), data);
