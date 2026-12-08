@@ -104,6 +104,10 @@ pub struct PostConfig {
     pub par2_memory_limit: usize,
     /// Explicit `unrar` binary (`None`: `FENZBD_UNRAR`, then `PATH`).
     pub unrar: Option<PathBuf>,
+    /// `nice` parameters for user scripts.
+    pub nice: String,
+    /// `ionice` parameters for user scripts.
+    pub ionice: String,
     /// Values exposed to user scripts.
     pub script_env: ScriptEnv,
 }
@@ -197,6 +201,8 @@ impl PostConfig {
             },
             par2_memory_limit: 256 * 1024 * 1024,
             unrar: None,
+            nice: m.nice.clone(),
+            ionice: m.ionice.clone(),
             script_env: ScriptEnv {
                 program_dir: std::env::current_exe()
                     .ok()
@@ -234,9 +240,20 @@ impl PostConfig {
     pub(crate) fn category_target(&self, name: &str) -> (PathBuf, bool) {
         let default = self.categories.iter().find(|c| c.name == "*");
         let cat = self.category(name);
+        // Category folders may be absolute (a deliberate way to send a category to another
+        // disk) but never climb out of their parent with `..`.
+        let safe = |d: &PathBuf| {
+            let ok = !d
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir));
+            if !ok {
+                tracing::warn!(dir = %d.display(), "category folder contains `..`, ignoring it");
+            }
+            ok
+        };
         let dir = cat
             .map(|c| c.dir.clone())
-            .filter(|d| !d.as_os_str().is_empty())
+            .filter(|d| !d.as_os_str().is_empty() && safe(d))
             .or_else(|| default.map(|c| c.dir.clone()))
             .unwrap_or_default();
         let flat = cat.is_some_and(|c| c.no_job_folder && !c.dir.as_os_str().is_empty())
@@ -276,6 +293,30 @@ mod tests {
         assert!(c.cleanup_list.is_empty());
         assert_eq!(c.permissions, None);
         assert_eq!(c.complete_dir, Path::new("/tmp/complete"));
+    }
+
+    #[test]
+    fn category_dir_escapes() {
+        let mut c = PostConfig::new("/tmp/complete");
+        c.categories = vec![
+            CategoryDir {
+                name: "*".into(),
+                dir: PathBuf::new(),
+                no_job_folder: false,
+            },
+            CategoryDir {
+                name: "up".into(),
+                dir: PathBuf::from("../evil"),
+                no_job_folder: false,
+            },
+            CategoryDir {
+                name: "abs".into(),
+                dir: PathBuf::from("/mnt/other"),
+                no_job_folder: false,
+            },
+        ];
+        assert_eq!(c.category_target("up").0, PathBuf::new());
+        assert_eq!(c.category_target("abs").0, PathBuf::from("/mnt/other"));
     }
 
     #[test]

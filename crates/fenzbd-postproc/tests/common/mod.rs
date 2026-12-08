@@ -74,6 +74,7 @@ impl Env {
             url: None,
             missing_articles: 0,
             precheck: false,
+            unwanted_ext_override: false,
         }
     }
 }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use regex::Regex;
 
-use crate::fsutil::{ext_of, fnmatch, name_of, remove_empty_parents, remove_empty_tree};
+use crate::fsutil::{ext_of, fnmatch, name_of, remove_empty_parents};
 
 /// Delete the files in `files` that match an entry of `entries` (`cleanup_list`), returning the
 /// removed paths. Paths are matched relative to `base`.
@@ -21,7 +21,7 @@ pub(crate) fn cleanup_list(
 ) -> Vec<PathBuf> {
     let entries: Vec<String> = entries
         .iter()
-        .map(|e| e.trim().to_lowercase())
+        .map(|e| e.trim().trim_end_matches('.').to_lowercase())
         .filter(|e| !e.is_empty() && !e.contains("..") && !(skip_nzb && e.ends_with("nzb")))
         .collect();
     let mut removed = Vec::new();
@@ -104,39 +104,52 @@ pub(crate) fn remove_unwanted(
     removed
 }
 
-/// Delete sample files below `dir`, unless that would delete everything (`remove_samples`).
-/// Returns the number of removed files.
-pub(crate) fn remove_samples(dir: &Path) -> usize {
-    let all = crate::fsutil::list_files(dir);
-    let samples: Vec<&PathBuf> = all
-        .iter()
-        .filter(|p| fenzbd_sorting::is_sample_name(&name_of(p)))
-        .collect();
-    if samples.is_empty() {
-        return 0;
+/// Largest size of a media file that can still be a sample (sabnzbd uses a playing time of at
+/// most two minutes; without a media parser the size stands in for it).
+const SAMPLE_MAX_BYTES: u64 = 100 * 1024 * 1024;
+const VIDEO_EXTS: [&str; 16] = [
+    "mkv", "avi", "mp4", "m4v", "mov", "wmv", "mpg", "mpeg", "ts", "m2ts", "vob", "flv", "webm",
+    "divx", "ogm", "iso",
+];
+const ARCHIVE_EXTS: [&str; 6] = ["zip", "rar", "7z", "nzb", "gz", "bz2"];
+
+/// Whether `path` is a sample: its name says so and it is an archive/NZB, or a video file small
+/// enough to be a short clip. A name match alone (`Proof.of.Life.mkv`) is not enough.
+pub(crate) fn is_sample(path: &Path) -> bool {
+    if !fenzbd_sorting::is_sample_name(&name_of(path)) {
+        return false;
     }
-    if samples.len() >= all.len() {
-        tracing::info!("skipping sample removal, probably a false positive");
-        return 0;
+    let ext = ext_of(path);
+    if ARCHIVE_EXTS.contains(&ext.as_str()) {
+        return true;
     }
-    let mut n = 0;
-    for s in samples {
-        if fs::remove_file(s).is_ok() {
-            n += 1;
-        }
-    }
-    remove_empty_tree_below(dir);
-    n
+    VIDEO_EXTS.contains(&ext.as_str())
+        && fs::metadata(path).is_ok_and(|m| m.len() <= SAMPLE_MAX_BYTES)
 }
 
-fn remove_empty_tree_below(dir: &Path) {
-    if let Ok(rd) = fs::read_dir(dir) {
-        for e in rd.flatten() {
-            if e.file_type().is_ok_and(|t| t.is_dir()) {
-                remove_empty_tree(&e.path());
-            }
-        }
+/// Delete the sample files among this job's `files` (never anything else that happens to live
+/// in the same folder), unless that would delete every file (`remove_samples`). Returns the
+/// removed paths.
+pub(crate) fn remove_samples(files: &[PathBuf], base: &Path) -> Vec<PathBuf> {
+    let existing: Vec<&PathBuf> = files.iter().filter(|f| f.is_file()).collect();
+    let samples: Vec<PathBuf> = existing
+        .iter()
+        .filter(|p| is_sample(p))
+        .map(|p| (*p).clone())
+        .collect();
+    if samples.is_empty() {
+        return samples;
     }
+    if samples.len() >= existing.len() {
+        tracing::info!("skipping sample removal, probably a false positive");
+        return Vec::new();
+    }
+    let removed: Vec<PathBuf> = samples
+        .into_iter()
+        .filter(|s| fs::remove_file(s).is_ok())
+        .collect();
+    remove_empty_parents(base, &removed);
+    removed
 }
 
 #[cfg(test)]
@@ -199,13 +212,30 @@ mod tests {
     #[test]
     fn samples_removed_unless_everything() {
         let d = tempfile::tempdir().unwrap();
-        touch(d.path(), "movie.mkv");
-        touch(d.path(), "Sample/movie-sample.mkv");
-        assert_eq!(remove_samples(d.path()), 1);
+        let movie = touch(d.path(), "movie.mkv");
+        let sample = touch(d.path(), "Sample/movie-sample.mkv");
+        let other = touch(d.path(), "elsewhere/other-sample.mkv");
+        // `other` is not one of this job's files and must survive.
+        let removed = remove_samples(&[movie.clone(), sample.clone()], d.path());
+        assert_eq!(removed, [sample]);
+        assert!(other.exists() && movie.exists());
         assert!(!d.path().join("Sample").exists());
         let d2 = tempfile::tempdir().unwrap();
-        touch(d2.path(), "sample.mkv");
-        assert_eq!(remove_samples(d2.path()), 0);
-        assert!(d2.path().join("sample.mkv").exists());
+        let only = touch(d2.path(), "sample.mkv");
+        assert!(remove_samples(std::slice::from_ref(&only), d2.path()).is_empty());
+        assert!(only.exists());
+    }
+
+    #[test]
+    fn name_match_alone_is_not_a_sample() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(is_sample(&touch(d.path(), "movie-sample.mkv")));
+        assert!(!is_sample(&touch(d.path(), "Proof.of.Life.nfo")));
+        assert!(!is_sample(&touch(d.path(), "movie.mkv")));
+        let big = d.path().join("Proof.of.Life.mkv");
+        let f = fs::File::create(&big).unwrap();
+        f.set_len(SAMPLE_MAX_BYTES + 1).unwrap();
+        assert!(!is_sample(&big));
+        assert!(is_sample(&touch(d.path(), "sample.rar")));
     }
 }

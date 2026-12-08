@@ -94,23 +94,31 @@ impl PostProcessor {
         cancel: CancellationToken,
     ) -> PostOutcome {
         let flag = Arc::new(AtomicBool::new(cancel.is_cancelled()));
-        let watcher = {
+        let _watcher = AbortOnDrop({
             let flag = Arc::clone(&flag);
             let cancel = cancel.clone();
             tokio::spawn(async move {
                 cancel.cancelled().await;
                 flag.store(true, Ordering::Relaxed);
             })
-        };
+        });
         let cfg = Arc::clone(&self.cfg);
         let fallback = crashed(&job);
         let result =
             tokio::task::spawn_blocking(move || pipeline::run(&cfg, &job, progress, flag)).await;
-        watcher.abort();
         result.unwrap_or_else(|e| {
             tracing::error!(error = %e, "post-processing task failed");
             fallback
         })
+    }
+}
+
+/// Aborts the cancel-watcher task when `process` returns or is dropped.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 

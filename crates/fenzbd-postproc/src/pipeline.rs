@@ -26,10 +26,10 @@ use crate::config::PostConfig;
 use crate::deobf;
 use crate::fsutil::{
     is_admin, list_files, move_path, name_of, one_file_or_folder, remove_empty_tree,
-    set_permissions, unique_dir,
+    set_file_permissions, set_permissions, unique_dir,
 };
 use crate::par::ParOutcome;
-use crate::script::{last_line, resolve_script, run_script};
+use crate::script::{last_line, resolve_script, run_script, wrapper_prefix};
 use crate::state::{Flow, Reporter, Stages};
 use crate::unpack::{Dest, UnpackFail};
 
@@ -65,6 +65,8 @@ pub(crate) struct Pipeline<'a> {
     pub(crate) flag_repair: bool,
     pub(crate) flag_unpack: bool,
     pub(crate) had_par2: bool,
+    /// Files go straight into a category folder shared with other jobs.
+    one_folder: bool,
     pub(crate) par2_sets_hint: usize,
     pub(crate) passwords: Vec<String>,
     pub(crate) password_used: Option<String>,
@@ -73,6 +75,7 @@ pub(crate) struct Pipeline<'a> {
     script_line: Option<String>,
     script_log: Option<String>,
     storage: PathBuf,
+    final_files: Vec<PathBuf>,
     final_name: String,
 }
 
@@ -106,6 +109,7 @@ impl<'a> Pipeline<'a> {
             flag_repair: job.pp.repair(),
             flag_unpack: job.pp.unpack(),
             had_par2: false,
+            one_folder: false,
             par2_sets_hint: 0,
             passwords: collect_passwords(cfg, job),
             password_used: None,
@@ -114,6 +118,7 @@ impl<'a> Pipeline<'a> {
             script_line: None,
             script_log: None,
             storage: job.work_dir.clone(),
+            final_files: Vec::new(),
             final_name: job.name.clone(),
         }
     }
@@ -176,6 +181,7 @@ impl<'a> Pipeline<'a> {
         let mut place: Option<Placement> = None;
         if self.all_ok {
             let p = self.prepare_extraction();
+            self.one_folder = p.one_folder;
             if self.unpack_and_move(&p, &mut files)? {
                 self.finish_nzb_only(&p, &files);
                 self.storage = p.final_dir.clone();
@@ -196,7 +202,7 @@ impl<'a> Pipeline<'a> {
         self.rep.check()?;
 
         if self.cfg.ignore_samples && place.is_some() {
-            remove_samples(&dir);
+            remove_samples(&files, &dir);
             files.retain(|f| f.exists());
         }
 
@@ -215,6 +221,8 @@ impl<'a> Pipeline<'a> {
         if self.all_ok && self.storage.is_dir() {
             cleanup_list(&files, &self.storage, &self.cfg.cleanup_list, false);
         }
+        files.retain(|f| f.exists());
+        self.final_files = files;
         Ok(())
     }
 
@@ -299,6 +307,23 @@ impl<'a> Pipeline<'a> {
             };
         }
         let name = sanitize_foldername(&job.name, &cfg.fs_rules);
+        if cfg.folder_rename {
+            // A `_UNPACK_` folder that is still there belongs to an earlier attempt that
+            // crashed or was retried (the same job name never unpacks twice at once): clean
+            // it so the retry reuses the same names instead of orphaning it behind a `.1`.
+            for n in 0..20 {
+                let suffix = if n == 0 {
+                    String::new()
+                } else {
+                    format!(".{n}")
+                };
+                let stale = base.join(format!("_UNPACK_{name}{suffix}"));
+                if stale.is_dir() {
+                    tracing::warn!(dir = %stale.display(), "removing stale unpack folder");
+                    let _ = fs::remove_dir_all(&stale);
+                }
+            }
+        }
         let (final_dir, tmp) = (0..)
             .map(|n| {
                 let suffix = if n == 0 {
@@ -383,7 +408,12 @@ impl<'a> Pipeline<'a> {
                 files.push(dst);
             }
         }
-        set_permissions(&place.tmp, cfg.permissions);
+        if place.one_folder {
+            // Shared folder: only touch this job's own files.
+            set_file_permissions(files, cfg.permissions);
+        } else {
+            set_permissions(&place.tmp, cfg.permissions);
+        }
 
         if self.all_ok {
             if let Some(m) = &place.marker {
@@ -404,28 +434,43 @@ impl<'a> Pipeline<'a> {
         Ok(false)
     }
 
-    /// Hand the NZB files of an NZB-only download to the engine.
+    /// Hand the NZB files of an NZB-only download to the engine. A file that cannot be moved
+    /// fails the job (and stays where it is) instead of being lost.
     fn finish_nzb_only(&mut self, place: &Placement, files: &[PathBuf]) {
         let keep = self
             .job
             .work_dir
             .join(fenzbd_nzb::JOB_ADMIN)
             .join("new_nzbs");
-        let _ = fs::create_dir_all(&keep);
+        let mut failed = false;
         for f in files {
             let dst = fenzbd_sorting::unique_path(&keep.join(name_of(f)));
-            if move_path(f, &dst).is_ok() {
-                let label = if files.len() > 1 {
-                    format!("{} - {}", self.job.name, name_of(f))
-                } else {
-                    self.job.name.clone()
-                };
-                self.stages
-                    .add(stage::DOWNLOAD, format!("Sent {label} to queue"));
-                self.new_nzbs.push(dst);
+            match move_path(f, &dst) {
+                Ok(()) => {
+                    let label = if files.len() > 1 {
+                        format!("{} - {}", self.job.name, name_of(f))
+                    } else {
+                        self.job.name.clone()
+                    };
+                    self.stages
+                        .add(stage::DOWNLOAD, format!("Sent {label} to queue"));
+                    self.new_nzbs.push(dst);
+                }
+                Err(e) => {
+                    tracing::error!(file = %f.display(), error = %e, "handing over NZB failed");
+                    failed = true;
+                    self.stages.add(
+                        stage::DOWNLOAD,
+                        format!("Failed moving {} to {}", f.display(), dst.display()),
+                    );
+                }
             }
         }
-        if !place.one_folder {
+        if failed {
+            self.fail_msg = "Failed to hand over NZB file to the queue".into();
+            self.all_ok = false;
+            self.unpack_error = Some(UnpackFail::Generic);
+        } else if !place.one_folder {
             remove_empty_tree(&place.tmp);
         }
     }
@@ -436,7 +481,7 @@ impl<'a> Pipeline<'a> {
         if cfg.unwanted_extensions.is_empty() && cfg.unwanted_extensions_mode == 0 {
             return;
         }
-        if cfg.action_on_unwanted_extensions == 0 {
+        if cfg.action_on_unwanted_extensions == 0 || self.job.unwanted_ext_override {
             return;
         }
         let base = place.map_or_else(|| self.job.work_dir.clone(), |p| p.tmp.clone());
@@ -579,7 +624,8 @@ impl<'a> Pipeline<'a> {
             .replace(stage::SCRIPT, format!("Running user script {name}"));
         let env = self.script_env(complete_dir, files);
         let rep = self.rep.clone();
-        let run = run_script(&script, &env, &self.rep, |line| {
+        let prefix = wrapper_prefix(&self.cfg.nice, &self.cfg.ionice);
+        let run = run_script(&script, &prefix, &env, &self.rep, |line| {
             rep.emit(JobStatus::Running, format!("Running script {line}"), None);
         });
         self.rep.check()?;
@@ -723,7 +769,15 @@ impl<'a> Pipeline<'a> {
         }
         if ok {
             self.fail_msg.clear();
-            self.storage = one_file_or_folder(&self.storage);
+            if self.one_folder {
+                // The folder is shared: report the job's only file, never descend into
+                // a folder that holds other jobs' files.
+                if let [only] = self.final_files.as_slice() {
+                    self.storage.clone_from(only);
+                }
+            } else {
+                self.storage = one_file_or_folder(&self.storage);
+            }
         }
         let status = if self.retry.is_some() {
             JobStatus::Fetching
