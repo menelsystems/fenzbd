@@ -11,6 +11,7 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock", "s
 crc32fast.workspace = true
 fenzbd-core.workspace = true
 fenzbd-nzb.workspace = true
+fenzbd-par2.workspace = true
 fenzbd-store.workspace = true
 flate2 = "1.1"
 fs4 = "1.1.1"
