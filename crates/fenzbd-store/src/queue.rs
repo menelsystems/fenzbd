@@ -8,14 +8,14 @@
 //! Hot-path updates go through [`ProgressBatch`] / [`Store::mark_articles_done`] so the engine
 //! can flush many article completions in one transaction.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
-use fenzbd_core::{JobStatus, NzoId, PostProcessing, Priority};
+use fenzbd_core::{JobStatus, NzoId, PostProcessing, Priority, ServerIdx, ServerSet};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::db::{Store, conv_err, to_i64, to_u64};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::model::{
     ArticleRecord, ArticleRef, ArticleState, FileId, FileRecord, FileState, JobRecord,
 };
@@ -60,17 +60,25 @@ const JOB_COLS: &str = "nzo_id, name, filename, password, category, script, prio
     duplicate_key, md5sum, fail_message, download_path, meta, extra";
 
 fn job_from_row(row: &Row<'_>) -> rusqlite::Result<JobRecord> {
+    let nzo_id = NzoId::new(row.get::<_, String>(0)?);
+    // One bad row must not block startup: fall back and log.
     let prio: i64 = row.get(6)?;
     let priority = i8::try_from(prio)
         .ok()
         .and_then(Priority::from_i8)
-        .ok_or_else(|| conv_err(6, Error::Corrupt(format!("priority {prio}"))))?;
+        .unwrap_or_else(|| {
+            tracing::warn!(%nzo_id, prio, "unknown job priority in store, using Normal");
+            Priority::Normal
+        });
     let status: String = row.get(8)?;
-    let status = status.parse::<JobStatus>().map_err(|e| conv_err(8, e))?;
+    let status = status.parse::<JobStatus>().unwrap_or_else(|_| {
+        tracing::warn!(%nzo_id, status, "unknown job status in store, using Paused");
+        JobStatus::Paused
+    });
     let meta: String = row.get(21)?;
     let extra: String = row.get(22)?;
     Ok(JobRecord {
-        nzo_id: NzoId::new(row.get::<_, String>(0)?),
+        nzo_id,
         name: row.get(1)?,
         filename: row.get(2)?,
         password: row.get(3)?,
@@ -100,6 +108,29 @@ fn job_from_row(row: &Row<'_>) -> rusqlite::Result<JobRecord> {
 
 const FILE_COLS: &str = "id, filename, subject, date, bytes, bytes_left, is_par2, par2_set, \
     par2_vol, par2_blocks, state, crc32, md5_16k, obfuscated_name, filename_checked";
+
+/// Map a `FILE_COLS` row whose first file column is at index `o`.
+fn file_from_row(row: &Row<'_>, o: usize) -> rusqlite::Result<FileRecord> {
+    let state = FileState::from_code(row.get(o + 10)?).map_err(|e| conv_err(o + 10, e))?;
+    Ok(FileRecord {
+        id: FileId(row.get(o)?),
+        filename: row.get(o + 1)?,
+        subject: row.get(o + 2)?,
+        date: row.get(o + 3)?,
+        bytes: to_u64(row.get(o + 4)?),
+        bytes_left: to_u64(row.get(o + 5)?),
+        is_par2: row.get(o + 6)?,
+        par2_set: row.get(o + 7)?,
+        par2_vol: row.get(o + 8)?,
+        par2_blocks: row.get(o + 9)?,
+        state,
+        crc32: row.get::<_, Option<i64>>(o + 11)?.map(|v| v as u32),
+        md5_16k: row.get(o + 12)?,
+        obfuscated_name: row.get(o + 13)?,
+        filename_checked: row.get(o + 14)?,
+        articles: Vec::new(),
+    })
+}
 
 fn update_job_sql(conn: &Connection, job: &JobRecord) -> Result<usize> {
     let meta = serde_json::to_string(&job.meta)?;
@@ -150,19 +181,12 @@ impl Store {
     pub fn insert_job(&self, job: &JobRecord, at: InsertAt) -> Result<Vec<FileId>> {
         self.write(|conn| {
             let tx = conn.transaction()?;
-            let count: i64 = tx.query_row("SELECT COUNT(*) FROM jobs", [], |r| r.get(0))?;
-            let position: i64 = match at {
-                InsertAt::Bottom => {
-                    tx.query_row("SELECT COALESCE(MAX(position)+1, 0) FROM jobs", [], |r| {
-                        r.get(0)
-                    })?
-                }
-                InsertAt::Top => 0,
-                InsertAt::Index(i) => i64::try_from(i).unwrap_or(i64::MAX).min(count),
-            };
-            if !matches!(at, InsertAt::Bottom) {
-                tx.execute("UPDATE jobs SET position = position + 1 WHERE position >= ?", [position])?;
-            }
+            // Always append first; non-bottom placements renumber densely below.
+            let position: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(position)+1, 0) FROM jobs",
+                [],
+                |r| r.get(0),
+            )?;
             let meta = serde_json::to_string(&job.meta)?;
             let extra = serde_json::to_string(&job.extra)?;
             tx.execute(
@@ -199,6 +223,18 @@ impl Store {
                 ],
             )?;
             let ids = insert_files(&tx, &job.nzo_id, &job.files, 0)?;
+            let target = match at {
+                InsertAt::Bottom => None,
+                InsertAt::Top => Some(0),
+                InsertAt::Index(i) => Some(i),
+            };
+            if let Some(target) = target {
+                let mut order = ordered_ids(&tx)?;
+                if let Some(new) = order.pop() {
+                    order.insert(target.min(order.len()), new);
+                    write_order(&tx, &order)?;
+                }
+            }
             tx.commit()?;
             Ok(ids)
         })
@@ -333,20 +369,18 @@ impl Store {
         self.apply_progress(&batch)
     }
 
-    /// Record that `server_index` (< 64) failed to deliver these articles.
-    pub fn record_tried_servers(&self, tried: &[(ArticleRef, u8)]) -> Result<()> {
+    /// Overwrite the set of servers each listed article was tried on. Indexes >= 128 are
+    /// dropped with a warning (see [`ArticleRecord::tried_servers`]).
+    pub fn record_tried_servers(&self, tried: &[(ArticleRef, ServerSet)]) -> Result<()> {
         self.write(|conn| {
             let tx = conn.transaction()?;
             {
                 let mut st = tx.prepare_cached(
-                    "UPDATE articles SET tried = tried | ?3 WHERE file=?1 AND number=?2",
+                    "UPDATE articles SET tried_lo=?3, tried_hi=?4 WHERE file=?1 AND number=?2",
                 )?;
-                for (key, server) in tried.iter().filter(|(_, s)| *s < 64) {
-                    st.execute(params![
-                        key.file.0,
-                        key.number,
-                        1i64.wrapping_shl(u32::from(*server))
-                    ])?;
+                for (key, set) in tried {
+                    let (lo, hi) = tried_to_cols(set);
+                    st.execute(params![key.file.0, key.number, lo, hi])?;
                 }
             }
             tx.commit()?;
@@ -358,7 +392,7 @@ impl Store {
     pub fn reset_tried_servers(&self, nzo_id: &NzoId) -> Result<()> {
         self.write(|conn| {
             conn.execute(
-                "UPDATE articles SET tried=0 WHERE file IN (SELECT id FROM job_files WHERE job=?)",
+                "UPDATE articles SET tried_lo=0, tried_hi=0 WHERE file IN (SELECT id FROM job_files WHERE job=?)",
                 [nzo_id.as_str()],
             )?;
             Ok(())
@@ -402,23 +436,24 @@ impl Store {
     pub fn set_file_order(&self, nzo_id: &NzoId, order: &[FileId]) -> Result<()> {
         self.write(|conn| {
             let tx = conn.transaction()?;
-            let mut all: Vec<i64> = {
+            let all: Vec<i64> = {
                 let mut st =
                     tx.prepare("SELECT id FROM job_files WHERE job=? ORDER BY position")?;
                 st.query_map([nzo_id.as_str()], |r| r.get(0))?
                     .collect::<rusqlite::Result<_>>()?
             };
+            let known: HashSet<i64> = all.iter().copied().collect();
+            let mut seen: HashSet<i64> = HashSet::new();
             let mut ordered: Vec<i64> = order
                 .iter()
                 .map(|f| f.0)
-                .filter(|id| all.contains(id))
+                .filter(|id| known.contains(id) && seen.insert(*id))
                 .collect();
-            all.retain(|id| !ordered.contains(id));
-            ordered.extend(all);
+            ordered.extend(all.into_iter().filter(|id| !seen.contains(id)));
             {
                 let mut st = tx.prepare_cached("UPDATE job_files SET position=? WHERE id=?")?;
                 for (pos, id) in ordered.iter().enumerate() {
-                    st.execute(params![pos as i64, id])?;
+                    st.execute(params![to_i64(pos as u64), id])?;
                 }
             }
             tx.commit()?;
@@ -504,7 +539,7 @@ fn ordered_ids(conn: &Connection) -> Result<Vec<NzoId>> {
 fn write_order(conn: &Connection, order: &[NzoId]) -> Result<()> {
     let mut st = conn.prepare_cached("UPDATE jobs SET position=? WHERE nzo_id=?")?;
     for (pos, id) in order.iter().enumerate() {
-        st.execute(params![pos as i64, id.as_str()])?;
+        st.execute(params![to_i64(pos as u64), id.as_str()])?;
     }
     Ok(())
 }
@@ -522,12 +557,13 @@ fn insert_files(
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
     )?;
     let mut art_st = conn.prepare_cached(
-        "INSERT INTO articles (file, number, message_id, bytes, state, tried) VALUES (?1,?2,?3,?4,?5,?6)",
+        "INSERT INTO articles (file, number, message_id, bytes, state, tried_lo, tried_hi) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7)",
     )?;
     for (i, f) in files.iter().enumerate() {
         file_st.execute(params![
             job.as_str(),
-            first_position + i as i64,
+            first_position + to_i64(i as u64),
             f.filename,
             f.subject,
             f.date,
@@ -546,13 +582,15 @@ fn insert_files(
         let fid = conn.last_insert_rowid();
         ids.push(FileId(fid));
         for a in &f.articles {
+            let (lo, hi) = tried_to_cols(&a.tried_servers);
             art_st.execute(params![
                 fid,
                 a.number,
                 a.message_id,
                 a.bytes,
                 a.state as u8,
-                a.tried_servers as i64
+                lo,
+                hi
             ])?;
         }
     }
@@ -600,60 +638,70 @@ fn load_jobs(conn: &Connection, only: Option<&NzoId>) -> Result<Vec<JobRecord>> 
             let Some(&ji) = index.get(&NzoId::new(job_id)) else {
                 continue;
             };
-            // Offset the shared column mapper by one by re-reading via a sub-row-less helper.
-            let file = file_from_row_offset(row)?;
+            let file = file_from_row(row, 1)?;
             let id = file.id.0;
             jobs[ji].files.push(file);
             file_loc.insert(id, (ji, jobs[ji].files.len() - 1));
         }
     }
 
-    let mut st = conn.prepare(
-        "SELECT file, number, message_id, bytes, tried FROM articles WHERE state = 0 ORDER BY file, number",
-    )?;
-    let mut rows = st.query([])?;
+    let sql = format!(
+        "SELECT file, number, message_id, bytes, state, tried_lo, tried_hi FROM articles \
+         WHERE state != 1 {} ORDER BY file, number",
+        if only.is_some() {
+            "AND file IN (SELECT id FROM job_files WHERE job = ?1)"
+        } else {
+            ""
+        }
+    );
+    let mut st = conn.prepare(&sql)?;
+    let mut rows = match only {
+        Some(id) => st.query([id.as_str()])?,
+        None => st.query([])?,
+    };
     while let Some(row) = rows.next()? {
         let fid: i64 = row.get(0)?;
         let Some(&(ji, fi)) = file_loc.get(&fid) else {
             continue;
         };
+        let state = match row.get::<_, i64>(4)? {
+            2 => ArticleState::Failed,
+            _ => ArticleState::Pending,
+        };
         jobs[ji].files[fi].articles.push(ArticleRecord {
             number: row.get(1)?,
             message_id: row.get(2)?,
             bytes: row.get(3)?,
-            state: ArticleState::Pending,
-            tried_servers: row.get::<_, i64>(4)? as u64,
+            state,
+            tried_servers: tried_from_cols(row.get(5)?, row.get(6)?),
         });
     }
     Ok(jobs)
 }
 
-/// `file_from_row` for a row whose first column is the job id (file columns start at 1).
-fn file_from_row_offset(row: &Row<'_>) -> rusqlite::Result<FileRecord> {
-    let state = FileState::from_code(row.get(11)?).map_err(|e| conv_err(11, e))?;
-    Ok(FileRecord {
-        id: FileId(row.get(1)?),
-        filename: row.get(2)?,
-        subject: row.get(3)?,
-        date: row.get(4)?,
-        bytes: to_u64(row.get(5)?),
-        bytes_left: to_u64(row.get(6)?),
-        is_par2: row.get(7)?,
-        par2_set: row.get(8)?,
-        par2_vol: row.get(9)?,
-        par2_blocks: row.get(10)?,
-        state,
-        crc32: row.get::<_, Option<i64>>(12)?.map(|v| v as u32),
-        md5_16k: row.get(13)?,
-        obfuscated_name: row.get(14)?,
-        filename_checked: row.get(15)?,
-        articles: Vec::new(),
-    })
+/// Split a server set into the two stored 64-bit halves. Indexes >= 128 are dropped
+/// (and logged); the set type itself supports more.
+fn tried_to_cols(set: &ServerSet) -> (i64, i64) {
+    let (mut lo, mut hi) = (0u64, 0u64);
+    for ServerIdx(i) in set.iter() {
+        match i {
+            0..=63 => lo |= 1 << i,
+            64..=127 => hi |= 1 << (i - 64),
+            _ => tracing::warn!(server_index = i, "server index >= 128 is not persisted"),
+        }
+    }
+    (lo as i64, hi as i64)
 }
 
-/// Map of `server index -> bit` helper for callers building `tried_servers` bitsets.
-pub fn server_bit(index: u8) -> u64 {
-    if index < 64 { 1u64 << index } else { 0 }
+fn tried_from_cols(lo: i64, hi: i64) -> ServerSet {
+    let (lo, hi) = (lo as u64, hi as u64);
+    (0u16..128)
+        .filter(|&i| {
+            let word = if i < 64 { lo } else { hi };
+            word & (1 << (i % 64)) != 0
+        })
+        .map(ServerIdx)
+        .collect()
 }
 
 /// Convenience: per-job pending article counts, used by status displays and tests.

@@ -196,14 +196,17 @@ fn where_clause(q: &HistoryQuery) -> (String, Vec<Value>) {
     } else {
         " AND archive IS NULL"
     });
-    let mut or_group = |col: &str, vals: Vec<String>| {
+    // One JSON-array parameter per list (`IN (SELECT value FROM json_each(?))`) keeps the
+    // statement under SQLite's bound-variable limit however many ids a client sends.
+    let mut any_of = |col: &str, vals: Vec<String>| {
         if !vals.is_empty() {
-            let conds = vec![format!("{col} = ?"); vals.len()].join(" OR ");
-            sql.push_str(&format!(" AND ({conds})"));
-            args.extend(vals.into_iter().map(Value::Text));
+            sql.push_str(&format!(" AND {col} IN (SELECT value FROM json_each(?))"));
+            args.push(Value::Text(
+                serde_json::to_string(&vals).unwrap_or_else(|_| "[]".to_owned()),
+            ));
         }
     };
-    or_group(
+    any_of(
         "category",
         q.categories
             .iter()
@@ -217,14 +220,14 @@ fn where_clause(q: &HistoryQuery) -> (String, Vec<Value>) {
             .collect(),
     );
     if q.failed_only {
-        or_group("status", vec!["Failed".to_owned()]);
+        any_of("status", vec!["Failed".to_owned()]);
     } else {
-        or_group(
+        any_of(
             "status",
             q.statuses.iter().map(|s| s.as_str().to_owned()).collect(),
         );
     }
-    or_group(
+    any_of(
         "nzo_id",
         q.nzo_ids.iter().map(|i| i.as_str().to_owned()).collect(),
     );
@@ -267,6 +270,8 @@ impl Store {
     /// (ignoring `start`/`limit`).
     pub fn history(&self, q: &HistoryQuery) -> Result<(Vec<HistoryRecord>, usize)> {
         self.read(|conn| {
+            // One snapshot, so `total` always matches the page.
+            let conn = conn.unchecked_transaction()?;
             let (wh, args) = where_clause(q);
             let total: i64 = conn.query_row(
                 &format!("SELECT COUNT(*) FROM history {wh}"),
@@ -322,9 +327,12 @@ impl Store {
         })
     }
 
-    /// Bulk delete (`archive == false`) or archive (`true`) all visible rows within `scope`
-    /// whose name matches `search` (sabnzbd search syntax). Archiving only touches rows that
-    /// are not yet archived. Returns rows affected.
+    /// Bulk delete (`archive == false`) or archive (`true`) rows within `scope` whose name
+    /// matches `search` (sabnzbd search syntax). Returns rows affected.
+    ///
+    /// Semantics, as in sabnzbd: only rows whose status is exactly `Failed` or `Completed`
+    /// are touched (other statuses are never purged). **Archiving** affects only rows that
+    /// are not yet archived; **deleting** also removes already-archived rows that match.
     pub fn history_purge(
         &self,
         scope: PurgeScope,
@@ -364,6 +372,39 @@ impl Store {
             Ok(st
                 .query_map([pattern], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    /// Atomically purge `Failed` rows matching `search` and return their incomplete-folder
+    /// paths (non-empty ones) so the caller can delete the files. Archiving (`archive ==
+    /// true`) only considers visible rows and only returns their paths; deleting also
+    /// covers archived rows. Paths are read in the same transaction as the purge, so no
+    /// row can be purged without its path being reported.
+    pub fn history_purge_failed(&self, search: Option<&str>, archive: bool) -> Result<Vec<String>> {
+        let pattern = convert_search(search);
+        self.write(|conn| {
+            let tx = conn.transaction()?;
+            let scope = if archive { "AND archive IS NULL" } else { "" };
+            let paths: Vec<String> = {
+                let mut st = tx.prepare(&format!(
+                    "SELECT path FROM history WHERE name LIKE ? AND status='Failed' AND path != '' {scope}"
+                ))?;
+                st.query_map([&pattern], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?
+            };
+            if archive {
+                tx.execute(
+                    "UPDATE history SET archive=1 WHERE archive IS NULL AND name LIKE ? AND status='Failed'",
+                    [&pattern],
+                )?;
+            } else {
+                tx.execute(
+                    "DELETE FROM history WHERE name LIKE ? AND status='Failed'",
+                    [&pattern],
+                )?;
+            }
+            tx.commit()?;
+            Ok(paths)
         })
     }
 

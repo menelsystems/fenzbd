@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use fenzbd_core::{JobStatus, NzoId, PostProcessing, Priority};
+use fenzbd_core::{JobStatus, NzoId, PostProcessing, Priority, ServerSet};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
@@ -84,8 +84,8 @@ pub struct ArticleRecord {
     pub bytes: u32,
     /// Current state.
     pub state: ArticleState,
-    /// Bitset of server indexes (0..64) that already failed to deliver this article.
-    pub tried_servers: u64,
+    /// Servers that already failed to deliver this article. Indexes >= 128 are not persisted.
+    pub tried_servers: ServerSet,
 }
 
 impl ArticleRecord {
@@ -96,13 +96,8 @@ impl ArticleRecord {
             message_id: message_id.into(),
             bytes,
             state: ArticleState::Pending,
-            tried_servers: 0,
+            tried_servers: ServerSet::new(),
         }
-    }
-
-    /// Whether server `index` (< 64) has been tried.
-    pub fn tried(&self, server_index: u8) -> bool {
-        server_index < 64 && self.tried_servers & (1u64 << server_index) != 0
     }
 }
 

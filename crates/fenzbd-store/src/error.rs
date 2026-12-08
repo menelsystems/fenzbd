@@ -27,9 +27,6 @@ pub enum Error {
     /// A referenced row does not exist.
     #[error("not found: {0}")]
     NotFound(String),
-    /// The internal connection mutex was poisoned by a panicking thread.
-    #[error("store lock poisoned")]
-    Poisoned,
 }
 
 /// Crate result alias.

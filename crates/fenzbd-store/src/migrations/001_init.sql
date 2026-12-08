@@ -63,9 +63,12 @@ CREATE TABLE articles (
     message_id TEXT NOT NULL,
     bytes      INTEGER NOT NULL,
     state      INTEGER NOT NULL DEFAULT 0,
-    tried      INTEGER NOT NULL DEFAULT 0,   -- bitset of server indexes (0..63)
+    tried_lo   INTEGER NOT NULL DEFAULT 0,   -- server index bitset, bits 0..63
+    tried_hi   INTEGER NOT NULL DEFAULT 0,   -- server index bitset, bits 64..127
     PRIMARY KEY (file, number)
 ) WITHOUT ROWID;
+-- Outstanding work (pending or failed): keeps restart loads off the (large) done set.
+CREATE INDEX idx_articles_outstanding ON articles(file) WHERE state != 1;
 
 -- History -------------------------------------------------------------
 
@@ -104,6 +107,8 @@ CREATE TABLE history (
 CREATE UNIQUE INDEX idx_history_nzo_id ON history(nzo_id);
 CREATE INDEX idx_history_archive_completed ON history(archive, completed DESC);
 CREATE INDEX idx_history_duplicate_key ON history(duplicate_key);
+CREATE INDEX idx_history_name ON history(name COLLATE NOCASE);
+CREATE INDEX idx_history_md5sum ON history(md5sum);
 
 -- RSS dedupe store ----------------------------------------------------
 
@@ -131,6 +136,7 @@ CREATE TABLE rss (
     UNIQUE (feed, url)
 );
 CREATE INDEX idx_rss_feed_state ON rss(feed, state);
+CREATE INDEX idx_rss_title ON rss(title);
 CREATE INDEX idx_rss_listing ON rss(feed, state, downloaded_at DESC, age DESC);
 
 -- Statistics (bpsmeter replacement) -----------------------------------

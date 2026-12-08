@@ -6,6 +6,10 @@ use std::time::Instant;
 
 use fenzbd_store::*;
 
+fn set(idx: &[u16]) -> ServerSet {
+    idx.iter().map(|&i| fenzbd_core::ServerIdx(i)).collect()
+}
+
 fn mem() -> Store {
     Store::open_in_memory().unwrap()
 }
@@ -51,30 +55,14 @@ fn newer_schema_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("x.db");
     drop(Store::open(&path).unwrap());
-    let c = rusqlite_open(&path);
-    c(format!("PRAGMA user_version = {}", SCHEMA_VERSION + 5));
+    ::rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(&format!("PRAGMA user_version = {}", SCHEMA_VERSION + 5))
+        .unwrap();
     assert!(matches!(
         Store::open(&path),
         Err(Error::UnsupportedSchema { .. })
     ));
-}
-
-/// Tiny helper executing raw SQL through the sqlite3 API without depending on rusqlite
-/// directly in tests: reuse the store's own bundled library via a second Store is not possible,
-/// so shell out to rusqlite through the crate's dependency graph.
-fn rusqlite_open(path: &std::path::Path) -> impl Fn(String) {
-    let path = path.to_owned();
-    move |sql| {
-        // `fenzbd-store` has rusqlite as a normal dependency, which integration tests may use.
-        let c = rusqlite_shim::open(&path);
-        c.execute_batch(&sql).unwrap();
-    }
-}
-
-mod rusqlite_shim {
-    pub(super) fn open(p: &std::path::Path) -> ::rusqlite::Connection {
-        ::rusqlite::Connection::open(p).unwrap()
-    }
 }
 
 // ---- queue ----------------------------------------------------------------------------------
@@ -149,35 +137,10 @@ fn article_progress_survives_restart() {
             ArticleState::Failed,
         )
         .unwrap();
+        let key = |file: FileId, number| ArticleRef { file, number };
         s.record_tried_servers(&[
-            (
-                ArticleRef {
-                    file: ids[1],
-                    number: 1,
-                },
-                0,
-            ),
-            (
-                ArticleRef {
-                    file: ids[1],
-                    number: 1,
-                },
-                5,
-            ),
-            (
-                ArticleRef {
-                    file: ids[1],
-                    number: 1,
-                },
-                63,
-            ),
-            (
-                ArticleRef {
-                    file: ids[1],
-                    number: 2,
-                },
-                64,
-            ), // ignored
+            (key(ids[1], 1), set(&[0, 5, 63, 64, 127, 500])), // 500 is dropped with a warning
+            (key(ids[1], 2), ServerSet::new()),
         ])
         .unwrap();
         s.apply_progress(&ProgressBatch {
@@ -201,16 +164,19 @@ fn article_progress_survives_restart() {
     let nums: Vec<u32> = job.files[0].articles.iter().map(|a| a.number).collect();
     assert_eq!(nums, vec![3, 4]);
     let nums: Vec<u32> = job.files[1].articles.iter().map(|a| a.number).collect();
-    assert_eq!(nums, vec![1, 2, 3]); // failed #4 not loaded
+    assert_eq!(nums, vec![1, 2, 3, 4]); // failed #4 is loaded, with its state
+    assert_eq!(job.files[1].articles[3].state, ArticleState::Failed);
+    assert_eq!(job.files[1].articles[0].state, ArticleState::Pending);
     let a1 = &job.files[1].articles[0];
-    assert!(a1.tried(0) && a1.tried(5) && a1.tried(63) && !a1.tried(1));
-    assert_eq!(job.files[1].articles[1].tried_servers, 0);
+    assert_eq!(a1.tried_servers, set(&[0, 5, 63, 64, 127]));
+    assert!(job.files[1].articles[1].tried_servers.is_empty());
     assert_eq!(s.article_counts(&j.nzo_id).unwrap(), (5, 2, 1));
 
     s.reset_tried_servers(&j.nzo_id).unwrap();
-    assert_eq!(
-        s.load_queue().unwrap()[0].files[1].articles[0].tried_servers,
-        0
+    assert!(
+        s.load_queue().unwrap()[0].files[1].articles[0]
+            .tried_servers
+            .is_empty()
     );
 }
 
@@ -1111,4 +1077,203 @@ fn nzo_id_generation_and_stage_order() {
     assert_ne!(a, b);
     assert!(a.as_str().starts_with("SABnzbd_nzo_") && a.as_str().len() == 12 + 8);
     assert!(StageLog::stage_order("Script") < StageLog::stage_order("whatever"));
+}
+
+// ---- review follow-ups ----------------------------------------------------------------------
+
+#[test]
+fn insert_at_index_after_removal_stays_dense() {
+    let s = mem();
+    let mk = |n: &str| job_with_files(n, 0, 0);
+    let (a, b, c) = (mk("a"), mk("b"), mk("c"));
+    for j in [&a, &b, &c] {
+        s.insert_job(j, InsertAt::Bottom).unwrap();
+    }
+    s.remove_job(&b.nzo_id).unwrap(); // leaves a position gap
+    s.insert_job(&mk("x"), InsertAt::Index(1)).unwrap();
+    assert_eq!(names(&s), ["a", "x", "c"]);
+    s.remove_job(&a.nzo_id).unwrap();
+    s.insert_job(&mk("y"), InsertAt::Index(0)).unwrap();
+    s.insert_job(&mk("z"), InsertAt::Index(99)).unwrap();
+    assert_eq!(names(&s), ["y", "x", "c", "z"]);
+}
+
+#[test]
+fn get_job_scopes_to_one_of_many_jobs() {
+    let s = mem();
+    let a = job_with_files("A", 2, 3);
+    let b = job_with_files("B", 1, 5);
+    let ids_b = s.insert_job(&b, InsertAt::Bottom).unwrap();
+    s.insert_job(&a, InsertAt::Bottom).unwrap();
+    s.mark_articles_state(
+        &[ArticleRef {
+            file: ids_b[0],
+            number: 2,
+        }],
+        ArticleState::Failed,
+    )
+    .unwrap();
+    let got = s.get_job(&a.nzo_id).unwrap().unwrap();
+    assert_eq!(got.files.len(), 2);
+    assert!(got.files.iter().all(|f| f.articles.len() == 3));
+    let got = s.get_job(&b.nzo_id).unwrap().unwrap();
+    assert_eq!(got.files.len(), 1);
+    assert_eq!(got.files[0].articles.len(), 5);
+    assert_eq!(got.files[0].articles[1].state, ArticleState::Failed);
+}
+
+#[test]
+fn bad_status_row_does_not_block_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bad.db");
+    let j = job_with_files("J", 1, 1);
+    {
+        let s = Store::open(&path).unwrap();
+        s.insert_job(&j, InsertAt::Bottom).unwrap();
+    }
+    ::rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("UPDATE jobs SET status='Bogus', priority=42")
+        .unwrap();
+    let q = Store::open(&path).unwrap().load_queue().unwrap();
+    assert_eq!(q[0].status, JobStatus::Paused);
+    assert_eq!(q[0].priority, Priority::Normal);
+}
+
+#[test]
+fn reopen_without_checkpoint_recovers_wal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("w.db");
+    let s = Store::open(&path).unwrap();
+    s.insert_job(&job_with_files("J", 1, 10), InsertAt::Bottom)
+        .unwrap();
+    s.kv_set("k", "v").unwrap();
+    // Snapshot the files as a crash would leave them: db + WAL, no checkpoint, store still open.
+    let copy = dir.path().join("copy");
+    std::fs::create_dir(&copy).unwrap();
+    for entry in std::fs::read_dir(dir.path()).unwrap().flatten() {
+        if entry.file_type().unwrap().is_file() {
+            std::fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
+        }
+    }
+    let r = Store::open(copy.join("w.db")).unwrap();
+    assert_eq!(r.load_queue().unwrap()[0].files[0].articles.len(), 10);
+    assert_eq!(r.kv_get("k").unwrap().as_deref(), Some("v"));
+}
+
+#[test]
+fn concurrent_reader_sees_consistent_progress_while_writer_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path().join("p.db")).unwrap();
+    let j = job_with_files("J", 1, 2000);
+    let ids = s.insert_job(&j, InsertAt::Bottom).unwrap();
+    let w = {
+        let s = s.clone();
+        std::thread::spawn(move || {
+            for chunk in 0..20u32 {
+                let keys: Vec<ArticleRef> = (1..=100)
+                    .map(|n| ArticleRef {
+                        file: ids[0],
+                        number: chunk * 100 + n,
+                    })
+                    .collect();
+                s.mark_articles_done(&keys).unwrap();
+            }
+        })
+    };
+    let mut last = 0;
+    while !w.is_finished() {
+        let (pending, done, failed) = s.article_counts(&j.nzo_id).unwrap();
+        assert_eq!(pending + done + failed, 2000);
+        assert!(done >= last && done % 100 == 0, "batches are atomic");
+        last = done;
+    }
+    w.join().unwrap();
+    assert_eq!(s.article_counts(&j.nzo_id).unwrap(), (0, 2000, 0));
+}
+
+#[test]
+fn history_search_edge_cases() {
+    let s = mem();
+    for (i, n) in ["a.b", "100%_done", "x y", "", "^caret", "dollar$"]
+        .iter()
+        .enumerate()
+    {
+        s.history_add(&hist(&format!("n{i}"), n, JobStatus::Completed, i as i64))
+            .unwrap();
+    }
+    let count = |q: &str| {
+        s.history(&HistoryQuery {
+            search: Some(q.into()),
+            ..Default::default()
+        })
+        .unwrap()
+        .1
+    };
+    assert_eq!(count(""), 6);
+    assert_eq!(count("*"), 6);
+    assert_eq!(count("x*y"), 1);
+    assert_eq!(count("x  y"), 1);
+    assert_eq!(count("%"), 6); // a user-typed % stays a wildcard, as in sabnzbd
+    assert_eq!(count("^"), 6); // lone caret -> "%" prefix match
+    assert_eq!(count("$"), 6);
+    assert_eq!(count("^a"), 1);
+    assert_eq!(count("one$"), 1); // "100%_done"
+    assert_eq!(count("A.B"), 1); // ASCII case-insensitive
+}
+
+#[test]
+fn history_handles_huge_id_lists() {
+    let s = seeded_history();
+    let ids: Vec<NzoId> = (0..50_000)
+        .map(|i| NzoId::new(format!("id{i}")))
+        .chain([NzoId::new("n1")])
+        .collect();
+    let (rows, total) = s
+        .history(&HistoryQuery {
+            nzo_ids: ids,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!((rows.len(), total), (1, 1));
+}
+
+#[test]
+fn purge_failed_returns_paths_atomically() {
+    let s = seeded_history();
+    let mut f2 = hist("n8", "Show.Other", JobStatus::Failed, 500);
+    f2.path = "/inc/f2".into();
+    s.history_add(&f2).unwrap();
+    s.history_add(&hist("n9", "NoPath", JobStatus::Failed, 501))
+        .unwrap();
+    let mut paths = s.history_purge_failed(Some("^show"), true).unwrap();
+    paths.sort();
+    assert_eq!(paths, ["/inc/b", "/inc/f2"]);
+    let failed = |archive| {
+        s.history(&HistoryQuery {
+            failed_only: true,
+            archive,
+            ..Default::default()
+        })
+        .unwrap()
+        .1
+    };
+    assert_eq!((failed(false), failed(true)), (1, 2));
+    // delete mode also covers archived rows
+    let paths = s.history_purge_failed(None, false).unwrap();
+    assert_eq!(paths.len(), 2);
+    assert_eq!((failed(false), failed(true)), (0, 0));
+}
+
+#[test]
+fn many_servers_roundtrip() {
+    let s = mem();
+    let mut j = job_with_files("J", 1, 1);
+    j.files[0].articles[0].tried_servers = set(&[0, 1, 64, 100, 127]);
+    s.insert_job(&j, InsertAt::Bottom).unwrap();
+    let got = s.load_queue().unwrap();
+    assert_eq!(
+        got[0].files[0].articles[0].tried_servers,
+        set(&[0, 1, 64, 100, 127])
+    );
 }

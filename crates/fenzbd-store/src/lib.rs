@@ -35,6 +35,14 @@
 //! - Stats ([`stats`]): per-server per-day counters; day/week/month sums are derived.
 //! - KV ([`kv`]): typed misc state.
 //!
+//! # Recommended write pattern
+//!
+//! Keep **one writer task** in the engine that owns a [`ProgressBatch`] accumulator and flushes
+//! it every second or so (or every N articles) via [`Store::apply_progress`]. One transaction
+//! per flush is far cheaper than one per article, and `synchronous=FULL` is then affordable.
+//! Never call store methods from inside another store call's closure; the connections are
+//! plain mutexes and nesting `read` in `write` would deadlock.
+//!
 //! Timestamps are always passed in by the caller (unix seconds / local `YYYY-MM-DD` days), so
 //! behaviour is deterministic and the crate has no clock or timezone dependency.
 //!
@@ -51,12 +59,12 @@ pub mod stats;
 
 pub use db::{SCHEMA_VERSION, Store};
 pub use error::{Error, Result};
-pub use fenzbd_core::{JobStatus, NzoId, PostProcessing, Priority};
+pub use fenzbd_core::{JobStatus, NzoId, PostProcessing, Priority, ServerSet};
 pub use history::{HistoryQuery, HistorySizes, PurgeScope, Retention, convert_search};
 pub use model::{
     ArticleRecord, ArticleRef, ArticleState, FileId, FileRecord, FileState, HistoryRecord,
     JobRecord, RssItem, RssState, StageLog, new_nzo_id,
 };
-pub use queue::{InsertAt, JobProgress, ProgressBatch, server_bit};
+pub use queue::{InsertAt, JobProgress, ProgressBatch};
 pub use rss::{RSS_RETENTION_SECS, RssQuery};
 pub use stats::{Periods, QuotaState, ServerStats, StatDelta, StatsSummary};

@@ -11,9 +11,9 @@
 //! writer for reads too.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 use crate::error::{Error, Result};
 
@@ -38,22 +38,36 @@ pub struct Store {
 fn configure(conn: &Connection) -> Result<()> {
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     conn.pragma_update(None, "foreign_keys", true)?;
-    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    // FULL: progress is batched, so the extra fsync is cheap, and a power cut cannot
+    // lose a committed batch (WAL + NORMAL may).
+    conn.pragma_update(None, "synchronous", "FULL")?;
     conn.pragma_update(None, "temp_store", "MEMORY")?;
     Ok(())
 }
 
 fn migrate(conn: &mut Connection) -> Result<()> {
     let found: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if found > SCHEMA_VERSION {
-        return Err(Error::UnsupportedSchema {
-            found,
-            supported: SCHEMA_VERSION,
-        });
+    if found >= SCHEMA_VERSION {
+        if found > SCHEMA_VERSION {
+            return Err(Error::UnsupportedSchema {
+                found,
+                supported: SCHEMA_VERSION,
+            });
+        }
+        return Ok(());
     }
-    for (idx, sql) in MIGRATIONS.iter().enumerate().skip(found as usize) {
-        let version = idx as i64 + 1;
-        let tx = conn.transaction()?;
+    for (idx, sql) in MIGRATIONS
+        .iter()
+        .enumerate()
+        .skip(usize::try_from(found).unwrap_or(0))
+    {
+        let version = i64::try_from(idx + 1).unwrap_or(i64::MAX);
+        // IMMEDIATE so two processes opening the same new database serialise here.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if current >= version {
+            continue;
+        }
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", version)?;
         tx.commit()?;
@@ -70,12 +84,17 @@ impl Store {
             std::fs::create_dir_all(parent)?;
         }
         let mut writer = Connection::open(path)?;
+        // Timeout first, so a concurrent opener waits instead of failing on the WAL switch.
+        writer.busy_timeout(std::time::Duration::from_secs(5))?;
         // `journal_mode` returns a row, so it cannot go through `pragma_update`.
         writer.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
         configure(&writer)?;
         migrate(&mut writer)?;
-        let reader = Connection::open(path)?;
-        configure(&reader)?;
+        let reader = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        reader.busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(Self {
             inner: Arc::new(Inner {
                 writer: Mutex::new(writer),
@@ -104,24 +123,29 @@ impl Store {
 
     /// Run `f` with the writer connection. Use `conn.transaction()` inside for atomicity;
     /// an error return drops the transaction, rolling it back.
+    ///
+    /// Do not call another store method from inside `f`: the connections are guarded by
+    /// non-reentrant mutexes (and for in-memory stores reads share the writer), so nesting
+    /// `read` inside `write` deadlocks.
     pub(crate) fn write<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
-        let mut guard = self.inner.writer.lock().map_err(|_| Error::Poisoned)?;
+        let mut guard = lock(&self.inner.writer);
         f(&mut guard)
     }
 
-    /// Run `f` with the reader connection (or the writer for in-memory stores).
+    /// Run `f` with the reader connection (or the writer for in-memory stores). The same
+    /// no-nesting rule as [`Store::write`] applies.
     pub(crate) fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         match &self.inner.reader {
-            Some(r) => {
-                let guard = r.lock().map_err(|_| Error::Poisoned)?;
-                f(&guard)
-            }
-            None => {
-                let guard = self.inner.writer.lock().map_err(|_| Error::Poisoned)?;
-                f(&guard)
-            }
+            Some(r) => f(&lock(r)),
+            None => f(&lock(&self.inner.writer)),
         }
     }
+}
+
+/// Lock, recovering from poisoning: a panic in another thread cannot leave SQLite in a
+/// half-applied state (transactions roll back on drop), so continuing is safe.
+fn lock(m: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// `u64` -> SQLite integer (saturating at `i64::MAX`).
