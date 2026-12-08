@@ -149,6 +149,7 @@ fn fixture(dir: &Path, file: u32, parts: usize, part_len: usize) -> Fixture {
         job: JobKey(1),
         file,
         part_path: dir.join("__ADMIN__").join(format!("{file}.part")),
+        expected_size: Some(data.len() as u64),
     });
     let (mut ids, mut bodies, mut reqs) = (vec![], vec![], vec![]);
     for p in 0..parts {
@@ -209,12 +210,16 @@ async fn mock_with(fx: &Fixture) -> MockServer {
 }
 
 fn spec(idx: u16, server: &MockServer) -> ServerSpec {
+    spec_port(idx, server.addr().port())
+}
+
+fn spec_port(idx: u16, port: u16) -> ServerSpec {
     ServerSpec {
         idx: ServerIdx(idx),
         name: format!("srv{idx}"),
         display_name: format!("Server {idx}"),
         host: "127.0.0.1".into(),
-        port: server.addr().port(),
+        port,
         tls: false,
         tls_verify: TlsVerify::None,
         username: None,
@@ -572,6 +577,7 @@ async fn undecodable_and_crc_mismatch_and_stat() {
         job: JobKey(1),
         file: 0,
         part_path: dir.path().join("x.part"),
+        expected_size: None,
     });
     // Letters only: no yEnc escapes, so flipping a data byte is safe.
     let raw: Vec<u8> = (0..2_000).map(|i| b'A' + (i % 26) as u8).collect();
@@ -783,4 +789,193 @@ async fn tls_server() {
     dl.close_file(&fx.target).await.unwrap();
     assert_eq!(read(&fx.target.part_path), fx.data);
     dl.shutdown().await;
+}
+
+#[tokio::test]
+async fn hostile_part_ranges_are_rejected_and_nothing_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("h.part");
+    let target = |expected| {
+        Arc::new(FileTarget {
+            job: JobKey(1),
+            file: 0,
+            part_path: path.clone(),
+            expected_size: expected,
+        })
+    };
+    let data = vec![b'x'; 1_000];
+    let art = |begin: u64, size: u64| {
+        encode_part(&data, &EncodeOptions::new("h.bin").part(1, 2, begin, size))
+    };
+    let server = MockServer::builder()
+        // range ends past the claimed size
+        .article("past@t", art(10_000, 10_500))
+        // absurd size and offset (above the 1 TiB cap)
+        .article("huge@t", art(1 << 62, (1 << 62) + 1_000))
+        // consistent with its own header but beyond what the NZB says
+        .article("nzb@t", art(4_500, 100_000))
+        // fine
+        .article("ok@t", art(0, 1_000))
+        .build()
+        .await;
+    let work = TestWork::new();
+    work.push([
+        request("past@t", &target(None), 0, 0, false),
+        request("huge@t", &target(None), 0, 1, false),
+        request("nzb@t", &target(Some(5_000)), 0, 2, false),
+    ]);
+    let dl = Downloader::start(Arc::clone(&work), vec![spec(0, &server)], fast_opts());
+    wait_for("outcomes", || work.outcomes().len() >= 3).await;
+    for o in work.outcomes() {
+        assert_eq!(o.result, ArticleResult::Undecodable, "{:?}", o.key);
+    }
+    assert!(!path.exists(), "hostile articles must not touch the file");
+
+    // And a sane one still works, also with an `expected_size`.
+    work.push([request("ok@t", &target(Some(1_000)), 0, 3, false)]);
+    wait_for("ok", || work.outcomes().len() >= 4).await;
+    assert!(matches!(
+        work.outcomes()[3].result,
+        ArticleResult::Written {
+            offset: 0,
+            len: 1_000,
+            ..
+        }
+    ));
+    dl.shutdown().await;
+}
+
+#[tokio::test]
+async fn reconfigure_waits_for_old_server_before_replacement_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let fx = fixture(dir.path(), 0, 8, 2_000);
+    let mut b = MockServer::builder().latency(Duration::from_millis(300));
+    for (id, body) in fx.ids.iter().zip(&fx.bodies) {
+        b = b.article(id, body.clone());
+    }
+    let server = b.build().await;
+    let work = TestWork::new();
+    work.push(fx.reqs.clone());
+    let mut sp = spec(0, &server);
+    sp.connections = 1;
+    let dl = Downloader::start(Arc::clone(&work), vec![sp.clone()], fast_opts());
+    wait_for("connection", || {
+        dl.server_stats()[0].active_connections == 1
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    sp.pipelining = 3;
+    dl.reconfigure(vec![sp]);
+    wait_for("all articles", || work.all_done()).await;
+
+    // Every outcome of the old server (Cancelled) precedes any outcome of the new one.
+    let outcomes = work.outcomes();
+    let first_written = outcomes.iter().position(written).unwrap();
+    assert!(
+        outcomes[..first_written]
+            .iter()
+            .all(|o| o.result == ArticleResult::Cancelled)
+    );
+    assert!(
+        outcomes[first_written..]
+            .iter()
+            .all(|o| o.result != ArticleResult::Cancelled)
+    );
+    dl.close_file(&fx.target).await.unwrap();
+    assert_eq!(read(&fx.target.part_path), fx.data);
+    dl.shutdown().await;
+}
+
+// ---- login failures through a scripted raw server -------------------------------------
+
+/// Accepts connections, sends `greeting`, and (for a 200 greeting) answers `AUTHINFO` with
+/// 381 then `pass_reply`.
+async fn raw_server(greeting: &'static str, pass_reply: &'static str) -> u16 {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((sock, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let (rd, mut wr) = sock.into_split();
+                let _ = wr.write_all(format!("{greeting}\r\n").as_bytes()).await;
+                if !greeting.starts_with("200") {
+                    return;
+                }
+                let mut lines = BufReader::new(rd).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let reply = if line.starts_with("AUTHINFO USER") {
+                        "381 password please"
+                    } else if line.starts_with("AUTHINFO PASS") {
+                        pass_reply
+                    } else {
+                        "500 what"
+                    };
+                    let _ = wr.write_all(format!("{reply}\r\n").as_bytes()).await;
+                }
+            });
+        }
+    });
+    port
+}
+
+async fn login_events(
+    greeting: &'static str,
+    pass_reply: &'static str,
+    optional: bool,
+) -> (Vec<(ServerIdx, ServerEvent)>, ServerState) {
+    let dir = tempfile::tempdir().unwrap();
+    let fx = fixture(dir.path(), 0, 1, 1_000);
+    let port = raw_server(greeting, pass_reply).await;
+    let work = TestWork::new();
+    work.push(fx.reqs.clone());
+    let mut sp = spec_port(0, port);
+    sp.username = Some(Secret::new("u"));
+    sp.password = Some(Secret::new("p"));
+    sp.optional = optional;
+    sp.connections = 1;
+    let dl = Downloader::start(Arc::clone(&work), vec![sp], fast_opts());
+    // Wait until the first attempt has been answered (batch cancelled).
+    wait_for("first attempt", || !work.outcomes().is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let state = dl.server_stats()[0].state.clone();
+    let events = work.events();
+    dl.shutdown().await;
+    (events, state)
+}
+
+fn inactive_for(events: &[(ServerIdx, ServerEvent)]) -> Option<Duration> {
+    match events.first() {
+        Some((_, ServerEvent::Inactive { retry_after, .. })) => Some(*retry_after),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn nntp_too_many_and_simultaneous_ip_map_to_penalties() {
+    let ten = Some(Duration::from_secs(600));
+    // 400 greeting "too many": connection limit, not a fault.
+    let (ev, st) = login_events("400 Too many connections", "", false).await;
+    assert!(ev.is_empty(), "{ev:?}");
+    assert_eq!(st, ServerState::Active);
+    // ... but an optional server is deactivated.
+    let (ev, _) = login_events("400 Too many connections", "", true).await;
+    assert_eq!(inactive_for(&ev), ten);
+    // 481 "too many connections" at AUTHINFO PASS is also a connection limit.
+    let (ev, st) = login_events("200 hi", "481 too many connections", false).await;
+    assert!(ev.is_empty(), "{ev:?}");
+    assert_eq!(st, ServerState::Active);
+    // 482 "simultaneous IP" blocks the server for 10 minutes.
+    let (ev, st) = login_events("200 hi", "482 Simultaneous IP detected", false).await;
+    assert_eq!(inactive_for(&ev), ten);
+    assert!(matches!(st, ServerState::Inactive { .. }));
+    // 502 "simultaneous IP" greeting as well.
+    let (ev, _) = login_events("502 simultaneous ip", "", false).await;
+    assert_eq!(inactive_for(&ev), ten);
+    // Plain 481: bad credentials, 10 minutes.
+    let (ev, _) = login_events("200 hi", "481 nope", false).await;
+    assert_eq!(inactive_for(&ev), ten);
 }

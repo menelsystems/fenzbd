@@ -121,13 +121,15 @@ pub struct ServerLiveStats {
     pub state: ServerState,
 }
 
-type Spawner = Box<dyn Fn(ServerSpec) -> ServerRuntime + Send + Sync>;
+type Spawner = Box<dyn Fn(ServerSpec, Vec<CancellationToken>) -> ServerRuntime + Send + Sync>;
 
 /// Handle to the running downloader. Dropping it cancels all connection tasks; use
 /// [`Downloader::shutdown`] for a graceful stop.
 pub struct Downloader {
     spawn: Spawner,
     servers: Mutex<Vec<ServerRuntime>>,
+    /// Servers removed or replaced by `reconfigure`; awaited by `shutdown`.
+    retired: Mutex<Vec<ServerRuntime>>,
     root: CancellationToken,
     bucket: Arc<TokenBucket>,
     assembler: Arc<Assembler>,
@@ -192,11 +194,13 @@ impl Downloader {
             epoch: epoch.clone(),
         });
         let spawn_root = root.clone();
-        let spawn: Spawner = Box::new(move |spec| spawn_server(&shared, spec, &spawn_root));
-        let runtimes = servers.into_iter().map(&spawn).collect();
+        let spawn: Spawner =
+            Box::new(move |spec, after| spawn_server(&shared, spec, &spawn_root, &after));
+        let runtimes = servers.into_iter().map(|s| spawn(s, vec![])).collect();
         Downloader {
             spawn,
             servers: Mutex::new(runtimes),
+            retired: Mutex::default(),
             root,
             bucket,
             assembler,
@@ -210,22 +214,33 @@ impl Downloader {
         self.servers.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Apply a new server table. Servers are matched by `name`; an unchanged spec (including
-    /// its index) keeps its connections, everything else is stopped (in-flight articles
-    /// report `Cancelled`) and started fresh.
+    /// Apply a new server table. A server whose spec is identical to a running one (same
+    /// name, index and every other field) keeps its connections. Any other server is
+    /// stopped (its in-flight articles report `Cancelled`) and, if still present in the
+    /// new table, started fresh, but only once all stopped servers have fully exited so
+    /// stale outcomes can't be confused with the replacement's.
     pub fn reconfigure(&self, specs: Vec<ServerSpec>) {
         let mut servers = self.lock_servers();
         let mut old = std::mem::take(&mut *servers);
+        let mut fresh = Vec::new();
         for spec in specs {
             if let Some(pos) = old.iter().position(|s| s.ctx.spec == spec) {
                 servers.push(old.swap_remove(pos));
             } else {
-                servers.push((self.spawn)(spec));
+                fresh.push(spec);
             }
         }
-        for gone in old {
+        let stopped: Vec<CancellationToken> = old.iter().map(|s| s.ctx.stopped.clone()).collect();
+        for gone in &old {
             gone.ctx.cancel.cancel();
         }
+        for spec in fresh {
+            servers.push((self.spawn)(spec, stopped.clone()));
+        }
+        // Keep the handles so `shutdown` can await them (and drop finished ones).
+        let mut retired = self.retired.lock().unwrap_or_else(PoisonError::into_inner);
+        retired.retain(|r| !r.ctx.stopped.is_cancelled());
+        retired.extend(old);
     }
 
     /// Limit total download speed in bytes per second; `None` removes the limit.
@@ -265,7 +280,8 @@ impl Downloader {
     /// writes to finish and for every outcome to be reported.
     pub async fn shutdown(self) {
         self.root.cancel();
-        let runtimes = std::mem::take(&mut *self.lock_servers());
+        let mut runtimes = std::mem::take(&mut *self.lock_servers());
+        runtimes.append(&mut self.retired.lock().unwrap_or_else(PoisonError::into_inner));
         for rt in runtimes {
             for t in rt.tasks {
                 let _ = t.await;

@@ -1,10 +1,12 @@
 //! Per-server state and the connection task loop.
 
+use std::collections::HashSet;
 use std::future::pending;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use fenzbd_core::ArticleKey;
 use fenzbd_core::work::{
     ArticleOutcome, ArticleRequest, ArticleResult, FirstArticleInfo, ServerEvent, ServerSpec,
     TlsVerify, WorkSource,
@@ -34,6 +36,8 @@ const REQUIRED_RESUME: Duration = Duration::from_secs(300);
 /// Largest reconnect backoff, unless the configured base delay is larger.
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 /// The first 16 KiB of a file's first article are hashed for par2 matching.
+/// Largest file size an article may claim (1 TiB).
+const MAX_FILE_SIZE: u64 = 1 << 40;
 const MD5_PREFIX: usize = 16 * 1024;
 
 /// State shared by all servers and connection tasks.
@@ -69,6 +73,10 @@ pub(crate) struct ServerCtx {
     bad_cons: AtomicU32,
     gate: Mutex<Gate>,
     kick: watch::Sender<u64>,
+    /// Number of connection tasks still alive.
+    running: AtomicUsize,
+    /// Cancelled once every connection task of this server has exited.
+    pub(crate) stopped: CancellationToken,
 }
 
 impl ServerCtx {
@@ -82,6 +90,8 @@ impl ServerCtx {
             bad_cons: AtomicU32::new(0),
             gate: Mutex::default(),
             kick: watch::channel(0).0,
+            running: AtomicUsize::new(0),
+            stopped: CancellationToken::new(),
         }
     }
 
@@ -186,6 +196,7 @@ pub(crate) fn spawn_server<W: WorkSource>(
     sh: &Arc<Shared<W>>,
     spec: ServerSpec,
     root: &CancellationToken,
+    predecessors: &[CancellationToken],
 ) -> ServerRuntime {
     let limiter = Arc::new(ServerLimiter {
         bucket: Arc::clone(&sh.bucket),
@@ -201,14 +212,39 @@ pub(crate) fn spawn_server<W: WorkSource>(
                 "bind_ip is not supported by the NNTP client yet; ignoring"
             );
         }
+        ctx.running
+            .store(usize::from(ctx.spec.connections), Ordering::SeqCst);
         for _ in 0..ctx.spec.connections {
-            tasks.push(tokio::spawn(run_connection(
-                Arc::clone(sh),
-                Arc::clone(&ctx),
-            )));
+            let sh = Arc::clone(sh);
+            let ctx = Arc::clone(&ctx);
+            let preds = predecessors.to_vec();
+            tasks.push(tokio::spawn(async move {
+                let _exit = ExitGuard(Arc::clone(&ctx));
+                // Replacements start only after the servers they replace are fully
+                // stopped, so a stale `Cancelled` can never hit a freshly dispatched article.
+                for p in &preds {
+                    tokio::select! {
+                        () = p.cancelled() => {}
+                        () = ctx.cancel.cancelled() => return,
+                    }
+                }
+                run_connection(sh, ctx).await;
+            }));
         }
+    } else {
+        ctx.stopped.cancel();
     }
     ServerRuntime { ctx, tasks }
+}
+
+struct ExitGuard(Arc<ServerCtx>);
+
+impl Drop for ExitGuard {
+    fn drop(&mut self) {
+        if self.0.running.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.0.stopped.cancel();
+        }
+    }
 }
 
 // ---- interruption ------------------------------------------------------------------
@@ -289,24 +325,60 @@ fn connect_options(ctx: &ServerCtx) -> ConnectOptions {
     o
 }
 
-fn report<W>(
-    sh: &Shared<W>,
-    ctx: &ServerCtx,
-    req: &ArticleRequest,
-    result: ArticleResult,
-    wire: u64,
-) {
-    let _ = sh.reporter.send(ArticleOutcome {
-        key: req.key,
-        server: ctx.spec.idx,
-        result,
-        wire_bytes: wire,
-    });
+/// Tracks which requests of a batch still owe an outcome. Anything left when it drops (a
+/// panic or an early return bug) is reported `ConnectionFailed`, so the engine never loses
+/// an article.
+struct Batch<'a, W> {
+    sh: &'a Shared<W>,
+    ctx: &'a ServerCtx,
+    pending: Mutex<HashSet<ArticleKey>>,
 }
 
-fn report_all<W>(sh: &Shared<W>, ctx: &ServerCtx, reqs: &[ArticleRequest], result: &ArticleResult) {
-    for r in reqs {
-        report(sh, ctx, r, result.clone(), 0);
+impl<'a, W> Batch<'a, W> {
+    fn new(sh: &'a Shared<W>, ctx: &'a ServerCtx, reqs: &[ArticleRequest]) -> Self {
+        Self {
+            sh,
+            ctx,
+            pending: Mutex::new(reqs.iter().map(|r| r.key).collect()),
+        }
+    }
+
+    fn pending(&self) -> std::sync::MutexGuard<'_, HashSet<ArticleKey>> {
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn send(&self, key: ArticleKey, result: ArticleResult, wire: u64) {
+        let _ = self.sh.reporter.send(ArticleOutcome {
+            key,
+            server: self.ctx.spec.idx,
+            result,
+            wire_bytes: wire,
+        });
+    }
+
+    fn report(&self, req: &ArticleRequest, result: ArticleResult, wire: u64) {
+        self.pending().remove(&req.key);
+        self.send(req.key, result, wire);
+    }
+
+    fn report_all(&self, reqs: &[ArticleRequest], result: &ArticleResult) {
+        for r in reqs {
+            self.report(r, result.clone(), 0);
+        }
+    }
+
+    /// The outcome will be reported by a spawned write task.
+    fn handed_off(&self, key: ArticleKey) {
+        self.pending().remove(&key);
+    }
+}
+
+impl<W> Drop for Batch<'_, W> {
+    fn drop(&mut self) {
+        let left: Vec<ArticleKey> = self.pending().drain().collect();
+        for key in left {
+            self.send(key, ArticleResult::ConnectionFailed, 0);
+        }
     }
 }
 
@@ -427,7 +499,11 @@ async fn run_connection<W: WorkSource>(sh: Arc<Shared<W>>, ctx: Arc<ServerCtx>) 
             continue;
         }
 
-        let batch = sh.work.next_batch(idx, max).await;
+        // Dropping `next_batch` on shutdown is acceptable: the engine is going away too.
+        let batch = tokio::select! {
+            b = sh.work.next_batch(idx, max) => b,
+            () = ctx.cancel.cancelled() => break,
+        };
         if batch.is_empty() {
             let has_conn = conn.is_some();
             let idle = sh.opts.idle_disconnect.saturating_sub(idle_since.elapsed());
@@ -445,7 +521,17 @@ async fn run_connection<W: WorkSource>(sh: Arc<Shared<W>>, ctx: Arc<ServerCtx>) 
             continue;
         }
 
+        // Signals raised while `next_batch` was running concern the previous state, not
+        // this batch (an idle connection, in contrast, must still honour them).
+        sig.epoch.borrow_and_update();
+        sig.kick.borrow_and_update();
         idle_since = Instant::now();
+        let guard = Batch::new(&sh, &ctx, &batch);
+        if ctx.inactive_remaining().is_some() {
+            guard.report_all(&batch, &ArticleResult::Cancelled);
+            conn = None;
+            continue;
+        }
         if conn.is_none() {
             let opts = connect_options(&ctx);
             let attempt = tokio::select! {
@@ -454,7 +540,7 @@ async fn run_connection<W: WorkSource>(sh: Arc<Shared<W>>, ctx: Arc<ServerCtx>) 
             };
             match attempt {
                 Err(stop) => {
-                    report_all(&sh, &ctx, &batch, &ArticleResult::Cancelled);
+                    guard.report_all(&batch, &ArticleResult::Cancelled);
                     if stop == Stop::Shutdown {
                         break;
                     }
@@ -462,7 +548,7 @@ async fn run_connection<W: WorkSource>(sh: Arc<Shared<W>>, ctx: Arc<ServerCtx>) 
                 }
                 Ok(Err(e)) => {
                     // Nothing was sent: the articles are not at fault.
-                    report_all(&sh, &ctx, &batch, &ArticleResult::Cancelled);
+                    guard.report_all(&batch, &ArticleResult::Cancelled);
                     failures += 1;
                     let backoff = on_connect_error(&sh, &ctx, &e, failures);
                     if !backoff.is_zero() && sig.sleep(backoff).await == Some(Stop::Shutdown) {
@@ -485,11 +571,10 @@ async fn run_connection<W: WorkSource>(sh: Arc<Shared<W>>, ctx: Arc<ServerCtx>) 
         }
 
         let Some(live) = conn.as_mut() else { continue };
-        match process_batch(&sh, &ctx, &mut sig, live, batch).await {
+        match process_batch(&sh, &ctx, &mut sig, live, &guard, batch).await {
             BatchEnd::Done => {}
             BatchEnd::Stopped(Stop::Shutdown) => break,
-            BatchEnd::Stopped(Stop::Disconnect) => conn = None,
-            BatchEnd::Stopped(Stop::Gate) => {}
+            BatchEnd::Stopped(Stop::Disconnect | Stop::Gate) => conn = None,
             BatchEnd::Broken { progressed } => {
                 conn = None;
                 failures = if progressed { 1 } else { failures + 1 };
@@ -515,18 +600,19 @@ async fn process_batch<W: WorkSource>(
     ctx: &Arc<ServerCtx>,
     sig: &mut Signals,
     live: &mut Live,
+    b: &Batch<'_, W>,
     batch: Vec<ArticleRequest>,
 ) -> BatchEnd {
     let (stats, bodies): (Vec<_>, Vec<_>) = batch.into_iter().partition(|r| r.stat_only);
     let mut progressed = false;
     let fail = |reqs: &[ArticleRequest], rest: &[ArticleRequest]| {
-        report_all(sh, ctx, reqs, &ArticleResult::ConnectionFailed);
-        report_all(sh, ctx, rest, &ArticleResult::ConnectionFailed);
+        b.report_all(reqs, &ArticleResult::ConnectionFailed);
+        b.report_all(rest, &ArticleResult::ConnectionFailed);
     };
 
     for (i, req) in stats.iter().enumerate() {
         let Ok(id) = MessageId::new(&*req.message_id) else {
-            report(sh, ctx, req, ArticleResult::Undecodable, 0);
+            b.report(req, ArticleResult::Undecodable, 0);
             continue;
         };
         let r = tokio::select! {
@@ -535,19 +621,19 @@ async fn process_batch<W: WorkSource>(
         };
         match r {
             Err(stop) => {
-                report_all(sh, ctx, &stats[i..], &ArticleResult::Cancelled);
-                report_all(sh, ctx, &bodies, &ArticleResult::Cancelled);
+                b.report_all(&stats[i..], &ArticleResult::Cancelled);
+                b.report_all(&bodies, &ArticleResult::Cancelled);
                 return BatchEnd::Stopped(stop);
             }
             Ok(Ok(())) => {
                 progressed = true;
                 ctx.bad_cons.store(0, Ordering::Relaxed);
-                report(sh, ctx, req, ArticleResult::Exists, 0);
+                b.report(req, ArticleResult::Exists, 0);
             }
             Ok(Err(ArticleError::NotFound)) => {
                 progressed = true;
                 ctx.bad_cons.store(0, Ordering::Relaxed);
-                report(sh, ctx, req, ArticleResult::NotFound, 0);
+                b.report(req, ArticleResult::NotFound, 0);
             }
             Ok(Err(_)) => {
                 fail(&stats[i..], &bodies);
@@ -560,7 +646,7 @@ async fn process_batch<W: WorkSource>(
     for req in bodies {
         match MessageId::new(&*req.message_id) {
             Ok(id) => valid.push((req, id)),
-            Err(_) => report(sh, ctx, &req, ArticleResult::Undecodable, 0),
+            Err(_) => b.report(&req, ArticleResult::Undecodable, 0),
         }
     }
     if valid.is_empty() {
@@ -579,7 +665,7 @@ async fn process_batch<W: WorkSource>(
         let result = match step {
             Err(stop) => {
                 drop(pipe);
-                report_all(sh, ctx, &reqs[i..], &ArticleResult::Cancelled);
+                b.report_all(&reqs[i..], &ArticleResult::Cancelled);
                 return BatchEnd::Stopped(stop);
             }
             Ok(None) => break,
@@ -588,30 +674,30 @@ async fn process_batch<W: WorkSource>(
         let Some(req) = reqs.get(i) else { break };
         i += 1;
         match result {
-            Ok(body) => match handle_body(sh, ctx, sig, req, body.as_bytes()).await {
+            Ok(body) => match handle_body(sh, ctx, b, sig, req, body.as_bytes()).await {
                 Handled::Reported => progressed = true,
                 Handled::Stopped(stop) => {
                     drop(pipe);
-                    report_all(sh, ctx, &reqs[i - 1..], &ArticleResult::Cancelled);
+                    b.report_all(&reqs[i - 1..], &ArticleResult::Cancelled);
                     return BatchEnd::Stopped(stop);
                 }
             },
             Err(ArticleError::NotFound) => {
                 progressed = true;
                 ctx.bad_cons.store(0, Ordering::Relaxed);
-                report(sh, ctx, req, ArticleResult::NotFound, 0);
+                b.report(req, ArticleResult::NotFound, 0);
             }
             Err(e) if e.is_connection_fatal() || matches!(e, ArticleError::AuthRequired { .. }) => {
                 drop(pipe);
-                report_all(sh, ctx, &reqs[i - 1..], &ArticleResult::ConnectionFailed);
+                b.report_all(&reqs[i - 1..], &ArticleResult::ConnectionFailed);
                 return BatchEnd::Broken { progressed };
             }
-            Err(_) => report(sh, ctx, req, ArticleResult::ConnectionFailed, 0),
+            Err(_) => b.report(req, ArticleResult::ConnectionFailed, 0),
         }
     }
     drop(pipe);
     if i < reqs.len() {
-        report_all(sh, ctx, &reqs[i..], &ArticleResult::ConnectionFailed);
+        b.report_all(&reqs[i..], &ArticleResult::ConnectionFailed);
         return BatchEnd::Broken { progressed };
     }
     BatchEnd::Done
@@ -622,6 +708,7 @@ async fn process_batch<W: WorkSource>(
 async fn handle_body<W: WorkSource>(
     sh: &Arc<Shared<W>>,
     ctx: &Arc<ServerCtx>,
+    b: &Batch<'_, W>,
     sig: &mut Signals,
     req: &ArticleRequest,
     body: &[u8],
@@ -634,16 +721,28 @@ async fn handle_body<W: WorkSource>(
         Ok(info) => info,
         Err(e) => {
             tracing::debug!(message_id = %req.message_id, error = %e, "undecodable article");
-            report(sh, ctx, req, ArticleResult::Undecodable, wire);
+            b.report(req, ArticleResult::Undecodable, wire);
             return Handled::Reported;
         }
     };
+    // The article chooses its own offset; never trust it beyond what the NZB and the
+    // yEnc header agree on. No size, an absurd size, or a range past the end of the file
+    // is unusable (sabnzbd drops out-of-range parts too).
     let offset = info.offset();
-    if let Some(size) = info.header.size
-        && offset + data.len() as u64 > size
-    {
-        // Claims to lie beyond the end of the file: unusable (sabnzbd drops it too).
-        report(sh, ctx, req, ArticleResult::Undecodable, wire);
+    let bound = match (info.header.size, req.target.expected_size) {
+        (Some(s), Some(e)) => Some(s.min(e)),
+        (Some(s), None) => Some(s),
+        (None, _) => None,
+    };
+    let in_range = bound.is_some_and(|bound| {
+        bound <= MAX_FILE_SIZE
+            && offset
+                .checked_add(data.len() as u64)
+                .is_some_and(|end| end <= bound)
+    });
+    if !in_range {
+        tracing::debug!(message_id = %req.message_id, offset, "article range outside file");
+        b.report(req, ArticleResult::Undecodable, wire);
         return Handled::Reported;
     }
     ctx.bad_cons.store(0, Ordering::Relaxed);
@@ -679,9 +778,9 @@ async fn handle_body<W: WorkSource>(
     let target = Arc::clone(&req.target);
     let key = req.key;
     let server = ctx.spec.idx;
+    b.handed_off(key);
     tokio::spawn(async move {
         let res = asm.write(target.part_path.clone(), offset, data).await;
-        drop(permit);
         let result = match res {
             Ok(()) => ArticleResult::Written {
                 offset,
@@ -701,6 +800,9 @@ async fn handle_body<W: WorkSource>(
             result,
             wire_bytes: wire,
         });
+        // Only now free the budget: `Downloader::shutdown` waits for all permits, so the
+        // outcome is guaranteed to be queued before the reporter is closed.
+        drop(permit);
     });
     Handled::Reported
 }

@@ -1,6 +1,6 @@
 //! Positional writes into sparse `.part` files with a bounded handle cache and a byte budget.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -43,9 +43,18 @@ pub(crate) fn is_disk_full(e: &io::Error) -> bool {
     }
 }
 
+/// How many closed paths are remembered (to refuse late writes).
+const MAX_TOMBSTONES: usize = 8192;
+
 #[derive(Debug, Default)]
 struct HandleCache {
-    map: HashMap<PathBuf, (Arc<File>, u64)>,
+    open: HashMap<PathBuf, (Arc<File>, u64)>,
+    /// Files this assembler has created (and not closed): reopening after an LRU eviction
+    /// must not create them again.
+    created: HashSet<PathBuf>,
+    /// Recently closed files: late writes fail instead of resurrecting them.
+    closed: HashSet<PathBuf>,
+    closed_order: VecDeque<PathBuf>,
     tick: u64,
 }
 
@@ -97,39 +106,61 @@ impl Assembler {
         Arc::clone(&self.budget).acquire_many_owned(n).await
     }
 
-    /// Wait until every outstanding write has finished (all permits are free).
+    /// Wait until every outstanding write has finished (all permits are free). Only call
+    /// this once nothing acquires permits any more (producers stopped); it would otherwise
+    /// race with them for the budget.
     pub(crate) async fn drain(&self) {
         let _ = self.budget.acquire_many(self.budget_bytes).await;
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, HandleCache> {
+        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Cached handle for `path`. The file is created (with parents) only by the first write
+    /// to a path; later reopenings and writes after `close` never create anything.
+    /// Blocking IO happens outside the cache lock.
     fn handle(&self, path: &Path) -> io::Result<Arc<File>> {
-        let mut c = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        c.tick += 1;
-        let tick = c.tick;
-        if let Some((f, t)) = c.map.get_mut(path) {
-            *t = tick;
-            return Ok(Arc::clone(f));
-        }
-        if let Some(parent) = path.parent() {
+        let create = {
+            let mut c = self.lock();
+            c.tick += 1;
+            let tick = c.tick;
+            if let Some((f, t)) = c.open.get_mut(path) {
+                *t = tick;
+                return Ok(Arc::clone(f));
+            }
+            !c.created.contains(path) && !c.closed.contains(path)
+        };
+        if create && let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let f = Arc::new(
             OpenOptions::new()
-                .create(true)
+                .create(create)
                 .write(true)
                 .truncate(false)
                 .open(path)?,
         );
-        if c.map.len() >= self.max_open
+        let mut c = self.lock();
+        let tick = c.tick;
+        if let Some((existing, t)) = c.open.get_mut(path) {
+            // Lost a race with another writer of the same file; share its handle.
+            *t = tick;
+            return Ok(Arc::clone(existing));
+        }
+        if create {
+            c.created.insert(path.to_path_buf());
+        }
+        if c.open.len() >= self.max_open
             && let Some(oldest) = c
-                .map
+                .open
                 .iter()
                 .min_by_key(|(_, (_, t))| *t)
                 .map(|(p, _)| p.clone())
         {
-            c.map.remove(&oldest);
+            c.open.remove(&oldest);
         }
-        c.map.insert(path.to_path_buf(), (Arc::clone(&f), tick));
+        c.open.insert(path.to_path_buf(), (Arc::clone(&f), tick));
         Ok(f)
     }
 
@@ -156,17 +187,24 @@ impl Assembler {
         })
     }
 
-    /// Flush, fsync and forget the handle for `path`.
+    /// Flush, fsync and forget the handle for `path`. Afterwards writes to `path` fail with
+    /// `NotFound` rather than recreating it.
     pub(crate) async fn close(self: &Arc<Self>, path: PathBuf) -> io::Result<()> {
         let this = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
-            let cached = this
-                .cache
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .map
-                .remove(&path)
-                .map(|(f, _)| f);
+            let cached = {
+                let mut c = this.lock();
+                c.created.remove(&path);
+                if c.closed.insert(path.clone()) {
+                    c.closed_order.push_back(path.clone());
+                    if c.closed_order.len() > MAX_TOMBSTONES
+                        && let Some(old) = c.closed_order.pop_front()
+                    {
+                        c.closed.remove(&old);
+                    }
+                }
+                c.open.remove(&path).map(|(f, _)| f)
+            };
             let f = match cached {
                 Some(f) => f,
                 None => match OpenOptions::new().write(true).open(&path) {
@@ -183,11 +221,7 @@ impl Assembler {
 
     #[cfg(test)]
     fn open_handles(&self) -> usize {
-        self.cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .map
-            .len()
+        self.lock().open.len()
     }
 }
 
@@ -210,6 +244,25 @@ mod tests {
         asm.close(p("a")).await.unwrap();
         assert_eq!(std::fs::read(p("a")).unwrap(), b"helloworld!");
         asm.close(p("missing")).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn no_resurrection_after_close_or_eviction() {
+        let dir = tempfile::tempdir().unwrap();
+        let asm = Arc::new(Assembler::new(1 << 20, 1));
+        let a = dir.path().join("d").join("a");
+        let b = dir.path().join("d").join("b");
+        asm.write(a.clone(), 0, b"1".to_vec()).await.unwrap();
+        asm.write(b.clone(), 0, b"2".to_vec()).await.unwrap(); // evicts `a`
+        std::fs::remove_file(&a).unwrap();
+        // Reopening an evicted file must not recreate it.
+        assert!(asm.write(a.clone(), 0, b"x".to_vec()).await.is_err());
+        // Nor after close.
+        asm.close(b.clone()).await.unwrap();
+        std::fs::remove_dir_all(dir.path().join("d")).unwrap();
+        let err = asm.write(b.clone(), 0, b"x".to_vec()).await.unwrap_err();
+        assert!(!err.disk_full);
+        assert!(!dir.path().join("d").exists());
     }
 
     #[test]
