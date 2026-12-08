@@ -441,7 +441,6 @@ version = "0.1.0"
 name = "fenzbd-engine"
 version = "0.1.0"
 dependencies = [
- "bytes",
  "chrono",
  "crc32fast",
  "fenzbd-core",
@@ -450,7 +449,6 @@ dependencies = [
  "fenzbd-store",
  "flate2",
  "fs4",
- "md-5 0.11.0",
  "serde",
  "serde_json",
  "tempfile",

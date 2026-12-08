@@ -10,19 +10,10 @@ rust-version = "1.88"
 repository = "https://github.com/menelsystems/fenzbd"
 
 [workspace.dependencies]
-# internal
-fenzbd-yenc = { path = "crates/fenzbd-yenc" }
-fenzbd-nntp = { path = "crates/fenzbd-nntp" }
 fenzbd-nzb = { path = "crates/fenzbd-nzb" }
 fenzbd-par2 = { path = "crates/fenzbd-par2" }
-fenzbd-archive = { path = "crates/fenzbd-archive" }
-fenzbd-config = { path = "crates/fenzbd-config" }
-fenzbd-sorting = { path = "crates/fenzbd-sorting" }
 fenzbd-store = { path = "crates/fenzbd-store" }
 fenzbd-core = { path = "crates/fenzbd-core" }
-fenzbd-services = { path = "crates/fenzbd-services" }
-fenzbd-api = { path = "crates/fenzbd-api" }
-fenzbd-testkit = { path = "crates/fenzbd-testkit" }
 
 # shared external deps (add more here rather than pinning per-crate)
 bytes = "1"

@@ -102,9 +102,9 @@ impl Par2Name {
                 && a.chars().all(|c| c.is_ascii_digit())
                 && b.chars().all(|c| c.is_ascii_digit())
             {
-                let blocks = if a.is_empty() || b.is_empty() {
-                    // `vol-01` / `vol01-`: count unknown from the name; assume one.
-                    b.parse().ok().or_else(|| a.parse().ok()).map(|_| 1)
+                // `vol-01` / `vol01-`: the count is unknown from the name; assume one.
+                let blocks: Option<u32> = if a.is_empty() || b.is_empty() {
+                    Some(1)
                 } else {
                     b.parse().ok()
                 };

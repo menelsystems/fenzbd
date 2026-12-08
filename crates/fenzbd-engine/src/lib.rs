@@ -1,1 +1,11 @@
-//! Placeholder; see docs/design/core.md.
+//! WIP
+pub mod clock;
+pub mod config;
+pub(crate) mod format;
+pub(crate) mod model;
+pub(crate) mod naming;
+pub(crate) mod par2;
+pub(crate) mod queue;
+pub(crate) mod dispatch;
+#[cfg(test)]
+pub(crate) mod testutil;
