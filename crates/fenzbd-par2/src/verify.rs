@@ -16,9 +16,9 @@
 //! can sensibly be: the aligned position in a target, right after the preceding
 //! slice of the same file, and at the start and end of each source.
 
-use crate::crc::{RollingCrc, crc32, crc32_zero_unpad};
+use crate::crc::{RollingCrc, crc32_zero_unpad};
 use crate::error::{IoContext, Result};
-use crate::io::Source;
+use crate::io::{Source, sat_usize};
 use crate::packet::{HASH16K_LEN, Md5Hash};
 use crate::progress::{Progress, ProgressEvent, Stage, check_cancel};
 use crate::set::RecoverySet;
@@ -246,8 +246,14 @@ struct Found {
 }
 
 const FILTER_BITS: u32 = 22;
-const BATCH_BYTES: u64 = 32 * 1024 * 1024;
+const BATCH_BYTES: u64 = 8 * 1024 * 1024;
 const ROLL_CHUNK: u64 = 4 * 1024 * 1024;
+/// Slices up to this size are checked from an in-memory batch.
+const IN_MEMORY_SLICE: u64 = 1024 * 1024;
+/// Windows hashed in parallel per batch when slices are large.
+const DISK_BATCH_WINDOWS: u64 = 16;
+const HASH_CHUNK: usize = 1024 * 1024;
+const CURSOR_CHUNK: usize = 1024 * 1024;
 
 pub(crate) struct Ctx<'a> {
     set: &'a RecoverySet,
@@ -331,24 +337,11 @@ impl<'a> Ctx<'a> {
         &self.set.files[key.0 as usize].slices[key.1 as usize].md5
     }
 
-    fn padded_md5(&self, data: &[u8]) -> Md5Hash {
-        let mut h = Md5::new();
-        h.update(data);
-        let mut remaining = self.slice - data.len() as u64;
-        let zeros = [0u8; 4096];
-        while remaining > 0 {
-            let n = remaining.min(zeros.len() as u64) as usize;
-            h.update(&zeros[..n]);
-            remaining -= n as u64;
-        }
-        h.finalize().into()
-    }
-
     /// Check whether `data` (exactly the slice's data length) is slice `key`.
-    fn is_slice(&self, key: Key, data: &[u8]) -> bool {
-        data.len() as u64 == self.slice_len(key)
-            && crc32(data) == self.data_crc[key.0 as usize][key.1 as usize]
-            && self.padded_md5(data) == *self.md5_of(key)
+    fn is_slice(&self, key: Key, data: &Span<'_>) -> Result<bool> {
+        Ok(data.len() == self.slice_len(key)
+            && data.crc()? == self.data_crc[key.0 as usize][key.1 as usize]
+            && data.padded_md5(self.slice)? == *self.md5_of(key))
     }
 
     #[inline]
@@ -358,9 +351,10 @@ impl<'a> Ctx<'a> {
     }
 
     /// Any full slice matching a full window with known `crc`.
-    fn match_full(&self, crc: u32, data: &[u8], prefer: Option<Key>) -> Option<Key> {
-        let cands = self.full.get(&crc)?;
-        let mut md5: Option<Md5Hash> = None;
+    fn match_full(&self, crc: u32, data: &Span<'_>, prefer: Option<Key>) -> Result<Option<Key>> {
+        let Some(cands) = self.full.get(&crc) else {
+            return Ok(None);
+        };
         let mut order: Vec<Key> = Vec::with_capacity(cands.len());
         if let Some(p) = prefer
             && cands.contains(&p)
@@ -368,20 +362,17 @@ impl<'a> Ctx<'a> {
             order.push(p);
         }
         order.extend(cands.iter().copied().filter(|k| Some(*k) != prefer));
-        for key in order {
-            let m = *md5.get_or_insert_with(|| self.padded_md5(data));
-            if m == *self.md5_of(key) {
-                return Some(key);
-            }
-        }
-        None
+        let md5 = data.padded_md5(self.slice)?;
+        Ok(order.into_iter().find(|k| *self.md5_of(*k) == md5))
     }
 
     /// Any short final slice equal to `data` exactly.
-    fn match_tail(&self, data: &[u8]) -> Option<Key> {
-        let cands = self.tails.get(&(data.len() as u64, crc32(data)))?;
-        let md5 = self.padded_md5(data);
-        cands.iter().copied().find(|k| *self.md5_of(*k) == md5)
+    fn match_tail(&self, data: &Span<'_>) -> Result<Option<Key>> {
+        let Some(cands) = self.tails.get(&(data.len(), data.crc()?)) else {
+            return Ok(None);
+        };
+        let md5 = data.padded_md5(self.slice)?;
+        Ok(cands.iter().copied().find(|k| *self.md5_of(*k) == md5))
     }
 
     /// The tail slice that follows `key` in its file, if the next slice is short.
@@ -396,31 +387,38 @@ impl<'a> Ctx<'a> {
     fn check_aligned(
         &self,
         k: u64,
-        data: &[u8],
+        data: &Span<'_>,
         target: Option<usize>,
         known: Option<&[Option<bool>]>,
-    ) -> Option<Key> {
+    ) -> Result<Option<Key>> {
         let expected = target.and_then(|t| {
             let f = &self.set.files[t];
-            (f.recoverable && (k as usize) < f.slices.len()).then_some((t as u32, k as u32))
+            (f.recoverable && k < f.slices.len() as u64).then_some((t as u32, k as u32))
         });
         if let Some(e) = expected {
-            match known.and_then(|kb| kb.get(k as usize).copied().flatten()) {
-                Some(true) => return Some(e),
-                Some(false) => return None,
+            let flag = known.and_then(|kb| {
+                usize::try_from(k)
+                    .ok()
+                    .and_then(|k| kb.get(k))
+                    .copied()
+                    .flatten()
+            });
+            match flag {
+                Some(true) => return Ok(Some(e)),
+                Some(false) => return Ok(None),
                 None => {}
             }
-            let len = self.slice_len(e) as usize;
-            if data.len() >= len && self.is_slice(e, &data[..len]) {
-                return Some(e);
+            let len = self.slice_len(e);
+            if data.len() >= len && self.is_slice(e, &data.prefix(len))? {
+                return Ok(Some(e));
             }
         }
-        if data.len() as u64 == self.slice {
-            let crc = crc32(data);
+        if data.len() == self.slice {
+            let crc = data.crc()?;
             if self.filter_hit(crc) {
                 return self.match_full(crc, data, expected);
             }
-            None
+            Ok(None)
         } else {
             self.match_tail(data)
         }
@@ -438,42 +436,65 @@ impl<'a> Ctx<'a> {
         let s = self.slice;
         let len = src.len();
         let windows = len.div_ceil(s);
-        let mut matched = vec![false; windows as usize];
+        let mut matched = vec![false; sat_usize(windows)];
         let mut found = Vec::new();
 
-        // Phase 1: aligned windows, in parallel batches.
-        let per_batch = (BATCH_BYTES / s).max(1);
+        // Phase 1: aligned windows, in parallel batches. Small slices are read
+        // a batch at a time; large ones are hashed straight from disk in
+        // bounded chunks, so no slice-sized buffer is ever allocated.
+        let in_memory = s <= IN_MEMORY_SLICE;
+        let per_batch = if in_memory {
+            (BATCH_BYTES / s).max(1)
+        } else {
+            DISK_BATCH_WINDOWS
+        };
+        let known_good = |k: u64| {
+            known.is_some_and(|kb| {
+                usize::try_from(k).ok().and_then(|k| kb.get(k)) == Some(&Some(true))
+            })
+        };
         let mut buf = Vec::new();
         let mut k0 = 0u64;
         while k0 < windows {
             check_cancel(progress)?;
             let k1 = (k0 + per_batch).min(windows);
-            let all_known_good = target.is_some()
-                && known
-                    .is_some_and(|kb| (k0..k1).all(|k| kb.get(k as usize) == Some(&Some(true))))
-                && target.is_some_and(|t| k1 <= self.set.files[t].slices.len() as u64);
+            let all_known_good = target.is_some_and(|t| {
+                k1 <= self.set.files[t].slices.len() as u64 && (k0..k1).all(known_good)
+            });
             let results: Vec<Option<Key>> = if all_known_good {
                 let t = target.unwrap_or_default() as u32;
                 (k0..k1).map(|k| Some((t, k as u32))).collect()
-            } else {
+            } else if in_memory {
                 let start = k0 * s;
                 let end = (k1 * s).min(len);
-                buf.resize((end - start) as usize, 0);
+                buf.resize(sat_usize(end - start), 0);
                 src.read_exact_at(&mut buf, start)?;
                 let b = &buf;
                 (k0..k1)
                     .into_par_iter()
                     .map(|k| {
-                        let off = ((k - k0) * s) as usize;
-                        let stop = (off + s as usize).min(b.len());
-                        self.check_aligned(k, &b[off..stop], target, known)
+                        let off = sat_usize((k - k0) * s);
+                        let stop = off.saturating_add(sat_usize(s)).min(b.len());
+                        self.check_aligned(k, &Span::Mem(&b[off..stop]), target, known)
                     })
-                    .collect()
+                    .collect::<Result<_>>()?
+            } else {
+                (k0..k1)
+                    .into_par_iter()
+                    .map(|k| {
+                        let off = k * s;
+                        let span = Span::Disk {
+                            src,
+                            off,
+                            len: s.min(len - off),
+                        };
+                        self.check_aligned(k, &span, target, known)
+                    })
+                    .collect::<Result<_>>()?
             };
-            for (i, r) in results.into_iter().enumerate() {
+            for (k, r) in (k0..k1).zip(results) {
                 if let Some(key) = r {
-                    let k = k0 + i as u64;
-                    matched[k as usize] = true;
+                    matched[sat_usize(k)] = true;
                     found.push(Found {
                         file: key.0,
                         slice: key.1,
@@ -505,22 +526,15 @@ impl<'a> Ctx<'a> {
         // Phase 3: short final slices at the start and the end of the source.
         for &t in &self.tail_lens {
             if t <= len {
-                let mut data = vec![0u8; t as usize];
-                src.read_exact_at(&mut data, 0)?;
-                if let Some(key) = self.match_tail(&data) {
-                    found.push(Found {
-                        file: key.0,
-                        slice: key.1,
-                        offset: 0,
-                    });
-                }
-                src.read_exact_at(&mut data, len - t)?;
-                if let Some(key) = self.match_tail(&data) {
-                    found.push(Found {
-                        file: key.0,
-                        slice: key.1,
-                        offset: len - t,
-                    });
+                for off in [0, len - t] {
+                    let span = Span::Disk { src, off, len: t };
+                    if let Some(key) = self.match_tail(&span)? {
+                        found.push(Found {
+                            file: key.0,
+                            slice: key.1,
+                            offset: off,
+                        });
+                    }
                 }
             }
         }
@@ -559,25 +573,27 @@ impl<'a> Ctx<'a> {
             return Ok(());
         }
         let end = b.min(len - s + 1);
-        let mut win = Window::new(src, s);
+        // Two forward-only cursors: the byte leaving and the byte entering.
+        let mut leaving = Cursor::new(src);
+        let mut entering = Cursor::new(src);
         let mut p = a;
         let mut since_check = 0u64;
         while p < end {
-            win.ensure(p, s)?;
-            let mut crc = crc32(win.get(p, s));
+            let mut crc = Span::Disk { src, off: p, len: s }.crc()?;
             let mut q = p;
             let hit = loop {
                 if self.filter_hit(crc)
-                    && let Some(key) = self.match_full(crc, win.get(q, s), None)
+                    && let Some(key) =
+                        self.match_full(crc, &Span::Disk { src, off: q, len: s }, None)?
                 {
                     break Some((q, key));
                 }
                 if q + 1 >= end {
                     break None;
                 }
-                win.ensure(q, s + 1)?;
-                let (leaving, entering) = win.pair(q, s);
-                crc = self.rolling.roll(crc, leaving, entering);
+                let out = leaving.byte(q)?;
+                let inc = entering.byte(q + s)?;
+                crc = self.rolling.roll(crc, out, inc);
                 q += 1;
                 since_check += 1;
                 if since_check >= ROLL_CHUNK {
@@ -595,15 +611,12 @@ impl<'a> Ctx<'a> {
             // A short final slice right after its predecessor.
             if let Some(tail) = self.next_tail(key) {
                 let t = self.slice_len(tail);
-                if p + t <= len {
-                    win.ensure(p, t)?;
-                    if self.is_slice(tail, win.get(p, t)) {
-                        found.push(Found {
-                            file: tail.0,
-                            slice: tail.1,
-                            offset: p,
-                        });
-                    }
+                if p + t <= len && self.is_slice(tail, &Span::Disk { src, off: p, len: t })? {
+                    found.push(Found {
+                        file: tail.0,
+                        slice: tail.1,
+                        offset: p,
+                    });
                 }
             }
         }
@@ -611,46 +624,109 @@ impl<'a> Ctx<'a> {
     }
 }
 
-/// A sliding read buffer over a source.
-struct Window<'a> {
-    src: &'a Source,
-    data: Vec<u8>,
-    start: u64,
-    min_fill: u64,
+/// Bytes to match against a slice: in memory, or a range of a source that is
+/// hashed in bounded chunks.
+enum Span<'a> {
+    Mem(&'a [u8]),
+    Disk { src: &'a Source, off: u64, len: u64 },
 }
 
-impl<'a> Window<'a> {
-    fn new(src: &'a Source, slice: u64) -> Self {
-        Self {
-            src,
-            data: Vec::new(),
-            start: 0,
-            min_fill: slice + ROLL_CHUNK,
+impl Span<'_> {
+    fn len(&self) -> u64 {
+        match self {
+            Span::Mem(d) => d.len() as u64,
+            Span::Disk { len, .. } => *len,
         }
     }
 
-    #[inline]
-    fn ensure(&mut self, pos: u64, n: u64) -> Result<()> {
-        if pos >= self.start && pos + n <= self.start + self.data.len() as u64 {
-            return Ok(());
+    fn prefix(&self, n: u64) -> Span<'_> {
+        match self {
+            Span::Mem(d) => Span::Mem(&d[..sat_usize(n).min(d.len())]),
+            Span::Disk { src, off, len } => Span::Disk {
+                src,
+                off: *off,
+                len: n.min(*len),
+            },
         }
-        let end = (pos + n.max(self.min_fill)).min(self.src.len());
-        self.data.resize((end - pos) as usize, 0);
-        self.src.read_exact_at(&mut self.data, pos)?;
-        self.start = pos;
+    }
+
+    /// Feed the bytes to `f` in chunks of at most `HASH_CHUNK`.
+    fn each_chunk(&self, mut f: impl FnMut(&[u8])) -> Result<()> {
+        match self {
+            Span::Mem(d) => f(d),
+            Span::Disk { src, off, len } => {
+                let mut buf = vec![0u8; sat_usize(*len).min(HASH_CHUNK)];
+                let mut pos = 0u64;
+                while pos < *len {
+                    let n = sat_usize(len - pos).min(buf.len());
+                    src.read_exact_at(&mut buf[..n], off + pos)?;
+                    f(&buf[..n]);
+                    pos += n as u64;
+                }
+            }
+        }
         Ok(())
     }
 
-    #[inline]
-    fn get(&self, pos: u64, n: u64) -> &[u8] {
-        let o = (pos - self.start) as usize;
-        &self.data[o..o + n as usize]
+    fn crc(&self) -> Result<u32> {
+        let mut h = crc32fast::Hasher::new();
+        self.each_chunk(|c| h.update(c))?;
+        Ok(h.finalize())
+    }
+
+    /// MD5 of the bytes zero-padded to `slice`; the padding is hashed
+    /// incrementally from a small static buffer.
+    fn padded_md5(&self, slice: u64) -> Result<Md5Hash> {
+        let mut h = Md5::new();
+        self.each_chunk(|c| h.update(c))?;
+        md5_zeros(&mut h, slice.saturating_sub(self.len()));
+        Ok(h.finalize().into())
+    }
+}
+
+/// Feed `n` zero bytes to an MD5 hasher without allocating them.
+pub(crate) fn md5_zeros(h: &mut Md5, mut n: u64) {
+    const ZEROS: [u8; 8192] = [0; 8192];
+    while n > 0 {
+        let k = sat_usize(n).min(ZEROS.len());
+        h.update(&ZEROS[..k]);
+        n -= k as u64;
+    }
+}
+
+/// A forward-only buffered byte reader over a source.
+struct Cursor<'a> {
+    src: &'a Source,
+    buf: Vec<u8>,
+    start: u64,
+}
+
+impl<'a> Cursor<'a> {
+    fn new(src: &'a Source) -> Self {
+        Self {
+            src,
+            buf: Vec::new(),
+            start: 0,
+        }
     }
 
     #[inline]
-    fn pair(&self, pos: u64, s: u64) -> (u8, u8) {
-        let o = (pos - self.start) as usize;
-        (self.data[o], self.data[o + s as usize])
+    fn byte(&mut self, pos: u64) -> Result<u8> {
+        let rel = pos.wrapping_sub(self.start);
+        if rel < self.buf.len() as u64 {
+            return Ok(self.buf[rel as usize]);
+        }
+        let n = sat_usize(self.src.len().saturating_sub(pos)).min(CURSOR_CHUNK);
+        if n == 0 {
+            return Err(crate::Error::io(
+                self.src.first_path(),
+                std::io::ErrorKind::UnexpectedEof.into(),
+            ));
+        }
+        self.buf.resize(n, 0);
+        self.src.read_exact_at(&mut self.buf, pos)?;
+        self.start = pos;
+        Ok(self.buf[0])
     }
 }
 

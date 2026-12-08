@@ -6,6 +6,11 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// `v` as `usize`, saturating (for use with `min` against buffer sizes).
+pub(crate) fn sat_usize(v: u64) -> usize {
+    usize::try_from(v).unwrap_or(usize::MAX)
+}
+
 /// Fill `buf` from `file` at `offset`; errors on EOF.
 pub(crate) fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
     while !buf.is_empty() {
@@ -121,7 +126,7 @@ impl Source {
                 ));
             };
             let within = pos - seg.start;
-            let n = ((seg.len - within) as usize).min(buf.len() - done);
+            let n = sat_usize(seg.len - within).min(buf.len() - done);
             read_exact_at(&seg.file, &mut buf[done..done + n], within).at(&seg.path)?;
             done += n;
             pos += n as u64;
@@ -134,7 +139,7 @@ impl Source {
     /// end of the source) onwards.
     pub(crate) fn read_padded(&self, buf: &mut [u8], offset: u64, data_end: u64) -> Result<()> {
         let avail = data_end.min(self.len).saturating_sub(offset);
-        let n = (avail.min(buf.len() as u64)) as usize;
+        let n = sat_usize(avail).min(buf.len());
         self.read_exact_at(&mut buf[..n], offset)?;
         buf[n..].fill(0);
         Ok(())

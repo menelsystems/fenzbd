@@ -195,12 +195,49 @@ impl Pool {
 }
 
 /// The set id of the first non-recovery packet (falling back to the first packet).
-fn first_set_id(scans: &[(PathBuf, Vec<ScannedPacket>)]) -> Option<SetId> {
+/// The set with the most valid critical (non-recovery) packets, falling back
+/// to recovery packets; ties go to the set seen first.
+fn majority_set_id(scans: &[(PathBuf, Vec<ScannedPacket>)]) -> Option<SetId> {
     let all = || scans.iter().flat_map(|(_, p)| p.iter());
-    all()
-        .find(|p| !matches!(p.body, Body::Recovery { .. }))
-        .or_else(|| all().next())
-        .map(|p| p.set_id)
+    let mut order: Vec<SetId> = Vec::new();
+    let mut counts: HashMap<SetId, (usize, usize)> = HashMap::new();
+    for p in all() {
+        if !order.contains(&p.set_id) {
+            order.push(p.set_id);
+        }
+        let c = counts.entry(p.set_id).or_default();
+        if matches!(p.body, Body::Recovery { .. }) {
+            c.1 += 1;
+        } else {
+            c.0 += 1;
+        }
+    }
+    let mut best: Option<(SetId, (usize, usize))> = None;
+    for id in order {
+        let c = counts[&id];
+        if best.is_none_or(|(_, b)| c > b) {
+            best = Some((id, c));
+        }
+    }
+    best.map(|(id, _)| id)
+}
+
+/// Options for [`RecoverySet::load_with`].
+#[derive(Clone, Copy, Debug)]
+pub struct LoadOptions {
+    /// MD5-check every recovery packet while loading. This reads all recovery
+    /// data once (the par2 volumes in full); without it only packet headers are
+    /// read and a corrupt recovery slice is only noticed when a repair that
+    /// used it fails its final MD5 check.
+    pub verify_recovery: bool,
+}
+
+impl Default for LoadOptions {
+    fn default() -> Self {
+        Self {
+            verify_recovery: true,
+        }
+    }
 }
 
 fn scan_all(
@@ -218,9 +255,17 @@ impl RecoverySet {
     /// Load the recovery set from par2 files. Like par2cmdline (and sabnzbd),
     /// the set of the first valid packet in `paths` order is used; packets of
     /// other sets are ignored. Recovery packets are MD5-verified.
+    ///
+    /// Cost: every par2 file is read in full once, because recovery packets
+    /// are MD5-verified; see [`RecoverySet::load_with`] to skip that.
     pub fn load(paths: &[PathBuf]) -> Result<Self> {
-        let scans = scan_all(paths, true)?;
-        let set_id = first_set_id(&scans).ok_or(Error::NoPackets)?;
+        Self::load_with(paths, &LoadOptions::default())
+    }
+
+    /// [`RecoverySet::load`] with options.
+    pub fn load_with(paths: &[PathBuf], options: &LoadOptions) -> Result<Self> {
+        let scans = scan_all(paths, options.verify_recovery)?;
+        let set_id = majority_set_id(&scans).ok_or(Error::NoPackets)?;
         Self::build(set_id, scans)
     }
 
@@ -395,7 +440,7 @@ pub struct IndexedFile {
 /// Metadata of a single par2 file, read without touching recovery data.
 #[derive(Clone, Debug)]
 pub struct Par2Index {
-    /// Recovery set id (of the first valid non-recovery packet).
+    /// Recovery set id (the set with the most valid packets).
     pub set_id: SetId,
     /// Slice size, if a main packet was found.
     pub slice_size: Option<u64>,
@@ -414,15 +459,23 @@ impl Par2Index {
     /// Parse the metadata packets of one par2 file. Recovery packets are
     /// counted from their headers without being read or hashed.
     pub fn from_file(path: &Path) -> Result<Self> {
-        let packets = scan_file(path, false)?;
-        let scans = vec![(path.to_path_buf(), packets)];
-        let set_id = first_set_id(&scans).ok_or(Error::NoPackets)?;
+        Self::from_files(std::slice::from_ref(&path.to_path_buf()))
+    }
+
+    /// Merge the metadata of several par2 files (the set with the most packets
+    /// wins); recovery blocks are counted once per exponent.
+    pub fn from_files(paths: &[PathBuf]) -> Result<Self> {
+        let scans = scan_all(paths, false)?;
+        let set_id = majority_set_id(&scans).ok_or(Error::NoPackets)?;
         let mut pool = Pool::default();
         let mut exponents = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for (p, packets) in scans {
             let mine: Vec<_> = packets.into_iter().filter(|x| x.set_id == set_id).collect();
             for x in &mine {
-                if let Body::Recovery { exponent } = x.body {
+                if let Body::Recovery { exponent } = x.body
+                    && seen.insert(exponent)
+                {
                     exponents.push(exponent);
                 }
             }
@@ -455,7 +508,7 @@ impl Par2Index {
             slice_size,
             creator: pool.creator,
             files,
-            recovery_blocks: exponents.len() as u32,
+            recovery_blocks: u32::try_from(exponents.len()).unwrap_or(u32::MAX),
             recovery_exponents: exponents,
         })
     }

@@ -71,10 +71,10 @@ pub use names::{
     VolumeName, count_recovery_markers, has_par2_in_filename, is_par2_file, parse_volume_name,
     uncovered_blocks,
 };
-pub use packet::{FileId, HASH16K_LEN, Md5Hash, SetId, SliceChecksum};
+pub use packet::{FileId, HASH16K_LEN, MAX_SLICE_SIZE, Md5Hash, SetId, SliceChecksum};
 pub use progress::{NoProgress, Progress, ProgressEvent, Stage};
 pub use repair::{RepairOptions, RepairOutcome, repair};
-pub use set::{FileEntry, IndexedFile, Par2Index, RecoverySet, RecoverySlice};
+pub use set::{FileEntry, IndexedFile, LoadOptions, Par2Index, RecoverySet, RecoverySlice};
 pub use verify::{
     FileReport, FileStatus, RollingScan, SourceReport, VerifyOptions, VerifyReport,
     candidate_extra_files, verify,
