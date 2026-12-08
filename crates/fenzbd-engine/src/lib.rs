@@ -9,3 +9,4 @@ pub(crate) mod queue;
 pub(crate) mod dispatch;
 #[cfg(test)]
 pub(crate) mod testutil;
+pub(crate) mod job;
