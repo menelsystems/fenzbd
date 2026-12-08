@@ -15,3 +15,5 @@ pub mod deps;
 pub(crate) mod persist;
 pub(crate) mod ingest;
 pub(crate) mod records;
+pub(crate) mod snapshot;
+pub(crate) mod meter;
