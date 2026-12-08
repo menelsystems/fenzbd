@@ -202,6 +202,75 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 mod tests {
     use super::*;
 
+    use proptest::prelude::*;
+
+    /// A packet-ish chunk: magic, a length that is either honest-ish or
+    /// arbitrary, a known type and random body bytes.
+    fn chunk() -> impl Strategy<Value = Vec<u8>> {
+        (
+            any::<bool>(),
+            0usize..6,
+            any::<u64>(),
+            proptest::collection::vec(any::<u8>(), 0..160),
+        )
+            .prop_map(|(honest, kind, len, body)| {
+                let kinds: [&[u8; 16]; 6] = [
+                    packet::TYPE_MAIN,
+                    packet::TYPE_FILE_DESC,
+                    packet::TYPE_IFSC,
+                    packet::TYPE_RECOVERY,
+                    packet::TYPE_CREATOR,
+                    packet::TYPE_UNICODE_NAME,
+                ];
+                if honest {
+                    let mut body = body;
+                    body.resize(body.len().div_ceil(4) * 4, 0);
+                    packet::encode(&SetId([1; 16]), kinds[kind], &body)
+                } else {
+                    let mut out = MAGIC.to_vec();
+                    out.extend_from_slice(&len.to_le_bytes());
+                    out.extend_from_slice(&[0u8; 32]);
+                    out.extend_from_slice(kinds[kind]);
+                    out.extend_from_slice(&body);
+                    out
+                }
+            })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(200))]
+
+        #[test]
+        fn scan_never_panics(chunks in proptest::collection::vec(chunk(), 0..8), cut in any::<usize>()) {
+            let mut data: Vec<u8> = chunks.concat();
+            if !data.is_empty() {
+                data.truncate(cut % (data.len() + 1));
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let p = dir.path().join("f.par2");
+            std::fs::write(&p, &data).unwrap();
+            prop_assert!(scan_file(&p, true).is_ok());
+            prop_assert!(scan_file(&p, false).is_ok());
+            // And the loaders never panic either.
+            let _ = crate::RecoverySet::load(std::slice::from_ref(&p));
+            let _ = crate::Par2Index::from_file(&p);
+        }
+
+        #[test]
+        fn parse_body_never_panics(kind in 0usize..7, body in proptest::collection::vec(any::<u8>(), 0..300)) {
+            let kinds: [&[u8; 16]; 7] = [
+                packet::TYPE_MAIN,
+                packet::TYPE_FILE_DESC,
+                packet::TYPE_IFSC,
+                packet::TYPE_RECOVERY,
+                packet::TYPE_CREATOR,
+                packet::TYPE_UNICODE_NAME,
+                b"PAR 2.0\0Unknown!",
+            ];
+            let _ = packet::parse_body(kinds[kind], &body);
+        }
+    }
+
     #[test]
     fn find_needle() {
         assert_eq!(find(b"xxPAR2\0PKTyy", MAGIC), Some(2));

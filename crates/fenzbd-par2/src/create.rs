@@ -10,9 +10,9 @@ use crate::engine::{self, Input};
 use crate::error::{Error, IoContext, Result};
 use crate::gf;
 use crate::io::{Source, sat_usize, write_all_at};
-use crate::verify::md5_zeros;
 use crate::packet::{self, FileId, HASH16K_LEN, MAX_SLICE_SIZE, Md5Hash, SetId, SliceChecksum};
 use crate::progress::{Progress, ProgressEvent, Stage, check_cancel};
+use crate::verify::md5_zeros;
 use md5::{Digest, Md5};
 use rayon::prelude::*;
 use std::fs::File;
@@ -391,9 +391,14 @@ pub fn create(
     // Every file is written under a temporary name and renamed at the end.
     let mut pending = PendingFiles(Vec::new());
     let index_tmp = partial(index_path);
-    pending.0.push((index_tmp.clone(), index_path.to_path_buf()));
-    std::fs::write(&index_tmp, [critical.as_slice(), creator.as_slice()].concat())
-        .at(&index_tmp)?;
+    pending
+        .0
+        .push((index_tmp.clone(), index_path.to_path_buf()));
+    std::fs::write(
+        &index_tmp,
+        [critical.as_slice(), creator.as_slice()].concat(),
+    )
+    .at(&index_tmp)?;
 
     let counts = volume_counts(options.layout, options.recovery_slices);
     if counts.is_empty() {
@@ -445,7 +450,7 @@ pub fn create(
         .filter(|h| h.recoverable)
         .map(|h| Source::open(std::slice::from_ref(&h.path), Some(&[h.size])))
         .collect::<Result<_>>()?;
-    let mut inputs = Vec::with_capacity(total_slices as usize);
+    let mut inputs = Vec::with_capacity(sat_usize(total_slices));
     for (src, h) in sources.iter().zip(hashed.iter().filter(|h| h.recoverable)) {
         for i in 0..h.slices.len() as u64 {
             inputs.push(Input {

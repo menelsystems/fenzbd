@@ -24,7 +24,13 @@
 //!   slices, streamed in memory-bounded windows with rayon-parallel
 //!   multiply-accumulate (split 8-bit tables, 8 bytes per step). Output is
 //!   written to temporary files, MD5-checked per slice and per file, then
-//!   renamed into place.
+//!   renamed into place. Files outside the recoverable set never block the
+//!   repair of the others; they are listed in [`RepairOutcome::unrecoverable`].
+//! - **Limits and hostile input**: slice sizes are capped at 2^32, critical
+//!   packets at 4 MiB, packet ids are checked (main packet MD5 = set id, file
+//!   ids derived from their descriptions), names are sanitised to stay inside
+//!   the target directory, and no buffer is ever sized by an untrusted slice
+//!   size: large slices are hashed from disk in 1 MiB chunks.
 //! - **Creation** ([`create()`]): writes an index file and volume files in
 //!   par2cmdline's layout; used for fixtures and end-to-end tests.
 //!

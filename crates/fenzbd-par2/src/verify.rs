@@ -611,12 +611,24 @@ impl<'a> Ctx<'a> {
         let mut p = a;
         let mut since_check = 0u64;
         while p < end {
-            let mut crc = Span::Disk { src, off: p, len: s }.crc()?;
+            let mut crc = Span::Disk {
+                src,
+                off: p,
+                len: s,
+            }
+            .crc()?;
             let mut q = p;
             let hit = loop {
                 if self.filter_hit(crc)
-                    && let Some(key) =
-                        self.match_full(crc, &Span::Disk { src, off: q, len: s }, None)?
+                    && let Some(key) = self.match_full(
+                        crc,
+                        &Span::Disk {
+                            src,
+                            off: q,
+                            len: s,
+                        },
+                        None,
+                    )?
                 {
                     break Some((q, key));
                 }
@@ -643,7 +655,16 @@ impl<'a> Ctx<'a> {
             // A short final slice right after its predecessor.
             if let Some(tail) = self.next_tail(key) {
                 let t = self.slice_len(tail);
-                if p + t <= len && self.is_slice(tail, &Span::Disk { src, off: p, len: t })? {
+                if p + t <= len
+                    && self.is_slice(
+                        tail,
+                        &Span::Disk {
+                            src,
+                            off: p,
+                            len: t,
+                        },
+                    )?
+                {
                     found.push(Found {
                         file: tail.0,
                         slice: tail.1,
@@ -1097,6 +1118,45 @@ pub fn verify(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colliding_names_get_distinct_targets() {
+        let entry = |name: &str| crate::set::FileEntry {
+            id: crate::packet::FileId([0; 16]),
+            name: name.to_owned(),
+            raw_name: name.as_bytes().to_vec(),
+            size: 0,
+            md5: [0; 16],
+            md5_16k: [0; 16],
+            slices: Vec::new(),
+            recoverable: false,
+        };
+        let set = RecoverySet {
+            set_id: crate::packet::SetId([0; 16]),
+            slice_size: 4,
+            files: vec![
+                entry("a.bin"),
+                entry("../a.bin"),
+                entry("A.BIN"),
+                entry("x/../a.bin"),
+                entry("noext"),
+            ],
+            recovery: Default::default(),
+            creator: None,
+            par2_files: Vec::new(),
+        };
+        let d = PathBuf::from("/d");
+        assert_eq!(
+            target_paths(&set, &d),
+            vec![
+                d.join("a.bin"),
+                d.join("a.1.bin"),
+                d.join("A.2.BIN"),
+                d.join("x").join("a.bin"),
+                d.join("noext"),
+            ]
+        );
+    }
 
     #[test]
     fn split_groups_need_a_target_and_contiguous_numbers() {
