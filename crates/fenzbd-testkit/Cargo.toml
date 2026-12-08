@@ -4,8 +4,23 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Test fixtures for fenzbd: synthetic releases, mock NNTP servers, in-process app"
+publish = false
 
 [dependencies]
+fenzbd = { path = "../fenzbd" }
+fenzbd-archive = { workspace = true, features = ["fixtures"] }
+fenzbd-nntp = { workspace = true, features = ["mock"] }
+fenzbd-nzb.workspace = true
+fenzbd-par2.workspace = true
+fenzbd-yenc.workspace = true
+anyhow = "1"
+bytes.workspace = true
+crc32fast.workspace = true
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json", "multipart", "query"] }
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true
