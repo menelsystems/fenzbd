@@ -28,6 +28,8 @@ pub(crate) enum WorkMsg {
 
 /// Safety net: re-poll at least this often even without a signalled change.
 const MAX_WAIT: Duration = Duration::from_secs(5);
+/// Bound on remembered per-task generations.
+const MAX_SEEN: usize = 1024;
 
 /// The work source handed to `fenzbd-downloader`.
 #[derive(Debug)]
@@ -69,7 +71,16 @@ impl WorkSource for EngineWork {
         if batch.is_empty()
             && let Some(id) = tokio::task::try_id()
         {
-            self.seen().insert(id, generation);
+            let mut seen = self.seen();
+            if seen.len() >= MAX_SEEN {
+                // Entries of tasks that ended without waiting: drop the oldest half. A dropped
+                // live entry only delays that task's wakeup to the `MAX_WAIT` re-poll.
+                let mut gens: Vec<u64> = seen.values().copied().collect();
+                gens.sort_unstable();
+                let cut = gens[gens.len() / 2];
+                seen.retain(|_, g| *g > cut);
+            }
+            seen.insert(id, generation);
         }
         batch
     }

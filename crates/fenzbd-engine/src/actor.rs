@@ -43,6 +43,17 @@ const STATS_FLUSH: Duration = Duration::from_secs(10);
 const META_FLUSH: Duration = Duration::from_secs(2);
 /// How often post-processing may send a job back for more par2 blocks.
 const MAX_REFETCHES: u32 = 3;
+/// Attempts at closing/renaming a completed file before giving up on it.
+const MAX_FINALIZE_ATTEMPTS: u8 = 3;
+const FINALIZE_RETRY: Duration = Duration::from_secs(1);
+
+/// Job facts a finalisation task needs.
+struct FinalizeJob {
+    nzo: NzoId,
+    work_dir: PathBuf,
+    alive: Arc<std::sync::atomic::AtomicBool>,
+    taken: HashSet<String>,
+}
 
 /// State shared between handles and the actor (read-mostly).
 pub(crate) struct Shared {
@@ -205,6 +216,10 @@ pub(crate) enum Internal {
     },
     PpProgress(PostProgress),
     PpDone(Box<PostOutcome>),
+    RetryFinalize {
+        key: JobKey,
+        file: usize,
+    },
     Removed,
 }
 
@@ -216,6 +231,16 @@ pub(crate) struct Finalized {
     pub is_par2: bool,
     pub par2: Option<Result<crate::par2::Par2Info, String>>,
     pub free_space: Option<u64>,
+}
+
+/// Effects collected while applying a batch of outcomes.
+#[derive(Default)]
+struct Batch {
+    wake: bool,
+    finished_files: Vec<(JobKey, usize)>,
+    first_phase_done: Vec<JobKey>,
+    failed_jobs: HashSet<JobKey>,
+    write_errors: Vec<(String, bool)>,
 }
 
 struct PpState {
@@ -246,6 +271,10 @@ pub(crate) struct Actor {
     pp_paused: bool,
     servers: ServerTable,
     paused: bool,
+    /// Paused because a disk is full: even forced jobs wait.
+    disk_full: bool,
+    /// Look for articles no server can fetch any more (after server changes).
+    stall_check: bool,
     pause_until: Option<Instant>,
     speed_limit: SpeedLimit,
     paused_priorities: Vec<Priority>,
@@ -309,6 +338,8 @@ impl Actor {
             pp_paused: false,
             servers: ServerTable::new(init.servers),
             paused: init.paused,
+            disk_full: false,
+            stall_check: false,
             pause_until: None,
             speed_limit: SpeedLimit::Default,
             paused_priorities: Vec::new(),
@@ -432,7 +463,6 @@ impl Actor {
             self.check_job_done(key);
         }
         self.start_pp_if_idle();
-        self.publish(true);
     }
 
     // ----- small helpers -------------------------------------------------------------
@@ -493,6 +523,7 @@ impl Actor {
         if !paused {
             self.pause_until = None;
             self.quota.paused_by_quota = false;
+            self.disk_full = false;
         }
         let _ = self.events.send(Event::PauseChanged { paused });
         if self.config.preserve_paused_state {
@@ -568,7 +599,7 @@ impl Actor {
 
     fn next_batch(&mut self, server: ServerIdx, max: usize) -> Vec<ArticleRequest> {
         let mut out = Vec::new();
-        if max == 0 || !self.servers.is_active(server) {
+        if max == 0 || self.disk_full || !self.servers.is_active(server) {
             return out;
         }
         let now = self.clock.now();
@@ -598,9 +629,9 @@ impl Actor {
                 && matches!(a.state, ArtState::InFlight(_))
             {
                 a.state = ArtState::Pending;
-                f.in_flight -= 1;
-                job.in_flight -= 1;
-                job.invalidate(Some(r.key.file as usize), None);
+                f.in_flight = f.in_flight.saturating_sub(1);
+                job.in_flight = job.in_flight.saturating_sub(1);
+                job.invalidate(Some((r.key.file as usize, r.key.index as usize)), None);
             }
         }
         self.wake();
@@ -651,6 +682,7 @@ impl Actor {
     }
 
     fn server_table_changed(&mut self) {
+        self.stall_check = true;
         let now = self.clock.now();
         for job in self.jobs.values_mut() {
             job.retention_excluded = self.servers.retention_excluded(job.avg_stamp, now);
@@ -665,11 +697,7 @@ impl Actor {
         let now = self.clock.now();
         let day = self.clock.local_day(now);
         let max_tries = self.config.max_art_tries();
-        let mut wake = false;
-        let mut finished_files: Vec<(JobKey, usize)> = Vec::new();
-        let mut first_phase_done: Vec<JobKey> = Vec::new();
-        let mut failed_jobs: HashSet<JobKey> = HashSet::new();
-        let mut write_errors: Vec<(String, bool)> = Vec::new();
+        let mut batch = Batch::default();
         let mut quota_events = Vec::new();
         for o in outcomes {
             let server_name = self.servers.name(o.server).map(str::to_owned);
@@ -710,76 +738,7 @@ impl Actor {
                     *job.server_bytes.entry(name.clone()).or_default() += o.wire_bytes;
                 }
             }
-            if ap.stale {
-                continue;
-            }
-            let nzo = job.nzo_id.clone();
-            if let Some((fi, number, how)) = ap.settled {
-                let state = match how {
-                    Settled::Done => ArticleState::Done,
-                    Settled::Failed => ArticleState::Failed,
-                };
-                let left = job.files[fi].bytes_left;
-                let _ = self.store_tx.send(StoreOp::Article {
-                    nzo: nzo.clone(),
-                    file: fi as u32,
-                    number,
-                    state,
-                });
-                let _ = self.store_tx.send(StoreOp::FileLeft {
-                    nzo: nzo.clone(),
-                    file: fi as u32,
-                    left,
-                });
-            }
-            if let Some((fi, number, tried)) = ap.tried {
-                let _ = self.store_tx.send(StoreOp::Tried {
-                    nzo: nzo.clone(),
-                    file: fi as u32,
-                    number,
-                    tried,
-                });
-            }
-            if let Some(fi) = ap.first_info {
-                let f = &mut job.files[fi];
-                let expected = f.yenc_size;
-                if expected.is_some() && f.target.expected_size.is_none() {
-                    f.target = Arc::new(FileTarget {
-                        expected_size: expected,
-                        ..(*f.target).clone()
-                    });
-                }
-                let _ = self.store_tx.send(StoreOp::UpdateFile {
-                    nzo: nzo.clone(),
-                    file: fi as u32,
-                    record: Box::new(records::file_record(&job.files[fi], false)),
-                });
-                self.dirty_meta.insert(key);
-            }
-            if ap.first_phase_complete {
-                first_phase_done.push(key);
-            }
-            if ap.failed {
-                failed_jobs.insert(key);
-            }
-            if let Some(fi) = ap.file_done {
-                finished_files.push((key, fi));
-            }
-            if let Some(e) = ap.write_error {
-                write_errors.push(e);
-            }
-            wake |= ap.requeued;
-            self.dirty_progress.insert(key);
-        }
-
-        for (reason, disk_full) in write_errors.into_iter().take(1) {
-            if disk_full {
-                self.warn("Disk full! Forcing Pause");
-                let _ = self.events.send(Event::DiskFull);
-            } else {
-                self.warn(format!("Disk error on creating file: {reason}"));
-            }
-            self.set_paused(true);
+            self.record_applied(key, ap, &mut batch);
         }
         for ev in quota_events {
             match ev {
@@ -791,6 +750,102 @@ impl Actor {
                 }
             }
             self.store(StoreOp::Quota(self.quota.state.clone()));
+        }
+        self.finish_batch(batch);
+    }
+
+    /// Persists and collects the effects of one applied outcome.
+    fn record_applied(&mut self, key: JobKey, ap: job::Applied, batch: &mut Batch) {
+        if ap.stale {
+            return;
+        }
+        let Some(job) = self.jobs.get_mut(&key) else {
+            return;
+        };
+        let nzo = job.nzo_id.clone();
+        // Pre-check results are not persisted: a restart simply checks again.
+        let persist = !job.precheck;
+        if persist && let Some((fi, number, how)) = ap.settled {
+            let state = match how {
+                Settled::Done => ArticleState::Done,
+                Settled::Failed => ArticleState::Failed,
+            };
+            let left = job.files[fi].bytes_left;
+            let _ = self.store_tx.send(StoreOp::Article {
+                nzo: nzo.clone(),
+                file: fi as u32,
+                number,
+                state,
+            });
+            let _ = self.store_tx.send(StoreOp::FileLeft {
+                nzo: nzo.clone(),
+                file: fi as u32,
+                left,
+            });
+        }
+        if persist && let Some((fi, number, tried)) = ap.tried {
+            let _ = self.store_tx.send(StoreOp::Tried {
+                nzo: nzo.clone(),
+                file: fi as u32,
+                number,
+                tried,
+            });
+        }
+        if let Some(fi) = ap.first_info {
+            let f = &mut job.files[fi];
+            let expected = f.yenc_size;
+            if expected.is_some() && f.target.expected_size.is_none() {
+                f.target = Arc::new(FileTarget {
+                    expected_size: expected,
+                    ..(*f.target).clone()
+                });
+            }
+            if persist {
+                let _ = self.store_tx.send(StoreOp::UpdateFile {
+                    nzo,
+                    file: fi as u32,
+                    record: Box::new(records::file_record(&job.files[fi], false)),
+                });
+                self.dirty_meta.insert(key);
+            }
+        }
+        if ap.first_phase_complete {
+            batch.first_phase_done.push(key);
+        }
+        if ap.failed {
+            batch.failed_jobs.insert(key);
+        }
+        if let Some(fi) = ap.file_done {
+            batch.finished_files.push((key, fi));
+        }
+        if let Some(e) = ap.write_error {
+            batch.write_errors.push(e);
+        }
+        batch.wake |= ap.requeued;
+        if persist {
+            self.dirty_progress.insert(key);
+        }
+    }
+
+    /// Job-level consequences of a batch of applied outcomes.
+    fn finish_batch(&mut self, batch: Batch) {
+        let Batch {
+            mut wake,
+            finished_files,
+            first_phase_done,
+            failed_jobs,
+            write_errors,
+        } = batch;
+        if let Some((reason, disk_full)) = write_errors.into_iter().next() {
+            if disk_full {
+                self.warn("Disk full! Forcing Pause");
+                let _ = self.events.send(Event::DiskFull);
+                // Forced jobs stop too: there is nowhere to write.
+                self.disk_full = true;
+            } else {
+                self.warn(format!("Disk error on creating file: {reason}"));
+            }
+            self.set_paused(true);
         }
         for key in first_phase_done {
             let hopeless = self.jobs.get(&key).is_some_and(|j| {
@@ -813,16 +868,7 @@ impl Actor {
                 self.end_job_now(key, Some(HOPELESS_MSG.to_owned()));
                 continue;
             }
-            let due = job
-                .last_prospective
-                .is_none_or(|t| t.elapsed() >= PROSPECTIVE_INTERVAL);
-            if due {
-                job.last_prospective = Some(Instant::now());
-                if !job::prospective_add(job).is_empty() {
-                    self.dirty_meta.insert(key);
-                    wake = true;
-                }
-            }
+            wake |= self.prospective_add(key);
         }
         for (key, fi) in finished_files {
             self.start_finalize(key, fi);
@@ -830,6 +876,27 @@ impl Actor {
         if wake {
             self.wake();
         }
+    }
+
+    /// Rate-limited `prospective_add`; a skipped add is retried from the tick.
+    fn prospective_add(&mut self, key: JobKey) -> bool {
+        let Some(job) = self.jobs.get_mut(&key) else {
+            return false;
+        };
+        let due = job
+            .last_prospective
+            .is_none_or(|t| t.elapsed() >= PROSPECTIVE_INTERVAL);
+        if !due {
+            job.prospective_pending = true;
+            return false;
+        }
+        job.prospective_pending = false;
+        job.last_prospective = Some(Instant::now());
+        if job::prospective_add(job).is_empty() {
+            return false;
+        }
+        self.dirty_meta.insert(key);
+        true
     }
 
     // ----- file completion -----------------------------------------------------------
@@ -842,57 +909,101 @@ impl Actor {
         let Some(f) = job.files.get_mut(fi) else {
             return;
         };
-        if f.phase != FilePhase::Downloading || f.unsettled != 0 {
+        if f.phase != FilePhase::Downloading || f.unsettled != 0 || f.removed {
+            return;
+        }
+        if job.precheck {
+            // Nothing was downloaded: no file to close or name.
+            f.phase = FilePhase::Complete;
+            self.check_job_done(key);
             return;
         }
         f.phase = FilePhase::Finalizing;
         f.crc32 = f.combined_crc32();
+        let has_data = f.bytes.saturating_sub(f.bytes_left) > f.failed_bytes;
         job.finalizing += 1;
-        let name = job::reserve_final_name(job, fi, &rules);
+        let name = match job.files[fi].final_name.clone() {
+            Some(n) => n,
+            None => job::reserve_final_name(job, fi, &rules),
+        };
         let f = &job.files[fi];
         let target = Arc::clone(&f.target);
         let expected = f
             .yenc_size
             .or_else(|| job.par2.files.get(&name.to_lowercase()).map(|(_, s)| *s));
-        let work_dir = job.work_dir.clone();
-        let precheck = job.precheck;
+        let mut record = records::file_record(f, false);
+        let ctx = FinalizeJob {
+            nzo: job.nzo_id.clone(),
+            work_dir: job.work_dir.clone(),
+            alive: Arc::clone(&job.alive),
+            taken: job
+                .used_names
+                .iter()
+                .filter(|n| **n != name)
+                .cloned()
+                .collect(),
+        };
         let downloader = Arc::clone(&self.downloader);
         let disk = Arc::clone(&self.disk);
         let tx = self.internal_tx.clone();
+        let store_tx = self.store_tx.clone();
         let incomplete = self.config.incomplete_dir.clone();
         let check_free = self.config.download_free > 0;
-        let taken: HashSet<String> = job
-            .used_names
-            .iter()
-            .filter(|n| **n != name)
-            .cloned()
-            .collect();
         tokio::spawn(async move {
-            let result = if precheck {
-                Ok(Finalized {
-                    name,
-                    size: 0,
-                    is_par2: false,
-                    par2: None,
-                    free_space: None,
-                })
-            } else {
-                match downloader.close_file(&target).await {
-                    Err(e) => Err(format!("closing {}: {e}", target.part_path.display())),
-                    Ok(()) => tokio::task::spawn_blocking(move || {
-                        let mut r =
-                            finalize_fs(&target.part_path, &work_dir, &name, expected, &taken);
-                        if let Ok(fin) = &mut r
-                            && check_free
-                        {
-                            fin.free_space = disk.available(&incomplete).ok();
-                        }
-                        r
-                    })
+            let result = async {
+                downloader
+                    .close_file(&target)
                     .await
-                    .unwrap_or_else(|e| Err(e.to_string())),
+                    .map_err(|e| format!("closing {}: {e}", target.part_path.display()))?;
+                // Pick the name against what is on disk, persist it, then rename: a restart
+                // in between finds the right file to adopt.
+                let (part, dir, taken) = (
+                    target.part_path.clone(),
+                    ctx.work_dir.clone(),
+                    ctx.taken.clone(),
+                );
+                let (name, adopted) =
+                    tokio::task::spawn_blocking(move || choose_name(&part, &dir, &name, &taken))
+                        .await
+                        .map_err(|e| e.to_string())??;
+                if !ctx.alive.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err("job removed".to_owned());
                 }
-            };
+                record.filename.clone_from(&name);
+                record.filename_checked = true;
+                let _ = store_tx.send(StoreOp::UpdateFile {
+                    nzo: ctx.nzo.clone(),
+                    file: fi as u32,
+                    record: Box::new(record),
+                });
+                let (ack, done) = oneshot::channel();
+                let _ = store_tx.send(StoreOp::Flush(ack));
+                let _ = done.await;
+                let alive = Arc::clone(&ctx.alive);
+                let work_dir = ctx.work_dir.clone();
+                tokio::task::spawn_blocking(move || {
+                    if !alive.load(std::sync::atomic::Ordering::SeqCst) {
+                        return Err("job removed".to_owned());
+                    }
+                    let mut r = finalize_fs(
+                        &target.part_path,
+                        &work_dir,
+                        &name,
+                        adopted,
+                        has_data,
+                        expected,
+                    );
+                    if let Ok(fin) = &mut r
+                        && check_free
+                    {
+                        fin.free_space = disk.available(&incomplete).ok();
+                    }
+                    r
+                })
+                .await
+                .map_err(|e| e.to_string())?
+            }
+            .await;
             let _ = tx.send(Internal::FileFinalized {
                 key,
                 file: fi,
@@ -905,39 +1016,53 @@ impl Actor {
         let Some(job) = self.jobs.get_mut(&key) else {
             return;
         };
-        job.finalizing = job.finalizing.saturating_sub(1);
         let Some(f) = job.files.get_mut(fi) else {
             return;
         };
-        let mut warning = None;
-        let mut low_space = false;
+        if f.phase != FilePhase::Finalizing {
+            return;
+        }
+        job.finalizing = job.finalizing.saturating_sub(1);
+        let f = &mut job.files[fi];
         let fin = match result {
             Ok(fin) => fin,
             Err(e) => {
-                warning = Some(format!("Could not finish file {}: {e}", f.subject_name));
-                Finalized {
-                    name: f.subject_name.clone(),
-                    size: 0,
-                    is_par2: false,
-                    par2: None,
-                    free_space: None,
+                let msg = format!("Could not finish file {}: {e}", f.subject_name);
+                f.finalize_attempts += 1;
+                if f.finalize_attempts < MAX_FINALIZE_ATTEMPTS {
+                    // Keep the .part and try again shortly.
+                    f.phase = FilePhase::Downloading;
+                    let tx = self.internal_tx.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(FINALIZE_RETRY).await;
+                        let _ = tx.send(Internal::RetryFinalize { key, file: fi });
+                    });
+                } else {
+                    // Give up: the file is not handed to post-processing, and the job fails.
+                    f.phase = FilePhase::Complete;
+                    f.final_name = None;
+                    if job.fail_message.is_empty() {
+                        job.fail_message.clone_from(&msg);
+                    }
+                    self.dirty_meta.insert(key);
                 }
+                self.warn(msg);
+                self.check_job_done(key);
+                return;
             }
         };
         f.phase = FilePhase::Complete;
         f.final_size = fin.size;
-        if f.final_name.is_none() {
-            f.final_name = Some(fin.name.clone());
-        }
+        f.final_name = Some(fin.name.clone());
         if fin.name != f.subject_name {
             job.renames.insert(fin.name.clone(), f.subject_name.clone());
         }
         job.used_names.insert(fin.name.clone());
+        let f = &mut job.files[fi];
         let nzo = job.nzo_id.clone();
         let crc = f.crc32;
         let md5 = f.md5_16k;
         let damaged = f.failed_articles > 0;
-        let is_par2_name = f.is_par2();
         if fin.is_par2 && f.par2.is_none() {
             // An obfuscated par2 file: treat it as the index of a set named after it.
             let (stem, _) = splitext(&fin.name);
@@ -946,6 +1071,7 @@ impl Actor {
                 blocks: None,
             });
         }
+        let is_par2 = f.is_par2();
         let set = f.par2.as_ref().map(|p| p.set.clone()).unwrap_or_else(|| {
             let (stem, _) = splitext(&fin.name);
             stem.to_lowercase()
@@ -962,60 +1088,51 @@ impl Actor {
             record: Box::new(records::file_record(&job.files[fi], false)),
         });
         let mut wake = false;
-        if let Some(par2) = fin.par2 {
-            match par2 {
-                Ok(info) => {
-                    job::apply_par2_info(job, &set, &info);
-                    // Better file sizes for files still downloading.
-                    for g in job
-                        .files
-                        .iter_mut()
-                        .filter(|g| g.phase == FilePhase::Downloading)
+        match fin.par2 {
+            Some(Ok(info)) => {
+                job::apply_par2_info(job, &set, &info);
+                // Better file sizes for files still downloading.
+                for g in job
+                    .files
+                    .iter_mut()
+                    .filter(|g| g.phase == FilePhase::Downloading)
+                {
+                    if let Some((_, size)) = job.par2.files.get(&g.subject_name.to_lowercase())
+                        && g.target.expected_size != Some(*size)
+                        && g.yenc_size.is_none()
                     {
-                        if let Some((_, size)) = job.par2.files.get(&g.subject_name.to_lowercase())
-                            && g.target.expected_size != Some(*size)
-                            && g.yenc_size.is_none()
-                        {
-                            g.target = Arc::new(FileTarget {
-                                expected_size: Some(*size),
-                                ..(*g.target).clone()
-                            });
-                        }
-                    }
-                }
-                Err(e) => {
-                    tracing::info!("par2 file {} unreadable: {e}", fin.name);
-                    if job.pp.repair() && job::promote_next_volume(job, &set).is_some() {
-                        wake = true;
+                        g.target = Arc::new(FileTarget {
+                            expected_size: Some(*size),
+                            ..(*g.target).clone()
+                        });
                     }
                 }
             }
-        } else if damaged
-            && is_par2_name
-            && job.pp.repair()
-            && job::promote_next_volume(job, &set).is_some()
-        {
-            wake = true;
+            Some(Err(e)) => {
+                tracing::info!("par2 file {} unreadable: {e}", fin.name);
+                wake |= job.pp.repair() && job::promote_next_volume(job, &set).is_some();
+            }
+            None => {
+                wake |= damaged
+                    && is_par2
+                    && job.pp.repair()
+                    && job::promote_next_volume(job, &set).is_some();
+            }
         }
-        if damaged && !is_par2_name && !job.precheck && !job.ending {
-            if !job::prospective_add(job).is_empty() {
-                wake = true;
-            }
-            if self.config.fail_hopeless && job::blocks_beyond_recovery(job) {
-                self.dirty_meta.insert(key);
+        let check_damage = damaged && !is_par2 && !job.ending;
+        if check_damage {
+            wake |= self.prospective_add(key);
+            if self.config.fail_hopeless
+                && self.jobs.get(&key).is_some_and(job::blocks_beyond_recovery)
+            {
                 self.end_job_now(key, Some(HOPELESS_MSG.to_owned()));
             }
         }
+        self.dirty_meta.insert(key);
         if let Some(free) = fin.free_space
             && free < self.config.download_free
+            && !self.paused
         {
-            low_space = true;
-        }
-        self.dirty_meta.insert(key);
-        if let Some(w) = warning {
-            self.warn(w);
-        }
-        if low_space && !self.paused {
             self.warn("Too little diskspace forcing PAUSE");
             let _ = self.events.send(Event::DiskFull);
             self.set_paused(true);
@@ -1041,8 +1158,8 @@ impl Actor {
         self.finish_download(key);
     }
 
-    /// Ends a job early (Stop priority, hopeless): completes files that have data, drops the
-    /// rest, then hands it to post-processing.
+    /// Ends a job early (Stop priority, hopeless): completes files that have data, abandons
+    /// the rest (in-flight reports for them are ignored), then hands it to post-processing.
     fn end_job_now(&mut self, key: JobKey, fail: Option<String>) {
         let Some(job) = self.jobs.get_mut(&key) else {
             return;
@@ -1059,10 +1176,10 @@ impl Actor {
             if f.removed || f.postponed || f.phase != FilePhase::Downloading {
                 continue;
             }
-            let has_data = f.articles.iter().any(|a| a.state == ArtState::Done);
-            // Abandon what's not in flight; in-flight reports arrive as stale later.
+            let has_data = f.articles.iter().any(|a| a.state == ArtState::Done)
+                || f.bytes.saturating_sub(f.bytes_left) > f.failed_bytes;
             for a in &mut f.articles {
-                if a.state == ArtState::Pending {
+                if matches!(a.state, ArtState::Pending | ArtState::InFlight(_)) {
                     a.state = ArtState::Failed;
                 }
             }
@@ -1070,9 +1187,13 @@ impl Actor {
             f.in_flight = 0;
             if has_data {
                 to_finalize.push(fi);
+            } else {
+                // Nothing to hand over: drop it from the job.
+                f.removed = true;
             }
         }
-        job.in_flight = 0;
+        job.in_flight = job.files.iter().map(|f| f.in_flight).sum();
+        job.invalidate_all();
         for fi in to_finalize {
             self.start_finalize(key, fi);
         }
@@ -1092,6 +1213,20 @@ impl Actor {
             self.wake();
             return;
         }
+        // A failed pre-check goes to post-processing (failure path) like any aborted job.
+        job.precheck = false;
+        // Requests still out are abandoned: their reports are ignored, and a job sent back
+        // for more par2 blocks starts from a clean state.
+        for f in &mut job.files {
+            for a in &mut f.articles {
+                if matches!(a.state, ArtState::InFlight(_)) {
+                    a.state = ArtState::Pending;
+                }
+            }
+            f.in_flight = 0;
+        }
+        job.in_flight = 0;
+        job.invalidate_all();
         job.status = JobStatus::QuickCheck;
         job.ending = false;
         let name = job.name.clone();
@@ -1114,7 +1249,6 @@ impl Actor {
             .send(Event::PostProcessingStarted { nzo_id: nzo, name });
         self.check_queue_finished();
         self.start_pp_if_idle();
-        self.publish(true);
     }
 
     fn check_queue_finished(&mut self) {
@@ -1201,7 +1335,6 @@ impl Actor {
             self.queue_active = true;
             self.wake();
             self.start_pp_if_idle();
-            self.publish(true);
             return;
         }
         let now = self.clock.now();
@@ -1232,7 +1365,6 @@ impl Actor {
             self.spawn_add_file(path.clone(), &job);
         }
         self.start_pp_if_idle();
-        self.publish(true);
     }
 
     fn spawn_add_file(&self, path: PathBuf, parent: &Job) {
@@ -1323,6 +1455,7 @@ impl Actor {
                 }
             }
             Internal::PpDone(o) => self.on_pp_done(&o),
+            Internal::RetryFinalize { key, file } => self.start_finalize(key, file),
             Internal::Removed => {}
         }
     }
@@ -1337,25 +1470,7 @@ impl Actor {
                 key,
                 reply,
             } => {
-                let mut d = QueueDupes::default();
-                for k in self.queue.iter().chain(self.pp_queue.iter()) {
-                    let Some(j) = self.jobs.get(k) else { continue };
-                    if matches!(
-                        j.duplicate,
-                        Some(
-                            DuplicateStatus::DuplicateAlternative
-                                | DuplicateStatus::SmartDuplicateAlternative
-                        )
-                    ) {
-                        continue;
-                    }
-                    if j.name.eq_ignore_ascii_case(&name) || (md5.is_some() && j.md5sum == md5) {
-                        d.name_or_md5 = true;
-                    }
-                    if key.is_some() && j.duplicate_key == key {
-                        d.smart = true;
-                    }
-                }
+                let d = self.queue_dupes(&name, md5.as_deref(), key.as_deref());
                 let _ = reply.send(d);
             }
             Cmd::Insert {
@@ -1393,7 +1508,6 @@ impl Actor {
                     p,
                 );
                 self.persist_order();
-                self.publish(true);
                 let _ = reply.send(id);
             }
             Cmd::PlaceholderInfo { nzo, reply } => {
@@ -1443,7 +1557,6 @@ impl Actor {
                 } else {
                     false
                 };
-                self.publish(true);
                 let _ = reply.send(ok);
             }
             Cmd::Pause => {
@@ -1531,7 +1644,6 @@ impl Actor {
                     }
                 }
                 self.check_queue_finished();
-                self.publish(true);
                 let _ = reply.send(removed);
             }
             Cmd::Move { id, index, reply } => {
@@ -1585,7 +1697,6 @@ impl Actor {
                         self.set_priority(k, r.priority);
                     }
                 }
-                self.publish(true);
                 let _ = reply.send(n);
             }
             Cmd::ChangeScript { ids, script, reply } => {
@@ -1645,7 +1756,6 @@ impl Actor {
             Cmd::SpeedLimit(l) => {
                 self.speed_limit = l;
                 self.apply_speed_limit();
-                self.publish(true);
             }
             Cmd::Servers(specs) => {
                 self.servers = ServerTable::new(specs.clone());
@@ -1663,7 +1773,6 @@ impl Actor {
                         .ok();
                 }
                 self.server_table_changed();
-                self.publish(true);
             }
             Cmd::Config(cfg) => {
                 let cfg: Arc<EngineConfig> = Arc::from(cfg);
@@ -1684,7 +1793,6 @@ impl Actor {
                     job.invalidate_all();
                 }
                 self.wake();
-                self.publish(true);
             }
             Cmd::ResetQuota => {
                 let now = self.clock.now();
@@ -1695,7 +1803,6 @@ impl Actor {
             Cmd::Disconnect => self.downloader.disconnect_all(),
             Cmd::ClearWarnings => {
                 self.warnings.clear();
-                self.publish(true);
             }
             Cmd::Warn(text) => self.warn(text),
             Cmd::CancelPp { ids, reply } => {
@@ -1726,7 +1833,6 @@ impl Actor {
                     }
                     done.push(id);
                 }
-                self.publish(true);
                 let _ = reply.send(done);
             }
             Cmd::PausePp(p) => {
@@ -1734,10 +1840,33 @@ impl Actor {
                 if !p {
                     self.start_pp_if_idle();
                 }
-                self.publish(true);
             }
             Cmd::Flush(_) | Cmd::Shutdown(_) => {}
         }
+    }
+
+    /// Whether a queued or post-processing job (not itself an alternative) matches.
+    fn queue_dupes(&self, name: &str, md5: Option<&str>, key: Option<&str>) -> QueueDupes {
+        let mut d = QueueDupes::default();
+        for k in self.queue.iter().chain(self.pp_queue.iter()) {
+            let Some(j) = self.jobs.get(k) else { continue };
+            if matches!(
+                j.duplicate,
+                Some(
+                    DuplicateStatus::DuplicateAlternative
+                        | DuplicateStatus::SmartDuplicateAlternative
+                )
+            ) {
+                continue;
+            }
+            if j.name.eq_ignore_ascii_case(name) || (md5.is_some() && j.md5sum.as_deref() == md5) {
+                d.name_or_md5 = true;
+            }
+            if key.is_some() && j.duplicate_key.as_deref() == key {
+                d.smart = true;
+            }
+        }
+        d
     }
 
     fn update_jobs(&mut self, ids: &[NzoId], f: impl Fn(&mut Job)) -> usize {
@@ -1751,7 +1880,6 @@ impl Actor {
                 self.persist_meta(k);
             }
         }
-        self.publish(true);
         n
     }
 
@@ -1788,7 +1916,6 @@ impl Actor {
         }
         self.persist_meta(key);
         self.wake();
-        self.publish(true);
     }
 
     /// Mass pause/resume (status only, without the per-job flag resets).
@@ -1808,7 +1935,6 @@ impl Actor {
         }
         self.persist_meta(key);
         self.wake();
-        self.publish(true);
     }
 
     fn set_priority(&mut self, key: JobKey, priority: Priority) -> Option<usize> {
@@ -1856,7 +1982,6 @@ impl Actor {
         self.persist_meta(key);
         self.persist_order();
         self.wake();
-        self.publish(true);
         new
     }
 
@@ -1880,7 +2005,6 @@ impl Actor {
         self.persist_meta(key);
         self.persist_order();
         self.wake();
-        self.publish(true);
         Some((pos, p))
     }
 
@@ -1898,7 +2022,6 @@ impl Actor {
         });
         self.persist_order();
         self.wake();
-        self.publish(true);
     }
 
     fn insert(&mut self, p: Prepared, replace: Option<NzoId>) -> NzoId {
@@ -1906,7 +2029,36 @@ impl Actor {
             mut job,
             to_history,
             position,
+            dupe_check,
         } = p;
+        // Second, atomic look at the queue: another add may have raced this one.
+        if dupe_check
+            && job.duplicate.is_none()
+            && to_history.is_none()
+            && job.priority != Priority::Force
+        {
+            let d = self.queue_dupes(
+                &job.name,
+                job.md5sum.as_deref(),
+                job.duplicate_key.as_deref(),
+            );
+            let status = if job.duplicate_key.is_some() && d.smart {
+                Some((
+                    DuplicateStatus::SmartDuplicateAlternative,
+                    self.config.no_smart_dupes,
+                ))
+            } else if self.config.no_dupes != crate::config::DupeAction::Off && d.name_or_md5 {
+                Some((DuplicateStatus::DuplicateAlternative, self.config.no_dupes))
+            } else {
+                None
+            };
+            if let Some((status, action)) = status {
+                job.duplicate = Some(status);
+                if action != crate::config::DupeAction::Tag {
+                    job.status = JobStatus::Paused;
+                }
+            }
+        }
         let key = self.alloc_key();
         job.key = key;
         for f in &mut job.files {
@@ -1987,36 +2139,52 @@ impl Actor {
         }
         self.persist_order();
         self.wake();
-        self.publish(true);
         id
     }
 
     fn remove_job(&mut self, key: JobKey, delete_files: bool) -> Option<NzoId> {
         self.queue.retain(|k| *k != key);
         let job = self.jobs.remove(&key)?;
+        job.alive.store(false, std::sync::atomic::Ordering::SeqCst);
         self.by_id.remove(&job.nzo_id);
         self.dirty_meta.remove(&key);
         self.dirty_progress.remove(&key);
         self.store(StoreOp::RemoveJob(job.nzo_id.clone()));
-        let dir = job.work_dir.clone();
-        let tx = self.internal_tx.clone();
-        let is_placeholder = job.files.is_empty();
-        if !is_placeholder {
-            tokio::task::spawn_blocking(move || {
-                let target = if delete_files {
-                    dir.clone()
-                } else {
-                    dir.join(fenzbd_nzb::JOB_ADMIN)
-                };
-                if let Err(e) = std::fs::remove_dir_all(&target)
-                    && e.kind() != std::io::ErrorKind::NotFound
-                {
-                    tracing::warn!("removing {} failed: {e}", target.display());
+        if !job.files.is_empty() {
+            // Close every open part file first: the downloader then refuses late writes, so
+            // in-flight articles cannot recreate the folder we delete.
+            let targets: Vec<Arc<FileTarget>> = job
+                .files
+                .iter()
+                .filter(|f| f.phase != FilePhase::Complete)
+                .map(|f| Arc::clone(&f.target))
+                .collect();
+            let dir = job.work_dir.clone();
+            let downloader = Arc::clone(&self.downloader);
+            let tx = self.internal_tx.clone();
+            tokio::spawn(async move {
+                for t in &targets {
+                    if let Err(e) = downloader.close_file(t).await {
+                        tracing::debug!("closing {}: {e}", t.part_path.display());
+                    }
                 }
-                if !delete_files {
-                    // Drop the folder too if nothing was downloaded into it.
-                    let _ = std::fs::remove_dir(&dir);
-                }
+                let _ = tokio::task::spawn_blocking(move || {
+                    let target = if delete_files {
+                        dir.clone()
+                    } else {
+                        dir.join(fenzbd_nzb::JOB_ADMIN)
+                    };
+                    if let Err(e) = std::fs::remove_dir_all(&target)
+                        && e.kind() != std::io::ErrorKind::NotFound
+                    {
+                        tracing::warn!("removing {} failed: {e}", target.display());
+                    }
+                    if !delete_files {
+                        // Drop the folder too if nothing was downloaded into it.
+                        let _ = std::fs::remove_dir(&dir);
+                    }
+                })
+                .await;
                 let _ = tx.send(Internal::Removed);
             });
         }
@@ -2035,6 +2203,7 @@ impl Actor {
             return Vec::new();
         };
         let mut removed = Vec::new();
+        let mut closing: Vec<Arc<FileTarget>> = Vec::new();
         for s in nzf_ids {
             let Some(fi) = parse_nzf_id(s).map(|i| i as usize) else {
                 continue;
@@ -2046,8 +2215,9 @@ impl Actor {
                 continue;
             }
             f.removed = true;
-            job.in_flight -= f.in_flight;
+            job.in_flight = job.in_flight.saturating_sub(f.in_flight);
             f.in_flight = 0;
+            closing.push(Arc::clone(&f.target));
             job.bytes = job.bytes.saturating_sub(f.bytes);
             if f.is_par2() {
                 job.bytes_par2 = job.bytes_par2.saturating_sub(f.bytes);
@@ -2062,6 +2232,19 @@ impl Actor {
         if removed.is_empty() {
             return removed;
         }
+        // Close the removed files' part files (late writes are then refused) and delete them.
+        let downloader = Arc::clone(&self.downloader);
+        tokio::spawn(async move {
+            for t in &closing {
+                let _ = downloader.close_file(t).await;
+            }
+            let _ = tokio::task::spawn_blocking(move || {
+                for t in closing {
+                    let _ = std::fs::remove_file(&t.part_path);
+                }
+            })
+            .await;
+        });
         let any_left = job
             .files
             .iter()
@@ -2078,7 +2261,6 @@ impl Actor {
                 self.remove_job(key, true);
             }
         }
-        self.publish(true);
         removed
     }
 
@@ -2090,7 +2272,6 @@ impl Actor {
             self.set_paused(false);
         }
         self.quota.paused_by_quota = false;
-        self.publish(true);
     }
 
     // ----- timers --------------------------------------------------------------------
@@ -2153,6 +2334,16 @@ impl Actor {
             }
         }
         self.fail_stalled();
+        // Prospective par2 adds skipped by the rate limit.
+        let due: Vec<JobKey> = self
+            .jobs
+            .iter()
+            .filter(|(_, j)| j.prospective_pending && !j.ending && !j.status.is_post_processing())
+            .map(|(k, _)| *k)
+            .collect();
+        for key in due {
+            wake |= self.prospective_add(key);
+        }
         if wake {
             self.wake();
         }
@@ -2177,11 +2368,15 @@ impl Actor {
             self.last_stats_flush = Instant::now();
             self.flush_stats();
         }
-        self.publish(false);
+        self.publish();
     }
 
-    /// sabnzbd `stop_idle_jobs`: articles no active server can fetch any more are failed.
+    /// sabnzbd `stop_idle_jobs`: after a server change, articles that no configured server
+    /// can fetch any more are failed through the normal outcome path.
     fn fail_stalled(&mut self) {
+        if !std::mem::take(&mut self.stall_check) {
+            return;
+        }
         let candidates: Vec<JobKey> = self
             .queue
             .iter()
@@ -2191,78 +2386,24 @@ impl Actor {
                     j.in_flight == 0
                         && !j.ending
                         && matches!(j.status, JobStatus::Queued | JobStatus::Checking)
-                        && self
-                            .servers
-                            .servers()
-                            .iter()
-                            .filter(|s| s.active)
-                            .all(|s| j.exhausted.contains(s.spec.idx))
                 })
             })
             .collect();
-        if self.servers.servers().iter().all(|s| !s.active) {
-            return;
-        }
+        let mut batch = Batch::default();
         for key in candidates {
-            let Some(job) = self.jobs.get(&key) else {
-                continue;
-            };
-            let stalled = dispatch::stalled_articles(job, &self.servers);
-            if stalled.is_empty() {
-                continue;
-            }
-            let outcomes: Vec<ArticleOutcome> = Vec::new();
-            let _ = outcomes;
             let Some(job) = self.jobs.get_mut(&key) else {
                 continue;
             };
-            let mut done_files = Vec::new();
-            for (fi, ai) in stalled {
-                // Mark as in flight on a pseudo-outcome path: settle as missing directly.
-                let f = &mut job.files[fi];
-                let a = &mut f.articles[ai];
-                if a.state != ArtState::Pending {
-                    continue;
-                }
-                a.state = ArtState::Failed;
-                let bytes = u64::from(a.bytes);
-                let number = a.number;
-                f.unsettled -= 1;
-                f.bytes_left = f.bytes_left.saturating_sub(bytes);
-                f.failed_articles += 1;
-                f.failed_bytes += bytes;
-                if !f.is_par2() {
-                    job.bytes_missing += bytes;
-                }
-                if ai == 0 && !f.first_settled {
-                    f.first_settled = true;
-                    job.first_pending = job.first_pending.saturating_sub(1);
-                }
-                job.bad_articles += 1;
-                job.missing_articles += 1;
-                let left = f.bytes_left;
-                if f.unsettled == 0 {
-                    done_files.push(fi);
-                }
-                let nzo = job.nzo_id.clone();
-                let _ = self.store_tx.send(StoreOp::Article {
-                    nzo: nzo.clone(),
-                    file: fi as u32,
-                    number,
-                    state: ArticleState::Failed,
-                });
-                let _ = self.store_tx.send(StoreOp::FileLeft {
-                    nzo,
-                    file: fi as u32,
-                    left,
-                });
-            }
-            job.invalidate_all();
-            self.dirty_progress.insert(key);
-            for fi in done_files {
-                self.start_finalize(key, fi);
+            let stalled = dispatch::stalled_articles(job, &self.servers);
+            let applied: Vec<job::Applied> = stalled
+                .into_iter()
+                .map(|(fi, ai)| job::fail_stalled_article(job, fi, ai))
+                .collect();
+            for ap in applied {
+                self.record_applied(key, ap, &mut batch);
             }
         }
+        self.finish_batch(batch);
     }
 
     fn flush_stats(&mut self) {
@@ -2310,7 +2451,9 @@ impl Actor {
 
     // ----- snapshot ------------------------------------------------------------------
 
-    fn publish(&mut self, _force: bool) {
+    /// Rebuilds and publishes the snapshot (if it changed). Only the 250 ms tick calls this,
+    /// which caps publication at 4 Hz.
+    fn publish(&mut self) {
         let now = self.clock.now();
         let conns: HashMap<ServerIdx, usize> = self
             .downloader
@@ -2417,8 +2560,9 @@ impl Actor {
 /// `get_files` rows: files in download order, then postponed par2 volumes.
 fn file_slots(job: &Job) -> Vec<FileSlot> {
     let mut idx: Vec<usize> = job.order.iter().map(|i| *i as usize).collect();
+    let mut seen: HashSet<usize> = idx.iter().copied().collect();
     for (i, f) in job.files.iter().enumerate() {
-        if !idx.contains(&i) && (f.postponed || f.phase == FilePhase::Complete) {
+        if (f.postponed || f.phase == FilePhase::Complete) && seen.insert(i) {
             idx.push(i);
         }
     }
@@ -2455,26 +2599,40 @@ fn file_slots(job: &Job) -> Vec<FileSlot> {
         .collect()
 }
 
-/// Closes over the filesystem: renames the part file to its final name (de-collided against
-/// existing files), pads it to the expected size, and reads par2 metadata if it is one.
+/// Chooses the final name on disk: `(name, adopted)`. A missing `.part` with the name already
+/// present means an earlier attempt renamed it before a crash: that file is adopted.
+fn choose_name(
+    part: &std::path::Path,
+    work_dir: &std::path::Path,
+    name: &str,
+    taken: &HashSet<String>,
+) -> Result<(String, bool), String> {
+    if !work_dir.is_dir() {
+        return Err(format!("job folder {} is gone", work_dir.display()));
+    }
+    if !part.exists() && work_dir.join(name).is_file() {
+        return Ok((name.to_owned(), true));
+    }
+    Ok((
+        unique_name(name, taken, |n| work_dir.join(n).exists()),
+        false,
+    ))
+}
+
+/// Renames the part file to `name` (unless adopted), pads it to the expected size, and
+/// reads par2 metadata if it is one.
 fn finalize_fs(
     part: &std::path::Path,
     work_dir: &std::path::Path,
     name: &str,
+    adopted: bool,
+    has_data: bool,
     expected: Option<u64>,
-    taken: &HashSet<String>,
 ) -> Result<Finalized, String> {
     use std::io::Read;
-    // Renamed before a crash or shutdown, but not recorded: adopt the existing file.
-    let adopted = !part.exists() && work_dir.join(name).is_file();
-    let name = if adopted {
-        name.to_owned()
-    } else {
-        unique_name(name, taken, |n| work_dir.join(n).exists())
-    };
-    let dest = work_dir.join(&name);
+    let dest = work_dir.join(name);
     if !adopted {
-        rename_part(part, &dest, expected)?;
+        rename_part(part, work_dir, &dest, has_data, expected)?;
     }
     let size = std::fs::metadata(&dest).map_err(|e| e.to_string())?.len();
     let mut head = [0u8; 8];
@@ -2484,7 +2642,7 @@ fn finalize_fs(
         && crate::par2::has_par2_signature(&head);
     let par2 = is_par2.then(|| crate::par2::inspect(&dest).map_err(|e| e.to_string()));
     Ok(Finalized {
-        name,
+        name: name.to_owned(),
         size,
         is_par2,
         par2,
@@ -2494,14 +2652,24 @@ fn finalize_fs(
 
 fn rename_part(
     part: &std::path::Path,
+    work_dir: &std::path::Path,
     dest: &std::path::Path,
+    has_data: bool,
     expected: Option<u64>,
 ) -> Result<(), String> {
-    if let Some(parent) = dest.parent() {
+    if !work_dir.is_dir() {
+        return Err(format!("job folder {} is gone", work_dir.display()));
+    }
+    if let Some(parent) = dest.parent()
+        && parent != work_dir
+    {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("creating {}: {e}", parent.display()))?;
     }
     if !part.exists() {
+        if has_data {
+            return Err(format!("{} is missing", part.display()));
+        }
         // Nothing was written (every article failed): an empty file of the known size.
         std::fs::File::create(part).map_err(|e| format!("creating {}: {e}", part.display()))?;
     }

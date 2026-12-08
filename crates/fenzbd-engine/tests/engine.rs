@@ -179,11 +179,11 @@ async fn pause_resume_and_force() {
 
     // Timed pause resumes by itself.
     h.engine
-        .pause_for(Duration::from_millis(300))
+        .pause_for(Duration::from_millis(800))
         .await
         .unwrap();
-    let s = h.snapshot_where(|s| s.paused).await;
-    assert!(s.pause_remaining.is_some());
+    let s = h.snapshot_where(|s| s.pause_remaining.is_some()).await;
+    assert!(s.paused);
     h.snapshot_where(|s| !s.paused).await;
 }
 

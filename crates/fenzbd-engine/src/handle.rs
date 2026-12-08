@@ -734,5 +734,8 @@ fn placeholder_job(
         used_names: HashSet::new(),
         refetches: 0,
         ending: false,
+        alive: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        prospective_pending: false,
+        unwanted_override: false,
     }
 }

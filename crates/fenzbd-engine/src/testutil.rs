@@ -73,6 +73,9 @@ pub(crate) fn job_with_files(articles: &[u32]) -> Job {
                     expected_size: None,
                 }),
                 removed: false,
+                server_cursor: Vec::new(),
+                retry: Vec::new(),
+                finalize_attempts: 0,
             }
         })
         .collect();
@@ -127,5 +130,8 @@ pub(crate) fn job_with_files(articles: &[u32]) -> Job {
         used_names: HashSet::new(),
         refetches: 0,
         ending: false,
+        alive: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        prospective_pending: false,
+        unwanted_override: false,
     }
 }
