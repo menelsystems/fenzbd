@@ -6,6 +6,25 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+crc32fast.workspace = true
+fenzbd-archive.workspace = true
+fenzbd-config.workspace = true
+fenzbd-core.workspace = true
+fenzbd-nzb.workspace = true
+fenzbd-par2.workspace = true
+fenzbd-sorting.workspace = true
+md-5 = "0.10"
+regex = "1.13.2"
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "macros", "time"] }
+tokio-util = { version = "0.7.20", default-features = false }
+tracing.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+fenzbd-archive = { workspace = true, features = ["fixtures"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync"] }

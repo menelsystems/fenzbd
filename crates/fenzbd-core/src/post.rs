@@ -131,6 +131,9 @@ pub struct PostJob {
     pub missing_articles: u64,
     /// Whether the job was a pre-check run (no data).
     pub precheck: bool,
+    /// The user chose to keep unwanted extensions for this job (`unwanted_ext == 2`): skip
+    /// removing them after unpacking.
+    pub unwanted_ext_override: bool,
 }
 
 /// One stage of the history `stage_log`, e.g. `{"name": "Repair", "actions": ["..."]}`.
