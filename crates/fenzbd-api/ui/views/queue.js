@@ -1,6 +1,6 @@
 // Queue view: keyed in-place updates (no flicker), drag-to-reorder, bulk actions.
 import { api, queueOp } from '../api.js';
-import { h, icon, iconBtn, menu, confirmDialog, toast, fmtLeft, catName, PRIORITIES } from '../util.js';
+import { h, icon, iconBtn, menu, confirmDialog, fmtLeft, catName, PRIORITIES } from '../util.js';
 import { state, subscribe, refreshQueue } from '../state.js';
 import { openAdd } from './add.js';
 
@@ -24,7 +24,7 @@ export function mount(root) {
   const rows = new Map();
   let dragId = null;
 
-  async function act(p) { try { await p; } catch { /* toasted */ } refreshQueue(); }
+  async function act(p) { try { await p; } catch { /* toasted */ } await refreshQueue(); }
   const ids = () => [...selected];
 
   function syncSel() {
@@ -43,7 +43,7 @@ export function mount(root) {
     }
   }
   const priMenu = (a, idl, cur) => menu(a, [{ heading: 'Priority' }, ...PRIORITIES.map(([l, v]) => ({ label: l, on: cur === l, onClick: () => act(queueOp('priority', idl, { value2: v })) }))]);
-  const catMenu = (a, idl, cur) => menu(a, [{ heading: 'Category' }, ...state.cats.map((c) => ({ label: catName(c), on: cur === c, onClick: () => act(api('change_cat', { value: idl.join(','), value2: c })) }))]);
+  const catMenu = (a, idl, cur) => menu(a, [{ heading: 'Category' }, ...state.cats.map((c) => ({ label: catName(c), on: catName(cur) === catName(c), onClick: () => act(api('change_cat', { value: idl.join(','), value2: c === '*' ? 'None' : c })) }))]);
   async function del(idl) {
     const r = await confirmDialog({ title: idl.length > 1 ? `Delete ${idl.length} jobs?` : 'Delete job?', body: idl.length > 1 ? 'The selected jobs will be removed from the queue.' : 'This job will be removed from the queue.', confirm: 'Delete', danger: true, checkbox: 'Also delete downloaded files' });
     if (!r.ok) return;
@@ -51,14 +51,21 @@ export function mount(root) {
     await act(queueOp('delete', idl, r.checked ? { del_files: 1 } : {}));
     syncSel();
   }
-  const move = (id, target) => act(api('switch', { value: id, value2: target }));
+  const move = (id, target) => act(api('switch', { value: id, value2: target }));  // resolves after the queue refresh
 
   function makeRow(s) {
     const id = s.nzo_id;
     const chk = h('input', { type: 'checkbox', onchange: () => { chk.checked ? selected.add(id) : selected.delete(id); syncSel(); } });
     const grip = h('button', { class: 'btn icon ghost sm grip', type: 'button', 'aria-label': 'Reorder (drag, or use arrow keys)', onkeydown: (e) => {
       const sl = state.queue.slots, i = sl.findIndex((x) => x.nzo_id === id);
-      if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); move(id, sl[i - 1].nzo_id); } else if (e.key === 'ArrowDown' && i < sl.length - 1) { e.preventDefault(); move(id, sl[i + 1].nzo_id); }
+      const j = e.key === 'ArrowUp' ? i - 1 : e.key === 'ArrowDown' ? i + 1 : -1;
+      if (j < 0 || j >= sl.length) return;
+      e.preventDefault();
+      move(id, sl[j].nzo_id).then(() => {
+        grip.focus();
+        const live = document.getElementById('live');
+        if (live) live.textContent = `${el._s?.filename || 'Job'} moved to position ${j + 1} of ${sl.length}`;
+      });
     } }, icon('grip'));
     const name = h('div', { class: 'job-name' });
     const meta = h('div', { class: 'job-meta' });
@@ -71,7 +78,7 @@ export function mount(root) {
         { label: 'Move to top', onClick: () => move(id, 0) },
         { label: 'Move to bottom', onClick: () => move(id, Math.max(0, (state.queue.noofslots || 1) - 1)) },
         { heading: 'Priority' }, ...PRIORITIES.map(([l, v]) => ({ label: l, on: cur.priority === l, onClick: () => act(queueOp('priority', id, { value2: v })) })),
-        { heading: 'Category' }, ...state.cats.map((c) => ({ label: catName(c), on: cur.cat === c, onClick: () => act(api('change_cat', { value: id, value2: c })) })),
+        { heading: 'Category' }, ...state.cats.map((c) => ({ label: catName(c), on: catName(cur.cat) === catName(c), onClick: () => act(api('change_cat', { value: id, value2: c === '*' ? 'None' : c })) })),
       ], { align: 'right' });
     }, 'sm');
     const delBtn = iconBtn('trash', 'Delete job', () => del([id]), 'sm');
@@ -82,6 +89,7 @@ export function mount(root) {
     el._chk = chk;
     // Drag only when started from the grip so text stays selectable.
     grip.addEventListener('pointerdown', () => { el.draggable = true; });
+    for (const ev of ['pointerup', 'pointercancel']) grip.addEventListener(ev, () => { if (!dragId) el.draggable = false; });
     el.addEventListener('dragstart', (e) => { dragId = id; el.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-fenzbd-job', id); });
     el.addEventListener('dragend', () => { dragId = null; el.draggable = false; el.classList.remove('dragging'); clearMarks(); });
     el.addEventListener('dragover', (e) => {
@@ -126,7 +134,7 @@ export function mount(root) {
 
   function render() {
     const q = state.queue;
-    if (!q) { list.replaceChildren(h('div', { class: 'skel' }), h('div', { class: 'skel' })); return; }
+    if (!q) { list.hidden = false; empty.hidden = true; list.replaceChildren(state.offline ? h('div', { class: 'failmsg', role: 'alert', style: 'margin:12px' }, 'Could not load the queue. Retrying…') : h('div', { class: 'skel' })); return; }
     const slots = q.slots || [];
     list.hidden = !slots.length; empty.hidden = !!slots.length;
     title.textContent = slots.length ? `Queue · ${q.noofslots_total ?? slots.length}` : 'Queue';

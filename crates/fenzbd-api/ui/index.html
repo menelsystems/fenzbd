@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
 <meta name="fenzbd-apikey" content="{{APIKEY}}">
 <title>fenzbd</title>
@@ -24,6 +25,7 @@
   </div>
   <main id="view" tabindex="-1"></main>
 </div>
+<div class="sr" id="live" aria-live="polite" aria-atomic="true"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="dropveil" id="dropveil" hidden><div>Drop NZB files to add them</div></div>
 <script type="module" src="app.js"></script>

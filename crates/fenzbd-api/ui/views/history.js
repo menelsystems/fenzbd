@@ -22,18 +22,20 @@ export function mount(root) {
   const list = h('ul', { class: 'list card', 'aria-label': 'History' });
   const empty = h('div', { class: 'empty', hidden: true }, icon('clock'), h('div', { class: 'big' }, 'Nothing here yet'), h('div', { class: 'what' }));
   const pager = h('div', { class: 'pager' });
-  root.append(toolbar, list, empty, pager);
+  const error = h('div', { class: 'empty', hidden: true, role: 'alert' }, icon('alert'), h('div', { class: 'big' }, 'Could not load history'),
+    h('button', { class: 'btn', type: 'button', onclick: () => load(true) }, icon('refresh'), 'Retry'));
+  root.append(toolbar, list, empty, error, pager);
 
   async function purgeAll(what, label) {
-    const r = await confirmDialog({ title: 'Delete history?', body: `Remove ${label} from history.`, confirm: 'Delete', danger: true, checkbox: 'Also delete files on disk' });
+    const r = await confirmDialog({ title: 'Delete history?', body: `Remove ${label} from history.`, confirm: 'Delete', danger: true, checkbox: 'Also delete files on disk', checkbox2: 'Delete permanently instead of archiving (cannot be undone)' });
     if (!r.ok) return;
-    try { await api('history', { name: 'delete', value: what, archive: 0, del_files: r.checked ? 1 : 0 }); } catch { /* toasted */ }
+    try { await api('history', { name: 'delete', value: what, archive: r.checked2 ? 0 : 1, del_files: r.checked ? 1 : 0 }); } catch { /* toasted */ }
     load(true);
   }
   async function del(s) {
-    const r = await confirmDialog({ title: 'Delete from history?', body: s.name, confirm: 'Delete', danger: true, checkbox: 'Also delete files on disk' });
+    const r = await confirmDialog({ title: 'Delete from history?', body: s.name, confirm: 'Delete', danger: true, checkbox: 'Also delete files on disk', checkbox2: 'Delete permanently instead of archiving (cannot be undone)' });
     if (!r.ok) return;
-    try { await api('history', { name: 'delete', value: s.nzo_id, archive: 0, del_files: r.checked ? 1 : 0 }); } catch { /* toasted */ }
+    try { await api('history', { name: 'delete', value: s.nzo_id, archive: r.checked2 ? 0 : 1, del_files: r.checked ? 1 : 0 }); } catch { /* toasted */ }
     load(true);
   }
   async function retry(s) {
@@ -69,11 +71,15 @@ export function mount(root) {
     return h('li', { class: 'hist-item' }, head, detail);
   }
 
+  let seq = 0;
   async function load(force = false) {
+    const my = ++seq;
     try {
       const r = await api('history', { start: page * PAGE, limit: PAGE, search: search || undefined, status: status || undefined }, { quiet: !force });
+      if (my !== seq) return; // a newer request superseded this one
       const hist = r.history;
       if (!hist) return;
+      error.hidden = true;
       const sig = JSON.stringify(hist);
       if (sig === last && !force) return;
       last = sig;
@@ -87,7 +93,12 @@ export function mount(root) {
         h('button', { class: 'btn sm', type: 'button', disabled: page === 0, onclick: () => { page--; load(true); } }, 'Previous'),
         h('button', { class: 'btn sm', type: 'button', disabled: to >= total, onclick: () => { page++; load(true); } }, 'Next'));
       pager.hidden = total <= PAGE;
-    } catch { /* toasted or quiet */ }
+    } catch {
+      if (my !== seq) return;
+      list.hidden = true; empty.hidden = true; pager.hidden = true; error.hidden = false;
+      last = '';
+      return false;
+    }
   }
   list.append(h('div', { class: 'skel' }));
   load(true);

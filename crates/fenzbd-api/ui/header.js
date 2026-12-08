@@ -1,6 +1,6 @@
 // Status bar: speed (with sparkline), time/size left, disk, pause + speed-limit controls.
 import { api } from './api.js';
-import { h, icon, menu, popover, closePop, modal, fmtLeft } from './util.js';
+import { h, icon, menu, popover, closePop, modal, fmtLeft, fmtBytes } from './util.js';
 import { state, subscribe, refreshQueue } from './state.js';
 
 const stat = (k, cls = '') => {
@@ -68,7 +68,8 @@ export function mountHeader(root) {
   function render() {
     const q = state.queue;
     if (!q) return;
-    speed.v.replaceChildren(`${q.speed || '0'}`, h('small', null, ' B/s'));
+    const bps = (parseFloat(q.kbpersec) || 0) * 1024, [sv, su] = fmtBytes(bps).split(' ');
+    speed.v.replaceChildren(sv, h('small', null, ` ${su}/s`));
     const s = sparkline(state.speeds).split('|');
     area.setAttribute('d', s[0] || ''); line.setAttribute('d', s[1] || '');
     left.v.textContent = fmtLeft(q.timeleft) || '—';
@@ -81,7 +82,7 @@ export function mountHeader(root) {
     const timed = paused && q.pause_int && q.pause_int !== '0';
     pauseMain.replaceChildren(icon(paused ? 'play' : 'pause'), h('span', { class: 'lbl-txt' }, paused ? (timed ? `Resume (${q.pause_int})` : 'Resume') : 'Pause'));
     pauseMain.setAttribute('aria-label', paused ? 'Resume downloading' : 'Pause downloading');
-    document.title = (q.noofslots_total ? `${q.speed || 0} B/s · ` : '') + (paused ? 'Paused · ' : '') + 'fenzbd';
+    document.title = (q.noofslots_total ? `${fmtBytes((parseFloat(q.kbpersec) || 0) * 1024)}/s · ` : '') + (paused ? 'Paused · ' : '') + 'fenzbd';
   }
   subscribe(render);
   render();
