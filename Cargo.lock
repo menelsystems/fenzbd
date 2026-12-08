@@ -489,6 +489,18 @@ dependencies = [
 [[package]]
 name = "fenzbd-downloader"
 version = "0.1.0"
+dependencies = [
+ "bytes",
+ "fenzbd-core",
+ "fenzbd-nntp",
+ "fenzbd-yenc",
+ "md-5 0.10.6",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
 
 [[package]]
 name = "fenzbd-engine"
