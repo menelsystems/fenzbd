@@ -701,6 +701,23 @@ dependencies = [
 [[package]]
 name = "fenzbd-postproc"
 version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "fenzbd-archive",
+ "fenzbd-config",
+ "fenzbd-core",
+ "fenzbd-nzb",
+ "fenzbd-par2",
+ "fenzbd-sorting",
+ "md-5 0.10.6",
+ "regex",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
 
 [[package]]
 name = "fenzbd-services"
@@ -709,6 +726,14 @@ version = "0.1.0"
 [[package]]
 name = "fenzbd-sorting"
 version = "0.1.0"
+dependencies = [
+ "fenzbd-nzb",
+ "regex",
+ "tempfile",
+ "thiserror",
+ "tracing",
+ "unicode-normalization",
+]
 
 [[package]]
 name = "fenzbd-store"
