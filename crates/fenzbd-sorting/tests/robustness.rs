@@ -3,8 +3,8 @@
 #![allow(clippy::expect_used)]
 
 use fenzbd_sorting::{
-    JobMeta, ParseOptions, SortOptions, Sorter, eval_sort, guess_release, parse_release,
-    sanitize_filename, sanitize_foldername, scan_password, select_forced,
+    FsRules, JobMeta, ParseOptions, SortOptions, Sorter, eval_sort, guess_release, parse_release,
+    sanitize_filename_with, sanitize_foldername_with, scan_password, select_forced,
 };
 
 fn nasty_names() -> Vec<String> {
@@ -88,8 +88,8 @@ fn parser_never_panics() {
         let _ = parse_release(&name, ParseOptions { parts: true });
         let _ = guess_release(&name);
         let _ = scan_password(&name);
-        let _ = sanitize_filename(&name);
-        let _ = sanitize_foldername(&name);
+        let _ = sanitize_filename_with(&name, &FsRules::default());
+        let _ = sanitize_foldername_with(&name, &FsRules::default());
     }
 }
 

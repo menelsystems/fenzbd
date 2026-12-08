@@ -24,6 +24,7 @@ use std::fmt;
 use rules::{Claim, Prop};
 
 use crate::error::{Error, Result};
+use fenzbd_nzb::scan_password;
 
 /// A calendar date found in a release name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -174,6 +175,11 @@ impl Guess {
     }
 }
 
+static RE_PAREN_COUNTRY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    #[allow(clippy::expect_used)]
+    regex::Regex::new(r"^(.*?)[ ._-]*\(([A-Z]{2})\)[ ._(\[-]*$").expect("static regex is valid")
+});
+
 const CONTAINERS: [&str; 22] = [
     "mkv", "avi", "mp4", "m4v", "mov", "wmv", "mpg", "mpeg", "m2ts", "iso", "nzb", "srt", "sub",
     "idx", "ass", "ssa", "divx", "flv", "webm", "ogm", "rmvb", "3gp",
@@ -320,31 +326,50 @@ fn assemble(text: &str, claims: &[Claim]) -> Guess {
         }
     }
     let title_end = claims.get(first_body).map_or(text.len(), |c| c.start);
-    let mut title = clean_text(&text[lead_end.min(title_end)..title_end]);
+    let raw_title = &text[lead_end.min(title_end)..title_end];
+    let mut title = clean_text(raw_title);
+    // Country in parentheses: "The Office (US) S02E03".
+    if let Some(caps) = RE_PAREN_COUNTRY.captures(raw_title)
+        && let (Some(head), Some(code)) = (caps.get(1), caps.get(2))
+        && let Some((_, code)) = COUNTRIES.iter().find(|(k, _)| *k == code.as_str())
+        && claims.get(first_body).is_some()
+    {
+        g.country = Some((*code).to_owned());
+        title = clean_text(head.as_str());
+    }
 
     // Country: a trailing upper-case country code that is followed by a year or episode.
     let followed = claims
         .get(first_body)
         .is_some_and(|c| matches!(c.prop, Prop::Year(_)) || c.prop.is_episodic());
-    if followed {
-        if let Some((head, last)) = title.rsplit_once(' ') {
-            if let Some((_, code)) = COUNTRIES.iter().find(|(k, _)| *k == last) {
-                g.country = Some((*code).to_owned());
-                title = head.to_owned();
-            }
-        }
+    if followed
+        && g.country.is_none()
+        && let Some((head, last)) = title.rsplit_once(' ')
+        && let Some((_, code)) = COUNTRIES.iter().find(|(k, _)| *k == last)
+    {
+        g.country = Some((*code).to_owned());
+        title = head.to_owned();
     }
     g.title = (!title.is_empty()).then_some(title);
 
     let all_gaps = gaps(text, claims);
 
     // Episode title: the gap right after the last episode/date marker.
-    if let Some(last) = claims.iter().rev().find(|c| c.prop.is_episodic()) {
-        if let Some(&(s, e)) = all_gaps.iter().find(|(s, _)| *s == last.end) {
-            let ep = clean_text(&text[s..e]);
-            if has_alnum(&ep) {
-                g.episode_title = Some(ep);
-            }
+    let has_episode_marker = |c: &Claim| match &c.prop {
+        Prop::Episodic { episodes, .. } => !episodes.is_empty(),
+        Prop::Date(_) => true,
+        _ => false,
+    };
+    if let Some(last) = claims.iter().rev().find(|c| c.prop.is_episodic())
+        && let Some(&(s, e)) = all_gaps
+            .iter()
+            .find(|(s, _)| *s == last.end && has_episode_marker(last))
+    {
+        let ep = clean_text(&text[s..e]);
+        // A bracketed block after the marker is a tag list ("(BD 1080p HEVC)"), not a title.
+        let is_tag_block = text[s..e].trim_start().starts_with(['(', '[']);
+        if has_alnum(&ep) && !is_tag_block {
+            g.episode_title = Some(ep);
         }
     }
 
@@ -354,18 +379,23 @@ fn assemble(text: &str, claims: &[Claim]) -> Guess {
         .filter(|c| c.prop.is_tech())
         .map(|c| c.end)
         .max();
-    if let Some(tail_start) = tail_start {
-        if let Some(&(s, e)) = all_gaps
+    if let Some(tail_start) = tail_start
+        && let Some(&(s, e)) = all_gaps
             .iter()
             .find(|(s, e)| *s >= tail_start && has_alnum(&text[*s..*e]))
-        {
-            let raw = &text[s..e];
-            if raw.contains('-') {
-                let trimmed = raw.trim_matches(|c: char| " ._-[]()".contains(c));
-                let group = trimmed.split_whitespace().next().unwrap_or("");
-                if !group.is_empty() {
-                    g.release_group = Some(group.to_owned());
-                }
+    {
+        let raw = &text[s..e];
+        if raw.contains('-') {
+            let trimmed = raw.trim_matches(|c: char| " ._-[]()".contains(c));
+            let group = trimmed.split_whitespace().next().unwrap_or("");
+            // A trailing tag such as "[rarbg]" is not part of the group.
+            let group = group
+                .split('[')
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(['-', '.', '_']);
+            if !group.is_empty() {
+                g.release_group = Some(group.to_owned());
             }
         }
     }
@@ -373,81 +403,6 @@ fn assemble(text: &str, claims: &[Claim]) -> Guess {
         g.release_group = leading_group;
     }
     g
-}
-
-/// Split a trailing password off a job name, returning `(name, password)`.
-///
-/// Understands `name{{password}}`, `name/password`, `name / password` and `name password=pw`
-/// (port of sabnzbd's `scan_password`). Names containing a URL are left alone, and trailing
-/// `.nzb`/`.par`/`.par2` extensions are stripped first.
-#[must_use]
-pub fn scan_password(name: &str) -> (String, Option<String>) {
-    if name.contains("http://") || name.contains("https://") {
-        return (name.to_owned(), None);
-    }
-    let name = strip_usenet_extensions(name);
-    let chars: Vec<char> = name.chars().collect();
-    let len = chars.len();
-    let find = |needle: &str, from: usize| -> Option<usize> {
-        let n: Vec<char> = needle.chars().collect();
-        if n.is_empty() || len < n.len() {
-            return None;
-        }
-        (from..=len - n.len()).find(|&i| chars[i..i + n.len()] == n[..])
-    };
-    let slice = |a: usize, b: usize| -> String { chars[a.min(len)..b.min(len)].iter().collect() };
-    let strip = |s: String| s.trim_matches(|c| c == '.' || c == ' ').to_owned();
-
-    let braces = match find("{{", 1) {
-        Some(i) => i,
-        None => len,
-    };
-    let slash = find("/", 0);
-
-    if let Some(sl) = slash {
-        if sl > 0 && sl < braces && find("password=", 0).is_none() {
-            let spaced = find(" / ", 0).map(|i| i + 1);
-            if spaced == Some(sl) && !strip(slice(0, sl - 1)).is_empty() {
-                return (strip(slice(0, sl - 1)), Some(slice(sl + 2, len)));
-            }
-            if !strip(slice(0, sl)).is_empty() {
-                return (strip(slice(0, sl)), Some(slice(sl + 1, len)));
-            }
-        }
-    }
-    if let Some(pw) = find("password=", 0) {
-        if pw > 0 && !strip(slice(0, pw)).is_empty() {
-            return (strip(slice(0, pw)), Some(slice(pw + 9, len)));
-        }
-    }
-    if braces < len {
-        let closing = (0..len.saturating_sub(1))
-            .rev()
-            .find(|&i| chars[i] == '}' && chars[i + 1] == '}');
-        if let Some(cl) = closing {
-            if cl > braces && !strip(slice(0, braces)).is_empty() {
-                return (strip(slice(0, braces)), Some(slice(braces + 2, cl)));
-            }
-        }
-    }
-    if let Some(sl) = slash {
-        if sl > 0 && !strip(slice(0, sl)).is_empty() {
-            return (strip(slice(0, sl)), Some(slice(sl + 1, len)));
-        }
-    }
-    (name, None)
-}
-
-fn strip_usenet_extensions(name: &str) -> String {
-    let mut name = name;
-    loop {
-        let (base, ext) = crate::sanitize::split_ext(name);
-        if matches!(ext.to_lowercase().as_str(), ".nzb" | ".par" | ".par2") {
-            name = base;
-        } else {
-            return name.to_owned();
-        }
-    }
 }
 
 fn is_ascii_punct_or_space(c: char) -> bool {
@@ -475,24 +430,25 @@ pub fn guess_release(name: &str) -> Result<Guess> {
     };
     let digit_fix = if first.is_numeric() { "FIX" } else { "" };
     let mut guess = parse_release(&format!("{digit_fix}{name}"), ParseOptions::default());
-    if !digit_fix.is_empty() {
-        if let Some(t) = guess.title.take() {
-            let t = t.strip_prefix(digit_fix).unwrap_or(&t).to_owned();
-            guess.title = (!t.is_empty()).then_some(t);
-        }
+    if !digit_fix.is_empty()
+        && let Some(t) = guess.title.take()
+    {
+        let t = t.strip_prefix(digit_fix).unwrap_or(&t).to_owned();
+        guess.title = (!t.is_empty()).then_some(t);
     }
 
     // Anime style "S6 - 42" sometimes parses with the number as episode title.
-    if guess.kind == MediaKind::Episode && guess.episodes.is_empty() && !guess.seasons.is_empty() {
-        if let Some(n) = guess
+    if guess.kind == MediaKind::Episode
+        && guess.episodes.is_empty()
+        && !guess.seasons.is_empty()
+        && let Some(n) = guess
             .episode_title
             .as_deref()
             .filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()))
             .and_then(|t| t.parse::<u32>().ok())
-        {
-            guess.episodes.push(n);
-            guess.episode_title = None;
-        }
+    {
+        guess.episodes.push(n);
+        guess.episode_title = None;
     }
 
     if guess.kind == MediaKind::Episode && guess.date.is_none() && guess.seasons.is_empty() {

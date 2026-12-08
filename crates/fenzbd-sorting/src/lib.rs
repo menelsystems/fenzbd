@@ -62,14 +62,10 @@ pub use deobfuscate::{
     is_probably_obfuscated, plan_deobfuscation, plan_extension_fixes, plan_subtitle_renames,
 };
 pub use error::{Error, Result};
-pub use guess::{
-    Date, Guess, MediaKind, ParseOptions, guess_release, parse_release, scan_password,
-};
+pub use fenzbd_nzb::scan_password;
+pub use guess::{Date, Guess, MediaKind, ParseOptions, guess_release, parse_release};
 pub use plan::{FileEntry, PlanOptions, SortPlan, check_for_multiple, is_sample_name, plan_sort};
-pub use sanitize::{
-    SanitizeOptions, sanitize_filename, sanitize_filename_with, sanitize_foldername,
-    sanitize_foldername_with,
-};
+pub use sanitize::{FsRules, sanitize_filename_with, sanitize_foldername_with, sanitize_path};
 pub use sorter::{
     JobKind, JobMeta, Selection, SortLayout, SortOptions, SortType, Sorter, eval_sort, select,
     select_forced,

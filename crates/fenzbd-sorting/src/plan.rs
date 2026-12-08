@@ -443,12 +443,13 @@ pub fn check_for_multiple(names: &[String]) -> Option<Vec<(u32, String)>> {
             continue;
         }
         for ind in indicators.clone() {
-            if let Some(value) = indicator(&guess, ind) {
-                if value != 0 && !candidates.iter().any(|(n, _)| *n == value) {
-                    candidates.push((value, name.clone()));
-                    indicators = vec![ind];
-                    break;
-                }
+            if let Some(value) = indicator(&guess, ind)
+                && value != 0
+                && !candidates.iter().any(|(n, _)| *n == value)
+            {
+                candidates.push((value, name.clone()));
+                indicators = vec![ind];
+                break;
             }
         }
     }

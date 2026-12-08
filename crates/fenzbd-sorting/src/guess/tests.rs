@@ -595,3 +595,59 @@ fn corpus() {
 fn corpus_is_large_enough() {
     assert!(CORPUS.len() >= 100, "{}", CORPUS.len());
 }
+
+#[test]
+fn parenthesised_country_and_year() {
+    let x = g("The Office (US) S02E03 720p HDTV x264-GRP");
+    assert_eq!(x.title.as_deref(), Some("The Office"));
+    assert_eq!(x.country.as_deref(), Some("US"));
+    assert_eq!(x.seasons, vec![2]);
+    let x = g("Show.Name.(UK).S01E01.720p");
+    assert_eq!(x.title.as_deref(), Some("Show Name"));
+    assert_eq!(x.country.as_deref(), Some("GB"));
+    let x = g("Show Name (2019) S01E01 720p");
+    assert_eq!(x.title.as_deref(), Some("Show Name"));
+    assert_eq!(x.year, Some(2019));
+    let x = g("Show Name (US) (2019) S01E01 720p");
+    assert_eq!(x.title.as_deref(), Some("Show Name"));
+    assert_eq!((x.country.as_deref(), x.year), (Some("US"), Some(2019)));
+    // not a country code
+    assert_eq!(g("Show Name (XX) S01E01").country, None);
+}
+
+#[test]
+fn trailing_tags_are_not_part_of_the_group() {
+    let x = g("Show.S01E01.720p.HDTV.x264-GRP[rarbg]");
+    assert_eq!(x.release_group.as_deref(), Some("GRP"));
+    let x = g("Movie.2020.1080p.WEB.H264-GRP[eztv.re]");
+    assert_eq!(x.release_group.as_deref(), Some("GRP"));
+}
+
+#[test]
+fn anime_resolution_is_not_an_episode() {
+    let x = g("[Group] Show Name - 1080 [ABCD1234]");
+    assert!(x.episodes.is_empty());
+    assert_eq!(x.screen_size.as_deref(), Some("1080p"));
+    let x = g("[Group] Show Name - 720 [ABCD1234].mkv");
+    assert!(x.episodes.is_empty());
+    assert_eq!(x.screen_size.as_deref(), Some("720p"));
+    let x = g("[Group] Show Name - 05v2 (BD 1080p HEVC) [ABCD1234]");
+    assert_eq!(x.episodes, vec![5]);
+    assert_eq!(x.episode_title, None);
+    assert_eq!(x.screen_size.as_deref(), Some("1080p"));
+    assert_eq!(x.title.as_deref(), Some("Show Name"));
+}
+
+#[test]
+fn season_only_has_no_episode_title() {
+    let x = g("Show.Name.S01.COMPLETE.1080p.BluRay.x265-GRP");
+    assert_eq!(x.episode_title, None);
+    let x = g("Show.Name.S01.Extras.720p");
+    assert_eq!(x.episode_title, None);
+}
+
+#[test]
+fn four_digit_season() {
+    let x = g("Show.Name.S2024E01.720p.HDTV.x264-GRP");
+    assert_eq!((x.seasons, x.episodes), (vec![2024], vec![1]));
+}

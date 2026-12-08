@@ -331,7 +331,7 @@ fn screen_size(text: &str, claims: &mut Claims) {
     });
 }
 
-re!(RE_SE, r"(?i)s(\d{1,3})[ ._-]?e(\d{1,4})");
+re!(RE_SE, r"(?i)s(\d{1,4})[ ._-]?e(\d{1,4})");
 re!(RE_ANIME, r"(?i)s(\d{1,2})[ ._]*-[ ._]*(\d{1,3})");
 re!(RE_ABSOLUTE, r"(?i)-[ ._](\d{1,4})(?:v\d)?");
 re!(RE_NXNN, r"(?i)(\d{1,2})x(\d{2,3})");
@@ -478,11 +478,17 @@ fn episodic(text: &str, claims: &mut Claims) {
     // Fansub style absolute numbering: "[Group] Show Name - 05 [720p]".
     if !claims.has_episodic() && text.starts_with('[') {
         scan(&RE_ABSOLUTE, text, claims, |c| {
+            let n = num(c, 1)?;
+            let end = c.get(0)?.end();
+            // "- 1080" next to a hash tag is a resolution, not an episode.
+            if SCREEN_HEIGHTS.contains(&n) {
+                return Some((end, Prop::ScreenSize(format!("{n}p")), false));
+            }
             Some((
-                c.get(0)?.end(),
+                end,
                 Prop::Episodic {
                     seasons: Vec::new(),
-                    episodes: vec![num(c, 1)?],
+                    episodes: vec![n],
                 },
                 false,
             ))
@@ -716,7 +722,7 @@ fn weak_season_episode(text: &str, claims: &mut Claims) {
     }
 }
 
-re!(RE_SOURCE_WEAK, r"(?i)web|dvd|tape");
+re!(RE_SOURCE_WEAK, r"(?i)web|dvd|tape|bd");
 re!(
     RE_OTHER,
     r"(?i)proper|repack|rerip|convert(?:ed)?|sample|proof|remux|hdr10|hdr|uhd|3d|internal|limited|dubbed|subbed|dual[ ._-]?audio"
@@ -743,6 +749,7 @@ fn weak_words(text: &str, claims: &mut Claims) {
         let v = match m.as_str().to_lowercase().as_str() {
             "web" => "Web",
             "dvd" => "DVD",
+            "bd" => "Blu-ray",
             _ => "Tape",
         };
         Some((m.end(), Prop::Source(v.to_owned()), true))
