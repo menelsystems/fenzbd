@@ -6,6 +6,14 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+fenzbd-nzb.workspace = true
+regex = "1.13.2"
+thiserror.workspace = true
+tracing.workspace = true
+unicode-normalization = "0.1.26"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
