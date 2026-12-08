@@ -355,7 +355,10 @@ impl SessionStore {
             ip: ip.to_owned(),
             user_agent: user_agent.chars().take(200).collect(),
         };
-        self.lock().insert(
+        let mut map = self.lock();
+        // Drop sessions that can no longer be used.
+        map.retain(|_, s| s.info.expires >= now && now - s.info.created <= MAX_LIFETIME);
+        map.insert(
             hash,
             Session {
                 info,
@@ -471,6 +474,8 @@ impl LoginLimiter {
     /// Records a failed attempt.
     pub fn record_failure(&self, ip: &str, now: Instant) {
         let mut map = self.lock();
+        // Forget clients whose cooldown has elapsed so the table cannot grow without bound.
+        map.retain(|_, (_, last)| now.saturating_duration_since(*last) < LOCKOUT);
         let e = map.entry(ip.to_owned()).or_insert((0, now));
         e.0 += 1;
         e.1 = now;

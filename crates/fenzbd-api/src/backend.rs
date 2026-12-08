@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use fenzbd_config::ConfigStore;
 use fenzbd_core::{JobStatus, NzoId, PostProcessing, Priority};
-use fenzbd_store::{HistoryRecord, Periods, Store};
+use fenzbd_store::{HistoryRecord, Periods, PurgeScope, Store};
 
 /// Version string reported by `mode=version` and in headers (sabnzbd 4.x compatible).
 pub const COMPAT_VERSION: &str = "4.5.0";
@@ -363,6 +363,14 @@ pub enum AddSource {
     },
     /// A URL to fetch.
     Url(String),
+    /// A large upload spooled to a temporary file that is deleted when the last clone of the
+    /// handle is dropped; the backend must read (or copy) it before then.
+    Spooled {
+        /// Upload file name.
+        filename: String,
+        /// The temporary file.
+        file: std::sync::Arc<tempfile::TempPath>,
+    },
     /// A server-side path (kept on disk).
     LocalFile(PathBuf),
 }
@@ -455,8 +463,8 @@ pub trait Backend: Send + Sync + 'static {
 
     /// The persistent store (history, stats).
     fn store(&self) -> &Store;
-    /// The configuration store.
-    fn config(&self) -> &ConfigStore;
+    /// The configuration store (shared, so writes can run on the blocking pool).
+    fn config(&self) -> std::sync::Arc<ConfigStore>;
     /// Current unix time.
     fn now(&self) -> i64;
     /// Local day/week/month boundaries for statistics (the backend owns the clock and time zone).
@@ -563,6 +571,39 @@ pub trait Backend: Send + Sync + 'static {
     /// Deletes job folders from disk (history delete with `del_files`).
     async fn remove_paths(&self, paths: Vec<PathBuf>);
 
+    // ---- history mutations (the engine may override to coordinate with post-processing;
+    // the defaults go straight to the store) ---------------------------------------------
+
+    /// Archives (`archive`) or permanently deletes history rows.
+    async fn history_remove(&self, ids: &[NzoId], archive: bool) -> Result<(), ApiError> {
+        let ids = ids.to_vec();
+        run_store(self.store(), move |s| {
+            if archive {
+                s.history_archive(&ids).map(|_| ())
+            } else {
+                s.history_delete(&ids).map(|_| ())
+            }
+        })
+        .await
+    }
+    /// Bulk archive/delete of `Failed` and/or `Completed` rows matching `search`.
+    async fn history_purge(
+        &self,
+        scope: PurgeScope,
+        search: Option<String>,
+        archive: bool,
+    ) -> Result<(), ApiError> {
+        run_store(self.store(), move |s| {
+            s.history_purge(scope, search.as_deref(), archive).map(|_| ())
+        })
+        .await
+    }
+    /// Marks a history row `Completed`.
+    async fn history_mark_completed(&self, id: &NzoId) -> Result<(), ApiError> {
+        let id = id.clone();
+        run_store(self.store(), move |s| s.history_mark_completed(&id).map(|_| ())).await
+    }
+
     // ---- optional extras (defaults are "not supported") -------------------------------
 
     /// `mode=translate`.
@@ -642,4 +683,16 @@ pub trait Backend: Send + Sync + 'static {
     async fn add_all_orphans(&self) {}
     /// Called when the UI login succeeds (fires the `new_login` notification).
     async fn login_notice(&self, _remote: &str) {}
+}
+
+/// Runs a synchronous store call on the blocking pool.
+pub async fn run_store<T: Send + 'static>(
+    store: &Store,
+    f: impl FnOnce(&Store) -> fenzbd_store::Result<T> + Send + 'static,
+) -> Result<T, ApiError> {
+    let store = store.clone();
+    tokio::task::spawn_blocking(move || f(&store))
+        .await
+        .map_err(|e| ApiError::new(e.to_string()))?
+        .map_err(|e| ApiError::new(e.to_string()))
 }

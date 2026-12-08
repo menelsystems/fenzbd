@@ -16,7 +16,7 @@ use crate::backend::{
 };
 use crate::browse;
 use crate::format::to_units;
-use crate::params::{Params, comma_list};
+use crate::params::{Params, UploadContent, comma_list};
 use crate::server::ApiState;
 use crate::value::{Map, Value};
 use crate::views::{self, QueueFilter};
@@ -235,11 +235,18 @@ async fn blocking<T: Send + 'static>(
     s: &ApiState,
     f: impl FnOnce(&fenzbd_store::Store) -> fenzbd_store::Result<T> + Send + 'static,
 ) -> Result<T, ApiError> {
-    let store = s.backend.store().clone();
-    tokio::task::spawn_blocking(move || f(&store))
+    crate::backend::run_store(s.backend.store(), f).await
+}
+
+/// Runs a (synchronous, file-writing) config operation on the blocking pool.
+async fn config_blocking<T: Send + 'static>(
+    s: &ApiState,
+    f: impl FnOnce(&fenzbd_config::ConfigStore) -> T + Send + 'static,
+) -> Result<T, Reply> {
+    let cfg = s.backend.config();
+    tokio::task::spawn_blocking(move || f(&cfg))
         .await
-        .map_err(|e| ApiError::new(e.to_string()))?
-        .map_err(|e| ApiError::new(e.to_string()))
+        .map_err(|e| err(e.to_string()))
 }
 
 /// Dispatches one call. The caller has already done access and key checks and the
@@ -375,18 +382,21 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
                     {
                         paths.push(std::path::PathBuf::from(&r.path));
                     }
-                    st.history_mark_completed(id)?;
                 }
                 Ok(paths)
             })
             .await;
-            match paths {
-                Ok(paths) => {
-                    b.remove_paths(paths).await;
-                    ok()
+            let paths = match paths {
+                Ok(p) => p,
+                Err(e) => return store_err(e),
+            };
+            for id in &list {
+                if let Err(e) = b.history_mark_completed(id).await {
+                    return store_err(e);
                 }
-                Err(e) => store_err(e),
             }
+            b.remove_paths(paths).await;
+            ok()
         }
 
         // ---- status -------------------------------------------------------------------
@@ -434,13 +444,17 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
             let Some(up) = p.file("name").or_else(|| p.file("nzbfile")) else {
                 return err(NO_VALUE);
             };
-            let req = add_request(
-                p,
-                AddSource::File {
+            let source = match &up.content {
+                UploadContent::Memory(data) => AddSource::File {
                     filename: up.filename.clone(),
-                    data: up.data.clone(),
+                    data: data.clone(),
                 },
-            );
+                UploadContent::Spooled(file) => AddSource::Spooled {
+                    filename: up.filename.clone(),
+                    file: file.clone(),
+                },
+            };
+            let req = add_request(p, source);
             add_reply(&b.add(req).await)
         }
         ("addlocalfile", _) => {
@@ -467,10 +481,13 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
             if value.is_empty() {
                 return err(NO_ITEM);
             }
-            let upload = p
-                .file("name")
-                .or_else(|| p.file("nzbfile"))
-                .map(|u| (u.filename.clone(), u.data.clone()));
+            let upload = match p.file("name").or_else(|| p.file("nzbfile")) {
+                Some(u) => match u.bytes() {
+                    Ok(data) => Some((u.filename.clone(), data)),
+                    Err(e) => return err(e.to_string()),
+                },
+                None => None,
+            };
             let pw = p.get_nonempty("password").map(str::to_owned);
             match b.retry(&NzoId::new(value), upload, pw).await {
                 Some(id) => top(Map::new().with("status", true).with("nzo_id", id.as_str())),
@@ -804,26 +821,40 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
             let section = p.get("section").unwrap_or("");
             let keyword = p.get_nonempty("keyword");
             let map = flat_params(p);
-            match b.config().set_config(section, keyword, &map) {
+            let (sec, kwd) = (section.to_owned(), keyword.map(str::to_owned));
+            let res = match config_blocking(s, move |c| c.set_config(&sec, kwd.as_deref(), &map)).await {
+                Ok(r) => r,
+                Err(e) => return e,
+            };
+            match res {
                 Ok(json) => kw("config", Value::from(json)),
                 Err(e) => cfg_err(&e),
             }
         }
         ("set_config_default", _) => {
-            let kws = p.get_all("keyword");
-            match b
-                .config()
-                .set_config_default(kws.iter().map(String::as_str))
+            let kws: Vec<String> = p.get_all("keyword").to_vec();
+            let res = match config_blocking(s, move |c| {
+                c.set_config_default(kws.iter().map(String::as_str))
+            })
+            .await
             {
+                Ok(r) => r,
+                Err(e) => return e,
+            };
+            match res {
                 Ok(()) => ok(),
                 Err(e) => cfg_err(&e),
             }
         }
         ("del_config", _) => {
-            let res = b.config().del_config(
-                p.get("section").unwrap_or(""),
-                p.get("keyword").unwrap_or(""),
+            let (sec, kwd) = (
+                p.get("section").unwrap_or("").to_owned(),
+                p.get("keyword").unwrap_or("").to_owned(),
             );
+            let res = match config_blocking(s, move |c| c.del_config(&sec, &kwd)).await {
+                Ok(r) => r,
+                Err(e) => return e,
+            };
             match res {
                 Ok(()) => ok(),
                 Err(e) => cfg_err(&e),
@@ -840,14 +871,21 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
         ("config", op @ ("set_apikey" | "set_nzbkey")) => {
             let key = crate::auth::random_key();
             let k = key.clone();
-            let res = b.config().update(move |cfg| {
-                if op == "set_apikey" {
-                    cfg.misc.api_key = Secret::new(k);
-                } else {
-                    cfg.misc.nzb_key = Secret::new(k);
-                }
-                Ok(())
-            });
+            let res = match config_blocking(s, move |c| {
+                c.update(move |cfg| {
+                    if op == "set_apikey" {
+                        cfg.misc.api_key = Secret::new(k);
+                    } else {
+                        cfg.misc.nzb_key = Secret::new(k);
+                    }
+                    Ok(())
+                })
+            })
+            .await
+            {
+                Ok(r) => r,
+                Err(e) => return e,
+            };
             match res {
                 Ok(()) => kw(
                     if op == "set_apikey" {
@@ -1164,31 +1202,26 @@ async fn history_delete(s: &ApiState, p: &Params, value: &str) -> Reply {
     let search = p.get_nonempty("search").map(str::to_owned);
     let special = value.to_ascii_lowercase();
     if matches!(special.as_str(), "all" | "failed" | "completed") {
-        let res = blocking(s, move |st| {
-            let mut paths = Vec::new();
-            if special == "all" || special == "failed" {
-                if del_files {
-                    paths = st
-                        .history_failed_paths(search.as_deref())?
-                        .into_iter()
-                        .map(std::path::PathBuf::from)
-                        .collect();
-                }
-                st.history_purge(PurgeScope::Failed, search.as_deref(), archive)?;
+        let mut paths = Vec::new();
+        if (special == "all" || special == "failed") && del_files {
+            let q = search.clone();
+            match blocking(s, move |st| st.history_failed_paths(q.as_deref())).await {
+                Ok(v) => paths = v.into_iter().map(std::path::PathBuf::from).collect(),
+                Err(e) => return store_err(e),
             }
-            if special == "all" || special == "completed" {
-                st.history_purge(PurgeScope::Completed, search.as_deref(), archive)?;
+        }
+        if special == "all" || special == "failed" {
+            if let Err(e) = b.history_purge(PurgeScope::Failed, search.clone(), archive).await {
+                return store_err(e);
             }
-            Ok(paths)
-        })
-        .await;
-        return match res {
-            Ok(paths) => {
-                b.remove_paths(paths).await;
-                ok()
+        }
+        if special == "all" || special == "completed" {
+            if let Err(e) = b.history_purge(PurgeScope::Completed, search, archive).await {
+                return store_err(e);
             }
-            Err(e) => store_err(e),
-        };
+        }
+        b.remove_paths(paths).await;
+        return ok();
     }
     let list = ids(Some(value));
     if list.is_empty() {
@@ -1206,9 +1239,10 @@ async fn history_delete(s: &ApiState, p: &Params, value: &str) -> Reply {
         b.cancel_pp(&in_pp).await;
     }
     let rest: Vec<NzoId> = list.into_iter().filter(|i| !in_pp.contains(i)).collect();
-    let res = blocking(s, move |st| {
+    let r2 = rest.clone();
+    let paths = blocking(s, move |st| {
         let mut paths = Vec::new();
-        for id in &rest {
+        for id in &r2 {
             if del_files
                 && let Some(r) = st.history_get(id)?
                 && !r.path.is_empty()
@@ -1216,21 +1250,18 @@ async fn history_delete(s: &ApiState, p: &Params, value: &str) -> Reply {
                 paths.push(std::path::PathBuf::from(r.path));
             }
         }
-        if archive {
-            st.history_archive(&rest)?;
-        } else {
-            st.history_delete(&rest)?;
-        }
         Ok(paths)
     })
     .await;
-    match res {
-        Ok(paths) => {
-            b.remove_paths(paths).await;
-            ok()
-        }
-        Err(e) => store_err(e),
+    let paths = match paths {
+        Ok(p) => p,
+        Err(e) => return store_err(e),
+    };
+    if let Err(e) = b.history_remove(&rest, archive).await {
+        return store_err(e);
     }
+    b.remove_paths(paths).await;
+    ok()
 }
 
 /// Renders a reply as `(content_type, body)` for `output=xml` or JSON.

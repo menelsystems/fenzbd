@@ -9,7 +9,7 @@ build = "build.rs"
 [features]
 default = []
 # Exposes `testing::FakeBackend` (used by the contract tests and UI development).
-testing = ["dep:tempfile"]
+testing = []
 
 [dependencies]
 fenzbd-core.workspace = true
@@ -28,13 +28,12 @@ subtle = "2"
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-tempfile = { workspace = true, optional = true }
+tempfile.workspace = true
 
 [dev-dependencies]
 serde_json = { workspace = true, features = ["preserve_order"] }
 fenzbd-api = { path = ".", features = ["testing"] }
 http-body-util = "0.1"
-tempfile.workspace = true
 tower = { version = "0.5", features = ["util"] }
 
 [lints]

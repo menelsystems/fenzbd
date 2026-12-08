@@ -1,8 +1,18 @@
 //! Request parameters: query string and form body merged (body wins per key).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bytes::Bytes;
+
+/// Content of an uploaded file: in memory, or spooled to a temporary file when large.
+#[derive(Debug, Clone)]
+pub enum UploadContent {
+    /// Held in memory.
+    Memory(Bytes),
+    /// Spooled to disk; the file is deleted when the last clone is dropped.
+    Spooled(Arc<tempfile::TempPath>),
+}
 
 /// An uploaded file from a multipart form.
 #[derive(Debug, Clone)]
@@ -10,7 +20,28 @@ pub struct Upload {
     /// The client's file name (non-empty).
     pub filename: String,
     /// File content.
-    pub data: Bytes,
+    pub content: UploadContent,
+}
+
+impl Upload {
+    /// An in-memory upload.
+    pub fn memory(filename: impl Into<String>, data: Bytes) -> Self {
+        Self {
+            filename: filename.into(),
+            content: UploadContent::Memory(data),
+        }
+    }
+
+    /// The whole content as bytes (reads a spooled file back).
+    ///
+    /// # Errors
+    /// IO errors reading the spooled file.
+    pub fn bytes(&self) -> std::io::Result<Bytes> {
+        match &self.content {
+            UploadContent::Memory(b) => Ok(b.clone()),
+            UploadContent::Spooled(p) => std::fs::read(&**p).map(Bytes::from),
+        }
+    }
 }
 
 /// Merged request parameters.
