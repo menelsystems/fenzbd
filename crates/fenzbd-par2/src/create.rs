@@ -9,9 +9,10 @@
 use crate::engine::{self, Input};
 use crate::error::{Error, IoContext, Result};
 use crate::gf;
-use crate::io::{Source, write_all_at};
-use crate::packet::{self, FileId, HASH16K_LEN, Md5Hash, SetId, SliceChecksum};
+use crate::io::{Source, sat_usize, write_all_at};
+use crate::packet::{self, FileId, HASH16K_LEN, MAX_SLICE_SIZE, Md5Hash, SetId, SliceChecksum};
 use crate::progress::{Progress, ProgressEvent, Stage, check_cancel};
+use crate::verify::md5_zeros;
 use md5::{Digest, Md5};
 use rayon::prelude::*;
 use std::fs::File;
@@ -54,8 +55,12 @@ pub struct CreateOptions {
     /// Names are stored relative to this directory (with `/` separators);
     /// without it only the file name is stored.
     pub base_dir: Option<PathBuf>,
-    /// Approximate memory bound for recovery computation buffers.
+    /// Memory bound for hashing buffers and for the recovery computation
+    /// windows and tables (with a floor of about `recovery_slices * 1.1 KiB`).
     pub memory_limit: usize,
+    /// Files to describe without covering them by recovery data (they go
+    /// into the non-recoverable part of the main packet). Empty files always do.
+    pub non_recoverable: Vec<PathBuf>,
 }
 
 impl Default for CreateOptions {
@@ -67,12 +72,14 @@ impl Default for CreateOptions {
             layout: VolumeLayout::Doubling,
             creator: concat!("fenzbd-par2 ", env!("CARGO_PKG_VERSION")).to_owned(),
             base_dir: None,
+            non_recoverable: Vec::new(),
             memory_limit: 256 * 1024 * 1024,
         }
     }
 }
 
 struct Hashed {
+    recoverable: bool,
     path: PathBuf,
     name: Vec<u8>,
     size: u64,
@@ -96,30 +103,57 @@ fn stored_name(path: &Path, base: Option<&Path>) -> Result<Vec<u8>> {
     Ok(parts.join("/").into_bytes())
 }
 
-fn hash_file(path: &Path, slice: u64) -> Result<(u64, Md5Hash, Md5Hash, Vec<SliceChecksum>)> {
+fn hash_file(
+    path: &Path,
+    slice: u64,
+    chunk: usize,
+) -> Result<(u64, Md5Hash, Md5Hash, Vec<SliceChecksum>)> {
     let mut f = File::open(path).at(path)?;
     let size = f.metadata().at(path)?.len();
     let mut full = Md5::new();
     let mut first = Md5::new();
     let mut hashed16k = 0usize;
-    let mut slices = Vec::with_capacity(size.div_ceil(slice) as usize);
-    let mut buf = vec![0u8; slice as usize];
+    let mut slices = Vec::with_capacity(sat_usize(size.div_ceil(slice)));
+    let mut slice_md5 = Md5::new();
+    let mut slice_crc = crc32fast::Hasher::new();
+    let mut in_slice = 0u64;
+    let mut buf = vec![0u8; sat_usize(size).min(chunk).max(1)];
     let mut remaining = size;
     while remaining > 0 {
-        let n = remaining.min(slice) as usize;
+        let n = sat_usize(remaining).min(buf.len());
         f.read_exact(&mut buf[..n]).at(path)?;
-        full.update(&buf[..n]);
+        remaining -= n as u64;
+        let data = &buf[..n];
+        full.update(data);
         if hashed16k < HASH16K_LEN {
             let take = (HASH16K_LEN - hashed16k).min(n);
-            first.update(&buf[..take]);
+            first.update(&data[..take]);
             hashed16k += take;
         }
-        buf[n..].fill(0);
+        let mut rest = data;
+        while !rest.is_empty() {
+            let take = sat_usize(slice - in_slice).min(rest.len());
+            slice_md5.update(&rest[..take]);
+            slice_crc.update(&rest[..take]);
+            in_slice += take as u64;
+            rest = &rest[take..];
+            if in_slice == slice {
+                slices.push(SliceChecksum {
+                    md5: std::mem::take(&mut slice_md5).finalize().into(),
+                    crc32: std::mem::take(&mut slice_crc).finalize(),
+                });
+                in_slice = 0;
+            }
+        }
+    }
+    if in_slice > 0 {
+        // Zero-pad the final slice without allocating the padding.
+        let pad = slice - in_slice;
+        md5_zeros(&mut slice_md5, pad);
         slices.push(SliceChecksum {
-            md5: Md5::digest(&buf).into(),
-            crc32: crate::crc::crc32(&buf),
+            md5: slice_md5.finalize().into(),
+            crc32: crate::crc::crc32_zero_pad(slice_crc.finalize(), pad),
         });
-        remaining -= n as u64;
     }
     Ok((
         size,
@@ -132,9 +166,9 @@ fn hash_file(path: &Path, slice: u64) -> Result<(u64, Md5Hash, Md5Hash, Vec<Slic
 fn choose_slice_size(spec: SliceSpec, sizes: &[u64]) -> Result<u64> {
     match spec {
         SliceSpec::Size(s) => {
-            if s == 0 || s % 4 != 0 {
+            if s == 0 || !s.is_multiple_of(4) || s > MAX_SLICE_SIZE {
                 return Err(Error::InvalidOptions(format!(
-                    "slice size {s} must be a positive multiple of 4"
+                    "slice size {s} must be a positive multiple of 4 up to 2^32"
                 )));
             }
             Ok(s)
@@ -162,6 +196,11 @@ fn choose_slice_size(spec: SliceSpec, sizes: &[u64]) -> Result<u64> {
                 } else {
                     lo = mid;
                 }
+            }
+            if hi > MAX_SLICE_SIZE {
+                return Err(Error::InvalidOptions(format!(
+                    "{count} slices would need slices larger than 2^32 bytes"
+                )));
             }
             Ok(hi)
         }
@@ -196,6 +235,38 @@ fn volume_counts(layout: VolumeLayout, total: u32) -> Vec<u32> {
         }
     }
     out
+}
+
+/// Temporary name used while a par2 file is being written.
+fn partial(path: &Path) -> PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(".partial");
+    PathBuf::from(s)
+}
+
+/// Files written under temporary names; removed on drop unless committed.
+struct PendingFiles(Vec<(PathBuf, PathBuf)>);
+
+impl PendingFiles {
+    fn commit(mut self) -> Result<Vec<PathBuf>> {
+        let mut out = Vec::with_capacity(self.0.len());
+        for (tmp, path) in std::mem::take(&mut self.0) {
+            if let Err(e) = std::fs::rename(&tmp, &path) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(Error::io(&path, e));
+            }
+            out.push(path);
+        }
+        Ok(out)
+    }
+}
+
+impl Drop for PendingFiles {
+    fn drop(&mut self) {
+        for (tmp, _) in &self.0 {
+            let _ = std::fs::remove_file(tmp);
+        }
+    }
 }
 
 fn digits(n: u32) -> usize {
@@ -233,12 +304,19 @@ pub fn create(
         .map(|p| std::fs::metadata(p).at(p).map(|m| m.len()))
         .collect::<Result<_>>()?;
     let slice = choose_slice_size(options.slices, &sizes)?;
-    let total_slices: u64 = sizes.iter().map(|z| z.div_ceil(slice)).sum();
+    let total_slices: u64 = files
+        .iter()
+        .zip(&sizes)
+        .filter(|(p, _)| !options.non_recoverable.contains(p))
+        .map(|(_, z)| z.div_ceil(slice))
+        .sum();
     if total_slices > gf::MAX_INPUT_SLICES as u64 {
         return Err(Error::TooManySlices(total_slices));
     }
 
     let count = files.len();
+    // Each file hashed in parallel uses one chunk buffer.
+    let chunk = (options.memory_limit / rayon::current_num_threads().max(1)).clamp(4096, 1 << 20);
     let mut hashed: Vec<Hashed> = files
         .par_iter()
         .enumerate()
@@ -251,9 +329,10 @@ pub fn create(
                 total: count,
             });
             let name = stored_name(p, options.base_dir.as_deref())?;
-            let (size, md5, md5_16k, slices) = hash_file(p, slice)?;
+            let (size, md5, md5_16k, slices) = hash_file(p, slice, chunk)?;
             let id = packet::file_id(&md5_16k, size, &name);
             Ok(Hashed {
+                recoverable: size > 0 && !options.non_recoverable.contains(p),
                 path: p.clone(),
                 name,
                 size,
@@ -265,15 +344,19 @@ pub fn create(
         })
         .collect::<Result<_>>()?;
     hashed.sort_by(|a, b| {
-        (a.size == 0)
-            .cmp(&(b.size == 0))
+        (!a.recoverable)
+            .cmp(&!b.recoverable)
             .then_with(|| packet::par2cmdline_id_order(&a.id, &b.id))
     });
     hashed.dedup_by(|a, b| a.id == b.id);
-    let recoverable: Vec<FileId> = hashed.iter().filter(|h| h.size > 0).map(|h| h.id).collect();
+    let recoverable: Vec<FileId> = hashed
+        .iter()
+        .filter(|h| h.recoverable)
+        .map(|h| h.id)
+        .collect();
     let non: Vec<FileId> = hashed
         .iter()
-        .filter(|h| h.size == 0)
+        .filter(|h| !h.recoverable)
         .map(|h| h.id)
         .collect();
     let main_body = packet::main_body(slice, &recoverable, &non);
@@ -286,7 +369,7 @@ pub fn create(
             packet::TYPE_FILE_DESC,
             &packet::file_desc_body(&h.id, &h.md5, &h.md5_16k, h.size, &h.name),
         ));
-        if h.size > 0 {
+        if h.recoverable {
             critical.extend(packet::encode(
                 &set_id,
                 packet::TYPE_IFSC,
@@ -305,17 +388,21 @@ pub fn create(
     critical.extend(packet::encode(&set_id, packet::TYPE_MAIN, &main_body));
     let creator = packet::encode(&set_id, packet::TYPE_CREATOR, options.creator.as_bytes());
 
-    let mut written = Vec::new();
+    // Every file is written under a temporary name and renamed at the end.
+    let mut pending = PendingFiles(Vec::new());
+    let index_tmp = partial(index_path);
+    pending
+        .0
+        .push((index_tmp.clone(), index_path.to_path_buf()));
     std::fs::write(
-        index_path,
+        &index_tmp,
         [critical.as_slice(), creator.as_slice()].concat(),
     )
-    .at(index_path)?;
-    written.push(index_path.to_path_buf());
+    .at(&index_tmp)?;
 
     let counts = volume_counts(options.layout, options.recovery_slices);
     if counts.is_empty() {
-        return Ok(written);
+        return pending.commit();
     }
 
     // Volume files: [recovery packets...][critical packets][creator].
@@ -335,7 +422,10 @@ pub fn create(
         let path = PathBuf::from(format!(
             "{base}.vol{exponent:0first_width$}+{c:0count_width$}.par2"
         ));
-        let file = File::create(&path).at(&path)?;
+        let tmp = partial(&path);
+        let file = File::create(&tmp).at(&tmp)?;
+        pending.0.push((tmp.clone(), path.clone()));
+        let path = tmp;
         let body_end = packet_len * u64::from(*c);
         write_all_at(&file, &critical, body_end).at(&path)?;
         write_all_at(&file, &creator, body_end + critical.len() as u64).at(&path)?;
@@ -353,16 +443,15 @@ pub fn create(
             });
         }
         exponent += c;
-        written.push(path);
     }
 
     let sources: Vec<Source> = hashed
         .iter()
-        .filter(|h| h.size > 0)
+        .filter(|h| h.recoverable)
         .map(|h| Source::open(std::slice::from_ref(&h.path), Some(&[h.size])))
         .collect::<Result<_>>()?;
-    let mut inputs = Vec::with_capacity(total_slices as usize);
-    for (src, h) in sources.iter().zip(hashed.iter().filter(|h| h.size > 0)) {
+    let mut inputs = Vec::with_capacity(sat_usize(total_slices));
+    for (src, h) in sources.iter().zip(hashed.iter().filter(|h| h.recoverable)) {
         for i in 0..h.slices.len() as u64 {
             inputs.push(Input {
                 source: src,
@@ -407,7 +496,7 @@ pub fn create(
         header.extend_from_slice(&o.exponent.to_le_bytes());
         write_all_at(&o.file, &header, o.offset).at(&o.path)?;
     }
-    Ok(written)
+    pending.commit()
 }
 
 #[cfg(test)]

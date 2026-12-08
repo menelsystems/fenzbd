@@ -6,10 +6,14 @@
 //! are held in memory, inputs are streamed through in small batches (read in
 //! parallel with positional reads) and the multiply-accumulate is split across
 //! rayon tasks by output and by sub-chunk of the window.
+//!
+//! Memory: window buffers for all outputs and one batch of inputs plus the
+//! multiplication tables of a batch are kept within the caller's limit (see
+//! [`Plan`]); the floor is `(outputs + 1) * 64 + outputs * ~1 KiB` bytes.
 
 use crate::error::Result;
 use crate::gf::MulTable;
-use crate::io::Source;
+use crate::io::{Source, sat_usize};
 use crate::progress::{Progress, ProgressEvent, Stage, check_cancel};
 use rayon::prelude::*;
 
@@ -24,17 +28,48 @@ pub(crate) struct Input<'a> {
 
 const SUB_CHUNK: usize = 32 * 1024;
 const MAX_BATCH: usize = 16;
-const MIN_WINDOW: u64 = 64 * 1024;
+/// Smallest window (bytes); windows are multiples of this.
+const WINDOW_ALIGN: usize = 64;
+/// Memory of one per-(output, input) multiplication table.
+const TABLE_BYTES: usize = std::mem::size_of::<Option<MulTable>>();
 
-/// Pick the window size for `outputs` output buffers plus a batch of inputs.
-fn window_size(slice_size: u64, outputs: usize, batch: usize, memory_limit: usize) -> u64 {
-    let per = (memory_limit / (outputs + batch).max(1)) as u64;
-    let w = per.max(MIN_WINDOW).min(slice_size);
-    if w >= slice_size {
-        slice_size
-    } else {
-        // keep windows a multiple of 64 bytes (and hence of 4)
-        (w / 64).max(1) * 64
+/// How the slice byte range is split up for a given memory budget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Plan {
+    /// Inputs read and multiplied per step.
+    pub(crate) batch: usize,
+    /// Bytes of each slice processed per window.
+    pub(crate) window: usize,
+}
+
+impl Plan {
+    /// Choose batch and window so that the buffers and tables fit `limit`:
+    /// `(outputs + batch) * window + outputs * batch * TABLE_BYTES <= limit`,
+    /// unless even the smallest plan (batch 1, 64-byte window) is larger.
+    pub(crate) fn new(slice_size: u64, outputs: usize, inputs: usize, limit: usize) -> Self {
+        let mut batch = inputs.clamp(1, MAX_BATCH);
+        while batch > 1 && outputs.saturating_mul(batch).saturating_mul(TABLE_BYTES) > limit / 2 {
+            batch /= 2;
+        }
+        let tables = outputs.saturating_mul(batch).saturating_mul(TABLE_BYTES);
+        let per = limit.saturating_sub(tables) / (outputs + batch);
+        let window = (per / WINDOW_ALIGN).max(1) * WINDOW_ALIGN;
+        let slice = sat_usize(slice_size);
+        Self {
+            batch,
+            window: if window >= slice { slice } else { window },
+        }
+    }
+
+    /// Bytes held in buffers and tables while computing.
+    pub(crate) fn bytes(&self, outputs: usize) -> usize {
+        (outputs + self.batch) * self.window + outputs * self.batch * TABLE_BYTES
+    }
+
+    /// The memory upper bound for any limit: `max(limit, minimal plan)`.
+    #[cfg(test)]
+    pub(crate) fn upper_bound(outputs: usize, limit: usize) -> usize {
+        limit.max((outputs + 1) * WINDOW_ALIGN + outputs * TABLE_BYTES)
     }
 }
 
@@ -54,16 +89,23 @@ pub(crate) fn combine(
     if outputs == 0 {
         return Ok(());
     }
-    let batch = inputs.len().clamp(1, MAX_BATCH);
-    let window = window_size(slice_size, outputs, batch, memory_limit);
+    let plan = Plan::new(slice_size, outputs, inputs.len(), memory_limit);
+    let (batch, window) = (plan.batch, plan.window as u64);
+    tracing::debug!(
+        outputs,
+        batch,
+        window,
+        bytes = plan.bytes(outputs),
+        "linear combination plan"
+    );
     let mut out_bufs: Vec<Vec<u8>> = vec![Vec::new(); outputs];
-    let mut in_bufs: Vec<Vec<u8>> = vec![vec![0u8; window as usize]; batch];
+    let mut in_bufs: Vec<Vec<u8>> = vec![vec![0u8; plan.window]; batch];
     let total = slice_size * inputs.len().max(1) as u64;
     let mut done = 0u64;
 
     let mut w = 0u64;
     while w < slice_size {
-        let cw = window.min(slice_size - w) as usize;
+        let cw = sat_usize(window.min(slice_size - w));
         for o in &mut out_bufs {
             o.clear();
             o.resize(cw, 0);
@@ -122,6 +164,25 @@ mod tests {
     use super::*;
     use crate::gf;
     use crate::progress::NoProgress;
+
+    #[test]
+    fn plan_respects_the_memory_limit() {
+        for outputs in [1usize, 3, 100, 2000] {
+            for inputs in [1usize, 5, 16, 30_000] {
+                for slice in [4u64, 52, 65_536, 1 << 20, 1 << 32] {
+                    for limit in [0usize, 1, 4096, 1 << 20, 64 << 20, 1 << 30] {
+                        let plan = Plan::new(slice, outputs, inputs, limit);
+                        assert!(plan.batch >= 1 && plan.window >= 4);
+                        assert!(plan.window as u64 <= slice.max(64));
+                        assert!(
+                            plan.bytes(outputs) <= Plan::upper_bound(outputs, limit),
+                            "{outputs} {inputs} {slice} {limit}: {plan:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn windows_cover_everything_and_match_scalar() {
