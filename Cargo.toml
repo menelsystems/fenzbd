@@ -1,0 +1,70 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+rust-version = "1.85"
+repository = "https://github.com/fyko/fenzbd"
+
+[workspace.dependencies]
+# internal
+fenzbd-yenc = { path = "crates/fenzbd-yenc" }
+fenzbd-nntp = { path = "crates/fenzbd-nntp" }
+fenzbd-nzb = { path = "crates/fenzbd-nzb" }
+fenzbd-par2 = { path = "crates/fenzbd-par2" }
+fenzbd-archive = { path = "crates/fenzbd-archive" }
+fenzbd-config = { path = "crates/fenzbd-config" }
+fenzbd-sorting = { path = "crates/fenzbd-sorting" }
+fenzbd-store = { path = "crates/fenzbd-store" }
+fenzbd-core = { path = "crates/fenzbd-core" }
+fenzbd-services = { path = "crates/fenzbd-services" }
+fenzbd-api = { path = "crates/fenzbd-api" }
+fenzbd-testkit = { path = "crates/fenzbd-testkit" }
+
+# shared external deps (add more here rather than pinning per-crate)
+bytes = "1"
+thiserror = "2"
+tracing = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+crc32fast = "1"
+tempfile = "3"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+needless_pass_by_value = "warn"
+redundant_clone = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+cloned_instead_of_copied = "warn"
+inefficient_to_string = "warn"
+implicit_clone = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+# par2/yenc tests are hot loops; keep them fast in test builds
+[profile.test]
+opt-level = 1
