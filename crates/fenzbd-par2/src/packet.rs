@@ -136,10 +136,11 @@ pub(crate) fn parse_body(kind: &[u8; 16], body: &[u8]) -> Option<Body> {
             let slice_size = u64le(&body[0..8]);
             let count = u32le(&body[8..12]) as usize;
             let ids = &body[12..];
-            if slice_size == 0 || slice_size % 4 != 0 || ids.len() % 16 != 0 {
+            let (chunks, rest) = ids.as_chunks::<16>();
+            if slice_size == 0 || !slice_size.is_multiple_of(4) || !rest.is_empty() {
                 return None;
             }
-            let all: Vec<FileId> = ids.chunks_exact(16).map(|c| FileId(id16(c))).collect();
+            let all: Vec<FileId> = chunks.iter().map(|c| FileId(*c)).collect();
             if count > all.len() {
                 return None;
             }
@@ -167,8 +168,10 @@ pub(crate) fn parse_body(kind: &[u8; 16], body: &[u8]) -> Option<Body> {
                 return None;
             }
             let units: Vec<u16> = body[16..]
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_le_bytes(*c))
                 .collect();
             let end = units.iter().rposition(|&u| u != 0).map_or(0, |p| p + 1);
             let name = String::from_utf16(&units[..end]).ok()?;
@@ -178,11 +181,15 @@ pub(crate) fn parse_body(kind: &[u8; 16], body: &[u8]) -> Option<Body> {
             })
         }
         TYPE_IFSC => {
-            if body.len() < 16 || (body.len() - 16) % 20 != 0 {
+            if body.len() < 16 {
                 return None;
             }
-            let checksums = body[16..]
-                .chunks_exact(20)
+            let (entries, rest) = body[16..].as_chunks::<20>();
+            if !rest.is_empty() {
+                return None;
+            }
+            let checksums = entries
+                .iter()
                 .map(|c| SliceChecksum {
                     md5: id16(&c[0..16]),
                     crc32: u32le(&c[16..20]),

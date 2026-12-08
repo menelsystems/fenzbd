@@ -110,7 +110,7 @@ pub(crate) fn input_logs(count: usize) -> Option<Vec<u32>> {
     let mut l: u32 = 0;
     while out.len() < count {
         l += 1;
-        if l % 3 != 0 && l % 5 != 0 && l % 17 != 0 && l % 257 != 0 {
+        if [3, 5, 17, 257].iter().all(|&p| !l.is_multiple_of(p)) {
             out.push(l);
         }
     }
@@ -179,21 +179,17 @@ impl MulTable {
     pub(crate) fn mul_acc(&self, dst: &mut [u8], src: &[u8]) {
         debug_assert_eq!(dst.len(), src.len());
         debug_assert_eq!(dst.len() % 2, 0);
-        let mut d8 = dst.chunks_exact_mut(8);
-        let mut s8 = src.chunks_exact(8);
-        for (d, s) in (&mut d8).zip(&mut s8) {
-            let sv = u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]);
-            let dv = u64::from_le_bytes([d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]]);
-            d.copy_from_slice(&(dv ^ self.quad(sv)).to_le_bytes());
+        let (d8, d_rest) = dst.as_chunks_mut::<8>();
+        let (s8, s_rest) = src.as_chunks::<8>();
+        for (d, s) in d8.iter_mut().zip(s8) {
+            let v = u64::from_le_bytes(*d) ^ self.quad(u64::from_le_bytes(*s));
+            *d = v.to_le_bytes();
         }
-        for (d, s) in d8
-            .into_remainder()
-            .chunks_exact_mut(2)
-            .zip(s8.remainder().chunks_exact(2))
-        {
-            let w = u64::from(u16::from_le_bytes([s[0], s[1]]));
-            let r = self.word(w) as u16 ^ u16::from_le_bytes([d[0], d[1]]);
-            d.copy_from_slice(&r.to_le_bytes());
+        let (d2, _) = d_rest.as_chunks_mut::<2>();
+        let (s2, _) = s_rest.as_chunks::<2>();
+        for (d, s) in d2.iter_mut().zip(s2) {
+            let w = u64::from(u16::from_le_bytes(*s));
+            *d = (self.word(w) as u16 ^ u16::from_le_bytes(*d)).to_le_bytes();
         }
     }
 }
@@ -327,10 +323,13 @@ mod tests {
         for &c in &sample()[..30] {
             let mut dst = vec![0x5Au8; src.len()];
             let mut expect = dst.clone();
-            for (d, s) in expect.chunks_exact_mut(2).zip(src.chunks_exact(2)) {
-                let w = u16::from_le_bytes([s[0], s[1]]);
-                let r = u16::from_le_bytes([d[0], d[1]]) ^ mul(c, w);
-                d.copy_from_slice(&r.to_le_bytes());
+            for (d, s) in expect
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip(src.as_chunks::<2>().0)
+            {
+                *d = (u16::from_le_bytes(*d) ^ mul(c, u16::from_le_bytes(*s))).to_le_bytes();
             }
             mul_acc(&mut dst, &src, c);
             assert_eq!(dst, expect, "c={c}");
