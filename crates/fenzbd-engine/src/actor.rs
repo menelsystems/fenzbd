@@ -686,6 +686,7 @@ impl Actor {
             let key = o.key.job;
             let downloading = self.jobs.get(&key).is_some_and(|j| {
                 !j.status.is_post_processing()
+                    && !j.ending
                     && j.files
                         .get(o.key.file as usize)
                         .is_some_and(|f| !f.removed && f.phase == FilePhase::Downloading)

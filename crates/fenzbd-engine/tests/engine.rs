@@ -561,3 +561,72 @@ async fn url_placeholder_then_fulfil() {
     assert_eq!(rec.report, "future");
     assert_eq!(rec.status, JobStatus::Failed);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stop_priority_ends_job_with_partial_files() {
+    let mut h = Harness::start(|_| {}, vec![spec(0, 0)]).await;
+    let id = h
+        .add(
+            "stop",
+            &[
+                FileSpec::new("a.bin", 3000, 1000),
+                FileSpec::new("b.bin", 3000, 1000),
+            ],
+        )
+        .await;
+    // Only the first articles arrive, then the user stops the job.
+    h.round(0, 2, ok).await;
+    h.engine
+        .set_priority(vec![id.clone()], Priority::Stop)
+        .await
+        .unwrap();
+    let job = h.next_post_job().await;
+    assert_eq!(job.nzo_id, id);
+    assert_eq!(job.files.len(), 2);
+    assert!(job.work_dir.join("a.bin").exists());
+    // Nothing more is handed out for it.
+    assert!(h.round(0, 10, ok).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quota_exhaustion_pauses_and_stats_are_stored() {
+    use fenzbd_engine::Clock;
+    let h = Harness::start(
+        |c| {
+            c.quota = Some(fenzbd_engine::QuotaConfig {
+                size: 2000,
+                period: fenzbd_engine::QuotaPeriod::Month,
+                day: 1,
+                hour: 0,
+                minute: 0,
+                resume: false,
+            });
+        },
+        vec![spec(0, 0)],
+    )
+    .await;
+    h.add("q", &[FileSpec::new("q.bin", 5000, 1000)]).await;
+    h.round(0, 2, ok).await;
+    let s = h.snapshot_where(|s| s.paused).await;
+    assert!(s.quota_left <= 0);
+    assert!(h.round(0, 10, ok).await.is_empty());
+    h.engine.reset_quota().await.unwrap();
+    h.engine.resume().await.unwrap();
+    h.snapshot_where(|s| !s.paused).await;
+    assert!(!h.round(0, 1, ok).await.is_empty());
+    h.engine.shutdown().await.unwrap();
+    let p = fenzbd_store::Periods {
+        today: fenzbd_engine::SystemClock.local_day(common::NOW),
+        week_start: "1970-01-01".into(),
+        month_start: "1970-01-01".into(),
+    };
+    let stats = h.store.server_stats(&p).unwrap();
+    assert_eq!(stats.servers["server0"].total, 3 * 1100);
+    assert_eq!(
+        stats.servers["server0"]
+            .articles_tried
+            .values()
+            .sum::<u64>(),
+        3
+    );
+}
