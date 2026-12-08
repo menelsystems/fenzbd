@@ -163,12 +163,20 @@ mod tests {
         }
         for limit in [1usize, 300_000, 64 << 20] {
             let mut got = vec![vec![0u8; slice as usize]; 3];
-            combine(&inputs, &coeffs, slice, limit, &NoProgress, Stage::Creating, |w, outs| {
-                for (g, o) in got.iter_mut().zip(outs) {
-                    g[w as usize..w as usize + o.len()].copy_from_slice(o);
-                }
-                Ok(())
-            })
+            combine(
+                &inputs,
+                &coeffs,
+                slice,
+                limit,
+                &NoProgress,
+                Stage::Creating,
+                |w, outs| {
+                    for (g, o) in got.iter_mut().zip(outs) {
+                        g[w as usize..w as usize + o.len()].copy_from_slice(o);
+                    }
+                    Ok(())
+                },
+            )
             .unwrap();
             assert_eq!(got, expected, "limit {limit}");
         }

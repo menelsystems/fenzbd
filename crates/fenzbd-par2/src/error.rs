@@ -41,7 +41,9 @@ pub enum Error {
     /// Enough recovery slices exist, but they are linearly dependent for this
     /// pattern of missing slices; at least `needed - usable` more recovery
     /// slices (with other exponents) are required.
-    #[error("recovery blocks cannot rebuild the missing blocks: {needed} needed, only {usable} usable")]
+    #[error(
+        "recovery blocks cannot rebuild the missing blocks: {needed} needed, only {usable} usable"
+    )]
     Unsolvable {
         /// Missing input slices.
         needed: u32,

@@ -121,7 +121,12 @@ fn hash_file(path: &Path, slice: u64) -> Result<(u64, Md5Hash, Md5Hash, Vec<Slic
         });
         remaining -= n as u64;
     }
-    Ok((size, full.finalize().into(), first.finalize().into(), slices))
+    Ok((
+        size,
+        full.finalize().into(),
+        first.finalize().into(),
+        slices,
+    ))
 }
 
 fn choose_slice_size(spec: SliceSpec, sizes: &[u64]) -> Result<u64> {
@@ -266,7 +271,11 @@ pub fn create(
     });
     hashed.dedup_by(|a, b| a.id == b.id);
     let recoverable: Vec<FileId> = hashed.iter().filter(|h| h.size > 0).map(|h| h.id).collect();
-    let non: Vec<FileId> = hashed.iter().filter(|h| h.size == 0).map(|h| h.id).collect();
+    let non: Vec<FileId> = hashed
+        .iter()
+        .filter(|h| h.size == 0)
+        .map(|h| h.id)
+        .collect();
     let main_body = packet::main_body(slice, &recoverable, &non);
     let set_id = SetId(Md5::digest(&main_body).into());
 
@@ -297,8 +306,11 @@ pub fn create(
     let creator = packet::encode(&set_id, packet::TYPE_CREATOR, options.creator.as_bytes());
 
     let mut written = Vec::new();
-    std::fs::write(index_path, [critical.as_slice(), creator.as_slice()].concat())
-        .at(index_path)?;
+    std::fs::write(
+        index_path,
+        [critical.as_slice(), creator.as_slice()].concat(),
+    )
+    .at(index_path)?;
     written.push(index_path.to_path_buf());
 
     let counts = volume_counts(options.layout, options.recovery_slices);
@@ -362,7 +374,11 @@ pub fn create(
     let logs = gf::input_logs(inputs.len()).ok_or(Error::TooManySlices(total_slices))?;
     let coeffs: Vec<Vec<u16>> = outs
         .iter()
-        .map(|o| logs.iter().map(|&l| gf::coefficient(l, o.exponent)).collect())
+        .map(|o| {
+            logs.iter()
+                .map(|&l| gf::coefficient(l, o.exponent))
+                .collect()
+        })
         .collect();
     engine::combine(
         &inputs,

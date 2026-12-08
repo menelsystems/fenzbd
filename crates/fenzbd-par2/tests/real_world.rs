@@ -2,6 +2,8 @@
 //! sabnzbd test suite), ported from tests/test_par2file.py and the par2 repair
 //! cases of tests/test_newsunpack.py.
 
+#![allow(clippy::unwrap_used)]
+
 mod common;
 
 use common::*;
@@ -62,7 +64,10 @@ fn parse_par2_file_values_match_sabnzbd() {
     assert_eq!(i.creator.as_deref(), Some("QuickPar 0.9"));
     let f = &i.files[0];
     assert_eq!(f.name, "random.bin");
-    assert_eq!(f.hash16k, *b"\xbf\xe0\xe4\x10\xa2#\xf5\xbeN\x7f2\xe5\x9e\xdd\t\x03");
+    assert_eq!(
+        f.hash16k,
+        *b"\xbf\xe0\xe4\x10\xa2#\xf5\xbeN\x7f2\xe5\x9e\xdd\t\x03"
+    );
     assert_eq!(f.crc32, Some(787_459_617));
     assert_eq!(f.size, 5120);
     assert_eq!(i.slice_size, Some(384_000));
@@ -103,7 +108,10 @@ fn parse_par2_file_values_match_sabnzbd() {
         (1191, 251_711_255, 23),
     ];
     for (f, (size, crc, count)) in i.files.iter().zip(expect) {
-        assert_eq!((f.size, f.crc32, f.slice_count), (size, Some(crc), Some(count)));
+        assert_eq!(
+            (f.size, f.crc32, f.slice_count),
+            (size, Some(crc), Some(count))
+        );
     }
     assert_eq!(i.recovery_blocks, 0);
 
@@ -112,7 +120,8 @@ fn parse_par2_file_values_match_sabnzbd() {
     assert_eq!(i.files[0].crc32, Some(1_157_097_199));
     assert_eq!(i.files[0].size, 17803);
     assert_eq!(
-        i.unique_hash16k().get(b"'ky\xd7\xd1\xd3wF\xed\x9c\xf7\x9b\x90\x93\x106"),
+        i.unique_hash16k()
+            .get(b"'ky\xd7\xd1\xd3wF\xed\x9c\xf7\x9b\x90\x93\x106"),
         Some(&"rss_feed_test.xml")
     );
 }
@@ -120,7 +129,22 @@ fn parse_par2_file_values_match_sabnzbd() {
 #[test]
 fn invalid_packet_length_does_not_consume_following_packets() {
     let valid = basic_16k();
-    for len in [0u64, 4, 8, 12, 16, 20, 22, 24, 28, 32, 60, 1 << 20, 1 << 62, u64::MAX - 3] {
+    for len in [
+        0u64,
+        4,
+        8,
+        12,
+        16,
+        20,
+        22,
+        24,
+        28,
+        32,
+        60,
+        1 << 20,
+        1 << 62,
+        u64::MAX - 3,
+    ] {
         let mut data = MAGIC.to_vec();
         data.extend_from_slice(&len.to_le_bytes());
         data.extend_from_slice(&valid);
@@ -182,14 +206,19 @@ fn corrupted_packets_are_skipped_and_good_copies_used() {
     assert_eq!(i.files[0].crc32, Some(1_157_097_199));
     // Alone, the broken copy yields nothing usable.
     let (_d2, p2) = write_tmp("broken.par2", &broken);
-    assert!(Par2Index::from_file(&p2).map_or(true, |i| i.files.is_empty() || i.slice_size.is_none()));
+    assert!(
+        Par2Index::from_file(&p2).map_or(true, |i| i.files.is_empty() || i.slice_size.is_none())
+    );
 }
 
 #[test]
 fn packets_of_another_recovery_set_are_ignored() {
     let valid = basic_16k();
     let pk = packets(&valid);
-    let main = pk.iter().find(|p| &p[48..64] == b"PAR 2.0\0Main\0\0\0\0").unwrap();
+    let main = pk
+        .iter()
+        .find(|p| &p[48..64] == b"PAR 2.0\0Main\0\0\0\0")
+        .unwrap();
     let mut body = 4096u64.to_le_bytes().to_vec();
     body.extend_from_slice(&main[72..]);
     let other = packet(&[0x11; 16], b"PAR 2.0\0Main\0\0\0\0", &body);
@@ -203,18 +232,31 @@ fn packets_of_another_recovery_set_are_ignored() {
 fn unicode_filename_packet_names_the_file() {
     let valid = basic_16k();
     let pk = packets(&valid);
-    let desc = pk.iter().find(|p| &p[48..64] == b"PAR 2.0\0FileDesc").unwrap();
+    let desc = pk
+        .iter()
+        .find(|p| &p[48..64] == b"PAR 2.0\0FileDesc")
+        .unwrap();
     let mk = |name: &[u8]| {
         let mut body = desc[64..80].to_vec();
         body.extend_from_slice(name);
         packet(&desc[32..48], b"PAR 2.0\0UniFileN", &body)
     };
-    let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+    let utf16 = |s: &str| {
+        s.encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<u8>>()
+    };
 
-    let (_d, p) = write_tmp("u.par2", &[valid.clone(), mk(&utf16("Café feed.xml"))].concat());
+    let (_d, p) = write_tmp(
+        "u.par2",
+        &[valid.clone(), mk(&utf16("Café feed.xml"))].concat(),
+    );
     assert_eq!(index(&p).files[0].name, "Café feed.xml");
     // NFD is normalised to NFC
-    let (_d, p) = write_tmp("u.par2", &[valid.clone(), mk(&utf16("Cafe\u{301} feed.xml"))].concat());
+    let (_d, p) = write_tmp(
+        "u.par2",
+        &[valid.clone(), mk(&utf16("Cafe\u{301} feed.xml"))].concat(),
+    );
     assert_eq!(index(&p).files[0].name, "Café feed.xml");
     // Not UTF-16: discarded
     let (_d, p) = write_tmp("u.par2", &[valid.clone(), mk(b"\x00\xd8")].concat());
@@ -248,7 +290,12 @@ fn checksums_that_do_not_cover_the_file_leave_no_block_geometry() {
 
 #[test]
 fn recovery_blocks_are_counted_at_any_offset() {
-    let vol = std::fs::read(data_dir().join("unicode_rar").join("我喜欢编程.vol002+04.par2")).unwrap();
+    let vol = std::fs::read(
+        data_dir()
+            .join("unicode_rar")
+            .join("我喜欢编程.vol002+04.par2"),
+    )
+    .unwrap();
     for offset in [0usize, 12, 68, 65536 - 60] {
         let mut data = vec![0u8; offset];
         data.extend_from_slice(&vol);
@@ -257,7 +304,15 @@ fn recovery_blocks_are_counted_at_any_offset() {
         assert_eq!(count_recovery_markers(&p).unwrap(), 4);
         assert!(is_par2_file(&p) == (offset == 0));
     }
-    assert_eq!(index(&data_dir().join("unicode_rar").join("我喜欢编程.vol002+04.par2")).recovery_exponents, vec![2, 3, 4, 5]);
+    assert_eq!(
+        index(
+            &data_dir()
+                .join("unicode_rar")
+                .join("我喜欢编程.vol002+04.par2")
+        )
+        .recovery_exponents,
+        vec![2, 3, 4, 5]
+    );
 }
 
 fn par2_and_extras(dir: &Path) -> (RecoverySet, Vec<PathBuf>) {
@@ -299,7 +354,10 @@ fn basic_set_with_misnamed_damaged_and_missing_files_is_repaired() {
 
     let names = listing(dir);
     for n in 1..=6 {
-        assert!(names.contains(&format!("par2test.part{n}.rar")), "{names:?}");
+        assert!(
+            names.contains(&format!("par2test.part{n}.rar")),
+            "{names:?}"
+        );
     }
     assert!(names.contains(&"notarealfile.rar".to_owned()));
     assert!(!names.iter().any(|n| n.contains("fenzbd-par2")));
@@ -385,7 +443,10 @@ fn a_spare_recovery_block_solves_it() {
     let (tmp, original) = stage_unsolvable(true);
     let dir = tmp.path();
     let (set, extras) = par2_and_extras(dir);
-    assert_eq!(set.recovery.keys().copied().collect::<Vec<_>>(), vec![0, 21845, 21846]);
+    assert_eq!(
+        set.recovery.keys().copied().collect::<Vec<_>>(),
+        vec![0, 21845, 21846]
+    );
     let report = verify(&set, dir, &extras, &VerifyOptions::default(), &NoProgress).unwrap();
     let outcome = repair(&set, &report, &RepairOptions::default(), &NoProgress).unwrap();
     assert_eq!(outcome.blocks_used, 2);
@@ -416,4 +477,131 @@ fn obfuscated_file_is_found_by_content() {
     let out = repair(&set, &report, &RepairOptions::default(), &NoProgress).unwrap();
     assert_eq!(out.renamed.len(), 1);
     assert!(dir.join("random.bin").exists());
+}
+
+/// Recovery packets of a par2 file by exponent.
+fn recovery_packets(path: &Path) -> std::collections::BTreeMap<u32, Vec<u8>> {
+    let data = std::fs::read(path).unwrap();
+    let mut out = std::collections::BTreeMap::new();
+    let mut pos = 0;
+    while let Some(i) = data[pos..].windows(8).position(|w| w == MAGIC) {
+        let start = pos + i;
+        let len = u64::from_le_bytes(data[start + 8..start + 16].try_into().unwrap()) as usize;
+        let pkt = &data[start..start + len];
+        if &pkt[48..64] == b"PAR 2.0\0RecvSlic" {
+            let exp = u32::from_le_bytes(pkt[64..68].try_into().unwrap());
+            out.insert(exp, pkt.to_vec());
+        }
+        pos = start + len;
+    }
+    out
+}
+
+fn recreate(
+    dir: &Path,
+    files: &[PathBuf],
+    slice: u64,
+    first: u32,
+    count: u32,
+) -> (RecoverySet, std::collections::BTreeMap<u32, Vec<u8>>) {
+    let out = tempfile::tempdir().unwrap();
+    let opts = CreateOptions {
+        slices: SliceSpec::Size(slice),
+        recovery_slices: count,
+        first_exponent: first,
+        layout: VolumeLayout::Uniform(1),
+        base_dir: Some(dir.to_path_buf()),
+        ..Default::default()
+    };
+    let written = create(&out.path().join("ours.par2"), files, &opts, &NoProgress).unwrap();
+    let set = RecoverySet::load(&written).unwrap();
+    let mut packets = std::collections::BTreeMap::new();
+    for p in &written {
+        packets.extend(recovery_packets(p));
+    }
+    (set, packets)
+}
+
+#[test]
+fn creation_is_byte_identical_to_quickpar() {
+    // Rebuild par2test.bin from its pieces and recreate the QuickPar set.
+    let tmp = stage("filejoin");
+    let dir = tmp.path();
+    let mut joined = Vec::new();
+    for n in 1..=11 {
+        joined.extend(std::fs::read(dir.join(format!("par2test.bin.{n:03}"))).unwrap());
+    }
+    let target = dir.join("par2test.bin");
+    std::fs::write(&target, &joined).unwrap();
+    let theirs = RecoverySet::load(&files_with_ext(dir, "par2")).unwrap();
+    let (ours, packets) = recreate(dir, &[target], theirs.slice_size, 0, 5);
+    assert_eq!(ours.set_id, theirs.set_id);
+    assert_eq!(ours.files, theirs.files);
+    let mut expected = std::collections::BTreeMap::new();
+    for p in files_with_ext(dir, "par2") {
+        expected.extend(recovery_packets(&p));
+    }
+    assert_eq!(expected.len(), 5);
+    assert!(packets == expected, "recovery data differs from QuickPar's");
+}
+
+#[test]
+fn creation_is_byte_identical_to_par2cmdline() {
+    // Six files, 2000+ input slices: exercises file ordering and the input
+    // slice constants well beyond the first few.
+    let dir = data_dir().join("unicode_rar");
+    let files: Vec<PathBuf> = (1..=6)
+        .map(|n| dir.join(format!("我喜欢编程.part{n}.rar")))
+        .collect();
+    let theirs = RecoverySet::load(&files_with_ext(&dir, "par2")).unwrap();
+    assert_eq!(theirs.source_block_count(), 5 * 394 + 23);
+    let (ours, packets) = recreate(&dir, &files, 52, 2, 4);
+    assert_eq!(ours.set_id, theirs.set_id);
+    assert_eq!(ours.files, theirs.files);
+    let expected = recovery_packets(&dir.join("我喜欢编程.vol002+04.par2"));
+    assert_eq!(
+        packets.keys().collect::<Vec<_>>(),
+        expected.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        packets == expected,
+        "recovery data differs from par2cmdline's"
+    );
+}
+
+#[test]
+fn par2cmdline_set_repairs_many_missing_slices() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = data_dir().join("unicode_rar");
+    for e in std::fs::read_dir(&src).unwrap() {
+        let e = e.unwrap();
+        std::fs::copy(e.path(), dir.join(e.file_name())).unwrap();
+    }
+    // Four recovery slices (exponents 2..5): lose four slices across three
+    // files, in non-zero data (the archives are mostly zeros, which have twins).
+    let flip = |name: &str, at: &[i64]| {
+        let p = dir.join(name);
+        let mut d = std::fs::read(&p).unwrap();
+        for &a in at {
+            let i = if a < 0 { d.len() as i64 + a } else { a } as usize;
+            d[i] ^= 1;
+        }
+        std::fs::write(&p, d).unwrap();
+    };
+    flip("我喜欢编程.part1.rar", &[5, 60]);
+    flip("我喜欢编程.part2.rar", &[5]);
+    flip("我喜欢编程.part6.rar", &[-1]); // the short final slice
+    let (set, extras) = par2_and_extras(dir);
+    let report = verify(&set, dir, &extras, &VerifyOptions::default(), &NoProgress).unwrap();
+    assert_eq!(report.blocks_needed, 4);
+    repair(&set, &report, &RepairOptions::default(), &NoProgress).unwrap();
+    for f in &set.files {
+        assert_eq!(
+            md5_file(&dir.join(&f.name)),
+            md5_file(&src.join(&f.name)),
+            "{}",
+            f.name
+        );
+    }
 }

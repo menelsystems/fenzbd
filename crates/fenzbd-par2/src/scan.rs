@@ -66,7 +66,9 @@ pub(crate) fn scan_file(path: &Path, verify_recovery: bool) -> Result<Vec<Scanne
             }
             let mut exp = [0u8; 4];
             read_exact_at(&file, &mut exp, pos + HEADER_LEN).at(path)?;
-            if verify_recovery && !packet_hash_matches(&file, &header, pos, length, &hash).at(path)? {
+            if verify_recovery
+                && !packet_hash_matches(&file, &header, pos, length, &hash).at(path)?
+            {
                 tracing::debug!(path = %path.display(), offset = pos, "damaged recovery packet skipped");
                 pos += MAGIC.len() as u64;
                 continue;
@@ -171,16 +173,11 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     let last_start = hay.len() - needle.len();
     let mut i = 0;
     while i <= last_start {
-        match hay[i..=last_start].iter().position(|&b| b == first) {
-            None => return None,
-            Some(off) => {
-                i += off;
-                if &hay[i..i + needle.len()] == needle {
-                    return Some(i);
-                }
-                i += 1;
-            }
+        i += hay[i..=last_start].iter().position(|&b| b == first)?;
+        if &hay[i..i + needle.len()] == needle {
+            return Some(i);
         }
+        i += 1;
     }
     None
 }

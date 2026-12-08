@@ -160,7 +160,9 @@ impl Pool {
                     self.descs.entry(id).or_insert((md5, md5_16k, length, name));
                 }
                 Body::UnicodeName { id, name } => {
-                    self.unicode.entry(id).or_insert_with(|| name.nfc().collect());
+                    self.unicode
+                        .entry(id)
+                        .or_insert_with(|| name.nfc().collect());
                 }
                 Body::Ifsc { id, checksums } => {
                     self.ifsc.entry(id).or_insert(checksums);
@@ -201,7 +203,10 @@ fn first_set_id(scans: &[(PathBuf, Vec<ScannedPacket>)]) -> Option<SetId> {
         .map(|p| p.set_id)
 }
 
-fn scan_all(paths: &[PathBuf], verify_recovery: bool) -> Result<Vec<(PathBuf, Vec<ScannedPacket>)>> {
+fn scan_all(
+    paths: &[PathBuf],
+    verify_recovery: bool,
+) -> Result<Vec<(PathBuf, Vec<ScannedPacket>)>> {
     use rayon::prelude::*;
     paths
         .par_iter()
@@ -305,11 +310,13 @@ impl RecoverySet {
                 tracing::debug!(exponent, "ignoring recovery slice of the wrong size");
                 continue;
             }
-            self.recovery.entry(exponent).or_insert_with(|| RecoverySlice {
-                exponent,
-                path: path.clone(),
-                offset: *offset,
-            });
+            self.recovery
+                .entry(exponent)
+                .or_insert_with(|| RecoverySlice {
+                    exponent,
+                    path: path.clone(),
+                    offset: *offset,
+                });
         }
     }
 
@@ -422,11 +429,7 @@ impl Par2Index {
             pool.add(&p, mine);
         }
         let slice_size = pool.main.as_ref().map(|m| m.0);
-        let recoverable: Vec<FileId> = pool
-            .main
-            .as_ref()
-            .map(|m| m.1.clone())
-            .unwrap_or_default();
+        let recoverable: Vec<FileId> = pool.main.as_ref().map(|m| m.1.clone()).unwrap_or_default();
         let mut files: Vec<IndexedFile> = pool
             .descs
             .iter()
@@ -482,10 +485,19 @@ mod tests {
 
     #[test]
     fn sanitize() {
-        assert_eq!(sanitize_relative("a/b.bin"), PathBuf::from("a").join("b.bin"));
-        assert_eq!(sanitize_relative("../../etc/passwd"), PathBuf::from("etc").join("passwd"));
+        assert_eq!(
+            sanitize_relative("a/b.bin"),
+            PathBuf::from("a").join("b.bin")
+        );
+        assert_eq!(
+            sanitize_relative("../../etc/passwd"),
+            PathBuf::from("etc").join("passwd")
+        );
         assert_eq!(sanitize_relative("/abs/x"), PathBuf::from("abs").join("x"));
-        assert_eq!(sanitize_relative("C:\\dir\\f.txt"), PathBuf::from("dir").join("f.txt"));
+        assert_eq!(
+            sanitize_relative("C:\\dir\\f.txt"),
+            PathBuf::from("dir").join("f.txt")
+        );
         assert_eq!(sanitize_relative(".."), PathBuf::from("unknown"));
         assert_eq!(sanitize_relative("./x/./y"), PathBuf::from("x").join("y"));
     }
@@ -517,7 +529,10 @@ mod tests {
                 whole_file_crc(data.len() as u64, slice, &slices),
                 Some(crate::crc::crc32(&data))
             );
-            assert_eq!(whole_file_crc(data.len() as u64 + slice, slice, &slices), None);
+            assert_eq!(
+                whole_file_crc(data.len() as u64 + slice, slice, &slices),
+                None
+            );
         }
         assert_eq!(whole_file_crc(0, 4, &[]), Some(0));
     }

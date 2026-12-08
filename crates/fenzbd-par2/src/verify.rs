@@ -256,6 +256,8 @@ pub(crate) struct Ctx<'a> {
     tail_lens: Vec<u64>,
     /// CRC of the unpadded data of each slice.
     data_crc: Vec<Vec<u32>>,
+    /// Slices with identical content (same length, CRC and MD5) as another.
+    twins: HashMap<Key, Vec<Key>>,
     rolling: RollingCrc,
 }
 
@@ -288,6 +290,21 @@ impl<'a> Ctx<'a> {
             }
             data_crc.push(crcs);
         }
+        let mut groups: HashMap<(u64, u32, Md5Hash), Vec<Key>> = HashMap::new();
+        for (fi, f) in set.files.iter().enumerate().filter(|(_, f)| f.recoverable) {
+            for (si, c) in f.slices.iter().enumerate() {
+                groups
+                    .entry((f.slice_len(si, s), c.crc32, c.md5))
+                    .or_default()
+                    .push((fi as u32, si as u32));
+            }
+        }
+        let mut twins: HashMap<Key, Vec<Key>> = HashMap::new();
+        for keys in groups.into_values().filter(|k| k.len() > 1) {
+            for &k in &keys {
+                twins.insert(k, keys.iter().copied().filter(|o| *o != k).collect());
+            }
+        }
         let mut tail_lens: Vec<u64> = tails.keys().map(|k| k.0).collect();
         tail_lens.sort_unstable();
         tail_lens.dedup();
@@ -299,6 +316,7 @@ impl<'a> Ctx<'a> {
             tails,
             tail_lens,
             data_crc,
+            twins,
             rolling: RollingCrc::new(s),
         }
     }
@@ -429,7 +447,8 @@ impl<'a> Ctx<'a> {
             check_cancel(progress)?;
             let k1 = (k0 + per_batch).min(windows);
             let all_known_good = target.is_some()
-                && known.is_some_and(|kb| (k0..k1).all(|k| kb.get(k as usize) == Some(&Some(true))))
+                && known
+                    .is_some_and(|kb| (k0..k1).all(|k| kb.get(k as usize) == Some(&Some(true))))
                 && target.is_some_and(|t| k1 <= self.set.files[t].slices.len() as u64);
             let results: Vec<Option<Key>> = if all_known_good {
                 let t = target.unwrap_or_default() as u32;
@@ -503,6 +522,21 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
+        let twins: Vec<Found> = found
+            .iter()
+            .flat_map(|f| {
+                self.twins
+                    .get(&(f.file, f.slice))
+                    .into_iter()
+                    .flatten()
+                    .map(move |t| Found {
+                        file: t.0,
+                        slice: t.1,
+                        offset: f.offset,
+                    })
+            })
+            .collect();
+        found.extend(twins);
         found.sort_by_key(|f| (f.offset, f.file, f.slice));
         found.dedup();
         Ok(found)
@@ -633,7 +667,10 @@ fn file_len(path: &Path) -> Option<u64> {
 
 /// Split `extras` into joined groups `<target>.NNN` (contiguous numbering
 /// from 000 or 001, 3-4 digits) and plain files.
-fn group_split_files(extras: Vec<PathBuf>, targets: &[PathBuf]) -> (Vec<Vec<PathBuf>>, Vec<PathBuf>) {
+fn group_split_files(
+    extras: Vec<PathBuf>,
+    targets: &[PathBuf],
+) -> (Vec<Vec<PathBuf>>, Vec<PathBuf>) {
     let mut groups: BTreeMap<PathBuf, Vec<(u32, PathBuf)>> = BTreeMap::new();
     let mut plain = Vec::new();
     for p in extras {
@@ -718,10 +755,10 @@ pub fn verify(
     let mut founds: Vec<Vec<Found>> = Vec::new();
 
     let scan_batch = |cands: Vec<Candidate>,
-                          rolling: bool,
-                          sources: &mut Vec<Source>,
-                          infos: &mut Vec<SourceReport>,
-                          founds: &mut Vec<Vec<Found>>|
+                      rolling: bool,
+                      sources: &mut Vec<Source>,
+                      infos: &mut Vec<SourceReport>,
+                      founds: &mut Vec<Vec<Found>>|
      -> Result<()> {
         let total = cands.len();
         let results: Vec<Result<(Source, Vec<Found>)>> = cands
@@ -833,9 +870,16 @@ pub fn verify(
     )?;
 
     // Assign one location per slice, preferring in-place, then targets, then extras.
-    let mut locations: Vec<Vec<Option<Location>>> =
-        set.files.iter().map(|f| vec![None; f.slices.len()]).collect();
-    let mut rank: Vec<Vec<u8>> = set.files.iter().map(|f| vec![u8::MAX; f.slices.len()]).collect();
+    let mut locations: Vec<Vec<Option<Location>>> = set
+        .files
+        .iter()
+        .map(|f| vec![None; f.slices.len()])
+        .collect();
+    let mut rank: Vec<Vec<u8>> = set
+        .files
+        .iter()
+        .map(|f| vec![u8::MAX; f.slices.len()])
+        .collect();
     for (si, f) in founds.iter().enumerate() {
         for x in f {
             let (fi, sl) = (x.file as usize, x.slice as usize);
@@ -864,7 +908,10 @@ pub fn verify(
             continue;
         }
         for si in extra_start..sources.len() {
-            if infos[si].paths.len() != 1 || used_as_copy.contains(&si) || sources[si].len() != f.size {
+            if infos[si].paths.len() != 1
+                || used_as_copy.contains(&si)
+                || sources[si].len() != f.size
+            {
                 continue;
             }
             let ok = if f.recoverable {

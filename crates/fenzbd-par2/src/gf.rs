@@ -306,7 +306,9 @@ mod tests {
         let logs = input_logs(20).unwrap_or_default();
         assert_eq!(
             logs,
-            vec![1, 2, 4, 7, 8, 11, 13, 14, 16, 19, 22, 23, 26, 28, 29, 31, 32, 37, 38, 41]
+            vec![
+                1, 2, 4, 7, 8, 11, 13, 14, 16, 19, 22, 23, 26, 28, 29, 31, 32, 37, 38, 41
+            ]
         );
         let all = input_logs(MAX_INPUT_SLICES).unwrap_or_default();
         assert_eq!(all.len(), MAX_INPUT_SLICES);

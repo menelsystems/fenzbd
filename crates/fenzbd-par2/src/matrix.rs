@@ -108,13 +108,13 @@ impl Matrix {
                     .par_chunks_mut(cols)
                     .zip(inv.data.par_chunks_mut(cols))
                     .enumerate()
-                    .for_each(&eliminate);
+                    .for_each(eliminate);
             } else {
                 a.data
                     .chunks_mut(cols)
                     .zip(inv.data.chunks_mut(cols))
                     .enumerate()
-                    .for_each(&eliminate);
+                    .for_each(eliminate);
             }
         }
         Some(inv)
@@ -229,7 +229,11 @@ mod tests {
         // The sabnzbd "unsolvable" case: input slices 0 and 2 (logs 1 and 4) missing,
         // recovery exponents 0, 21845, 21846.
         let logs = [1u32, 4];
-        let row = |e: u32| logs.iter().map(|&l| gf::coefficient(l, e)).collect::<Vec<_>>();
+        let row = |e: u32| {
+            logs.iter()
+                .map(|&l| gf::coefficient(l, e))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(row(21845)[0], row(21845)[1]);
         let chosen = select_independent_rows([row(0), row(21845), row(21846)], 2);
         assert_eq!(chosen, vec![0, 2]);

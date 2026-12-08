@@ -211,10 +211,7 @@ mod tests {
         let d = data(5000);
         for split in [0, 1, 7, 100, 4999, 5000] {
             let (a, b) = d.split_at(split);
-            assert_eq!(
-                crc32_combine(crc32(a), crc32(b), b.len() as u64),
-                crc32(&d)
-            );
+            assert_eq!(crc32_combine(crc32(a), crc32(b), b.len() as u64), crc32(&d));
         }
     }
 

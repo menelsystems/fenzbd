@@ -169,9 +169,12 @@ pub fn repair(
     let chosen: Vec<u32> = if m == 0 {
         Vec::new()
     } else {
-        let rows = exponents
-            .iter()
-            .map(|&e| missing_logs.iter().map(|&l| gf::coefficient(l, e)).collect());
+        let rows = exponents.iter().map(|&e| {
+            missing_logs
+                .iter()
+                .map(|&l| gf::coefficient(l, e))
+                .collect()
+        });
         let picked = select_independent_rows(rows, m);
         if picked.len() < m {
             return Err(Error::Unsolvable {
@@ -187,7 +190,12 @@ pub fn repair(
     } else {
         let a: Vec<Vec<u16>> = chosen
             .iter()
-            .map(|&e| missing_logs.iter().map(|&l| gf::coefficient(l, e)).collect())
+            .map(|&e| {
+                missing_logs
+                    .iter()
+                    .map(|&l| gf::coefficient(l, e))
+                    .collect()
+            })
             .collect();
         let inv = Matrix::from_rows(&a).invert().ok_or(Error::Unsolvable {
             needed: m as u32,

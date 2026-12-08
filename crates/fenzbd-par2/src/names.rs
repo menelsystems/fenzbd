@@ -90,10 +90,7 @@ pub fn count_recovery_markers(path: &Path) -> std::io::Result<u32> {
             break;
         }
         carry.extend_from_slice(&buf[..n]);
-        count += carry
-            .windows(marker.len())
-            .filter(|w| *w == marker)
-            .count() as u32;
+        count += carry.windows(marker.len()).filter(|w| *w == marker).count() as u32;
         let keep = (marker.len() - 1).min(carry.len());
         carry.drain(..carry.len() - keep);
     }
@@ -102,7 +99,12 @@ pub fn count_recovery_markers(path: &Path) -> std::io::Result<u32> {
 
 /// How many blocks of a file none of the byte `ranges` covers in full. The
 /// final block only needs the bytes the file has.
-pub fn uncovered_blocks(ranges: &[(u64, u64)], block_size: u64, block_count: u64, file_size: u64) -> u64 {
+pub fn uncovered_blocks(
+    ranges: &[(u64, u64)],
+    block_size: u64,
+    block_count: u64,
+    file_size: u64,
+) -> u64 {
     let mut sorted = ranges.to_vec();
     sorted.sort_unstable();
     let mut merged: Vec<(u64, u64)> = Vec::new();
@@ -147,7 +149,11 @@ mod tests {
         ];
         for (name, set, vol, blocks) in cases {
             let v = parse_volume_name(name);
-            assert_eq!((v.set_name.as_str(), v.vol, v.blocks), (set, vol, blocks), "{name}");
+            assert_eq!(
+                (v.set_name.as_str(), v.vol, v.blocks),
+                (set, vol, blocks),
+                "{name}"
+            );
         }
         assert!(has_par2_in_filename("x.PAR2.tmp"));
         assert!(!has_par2_in_filename("x.par"));
