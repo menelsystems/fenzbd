@@ -568,10 +568,9 @@ mod tests {
         assert!(m("re:^my\\.show\\.s\\d+", "My.Show.S01E01"));
         assert!(m("re:  foo|bar  ", "xbarx"));
         assert!(!m("re:(unclosed", "x"), "bad regex never matches");
-        assert!(
-            !m("re:(?=x)x", "x"),
-            "look-around is unsupported -> never matches"
-        );
+        assert!(m("re:x(?=y)", "xy"), "look-around works (fancy-regex)");
+        assert!(!m("re:x(?=y)", "xz"));
+        assert!(m("re:(a)\\1", "aa"), "back-references work");
     }
 
     #[test]
