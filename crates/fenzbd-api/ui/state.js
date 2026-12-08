@@ -1,4 +1,4 @@
-// Shared app state + queue polling (paused while the tab is hidden).
+// Shared app state + queue polling (single loop, in-flight guard, backoff, stopped while hidden).
 import { api } from './api.js';
 
 export const state = { queue: null, cats: ['*'], offline: false, speeds: [] };
@@ -7,39 +7,49 @@ export const subscribe = (fn) => { subs.add(fn); return () => subs.delete(fn); }
 const emit = () => subs.forEach((f) => f(state));
 
 let busy = false;
+/** Fetch the queue once. Resolves true on success. */
 export async function refreshQueue() {
-  if (busy) return;
+  if (busy) return !state.offline;
   busy = true;
+  let ok = true;
   try {
-    const r = await api('queue', {}, { quiet: true });
+    const r = await api('queue', {}, { quiet: true, signal: AbortSignal.timeout(10000) });
     state.queue = r.queue;
     state.offline = false;
     state.speeds.push(parseFloat(r.queue.kbpersec) || 0);
     if (state.speeds.length > 40) state.speeds.shift();
-  } catch { state.offline = true; } finally { busy = false; }
+  } catch { state.offline = true; ok = false; } finally { busy = false; }
   emit();
+  return ok;
 }
 export async function loadCats() {
   try { state.cats = (await api('get_cats', {}, { quiet: true })).categories || ['*']; } catch { /* keep */ }
   emit();
 }
 
-let timer = null;
-export function startPolling(ms = 1500) {
-  const tick = async () => {
-    if (!document.hidden) await refreshQueue();
-    timer = setTimeout(tick, state.offline ? 4000 : ms);
+/** Run `fn` (resolving false on failure) in one loop: no overlap, backoff to 30 s on failure, idle while hidden. */
+function loopOf(fn, ms) {
+  let timer = null, running = false, fails = 0, dead = false;
+  const schedule = () => {
+    clearTimeout(timer);
+    if (dead || document.hidden) return;
+    timer = setTimeout(run, fails ? Math.min(30000, ms * 2 ** fails) : ms);
   };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { clearTimeout(timer); tick(); } });
-  tick();
+  async function run() {
+    if (running || dead) return;
+    running = true;
+    try { fails = (await fn()) === false ? fails + 1 : 0; } catch { fails++; } finally { running = false; }
+    schedule();
+  }
+  const vis = () => { clearTimeout(timer); if (!document.hidden) run(); };
+  document.addEventListener('visibilitychange', vis);
+  return { start: run, stop() { dead = true; clearTimeout(timer); document.removeEventListener('visibilitychange', vis); } };
 }
+export function startPolling(ms = 1500) { loopOf(refreshQueue, ms).start(); }
 
 /** Run a periodic job only while the tab is visible. Returns stop(). */
 export function every(fn, ms) {
-  let t, dead = false;
-  const loop = async () => { if (dead) return; if (!document.hidden) await fn(); if (!dead) t = setTimeout(loop, ms); };
-  const vis = () => { if (!document.hidden && !dead) { clearTimeout(t); loop(); } };
-  document.addEventListener('visibilitychange', vis);
-  t = setTimeout(loop, ms);
-  return () => { dead = true; clearTimeout(t); document.removeEventListener('visibilitychange', vis); };
+  const l = loopOf(fn, ms);
+  const t = setTimeout(l.start, ms);
+  return () => { clearTimeout(t); l.stop(); };
 }

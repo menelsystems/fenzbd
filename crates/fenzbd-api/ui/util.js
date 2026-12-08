@@ -75,15 +75,16 @@ export function modal(title, body, buttons = [], { onClose } = {}) {
   if (first) first.focus();
   return { el: dlg, close };
 }
-export function confirmDialog({ title, body, confirm = 'Confirm', danger = false, checkbox = null }) {
+export function confirmDialog({ title, body, confirm = 'Confirm', danger = false, checkbox = null, checkbox2 = null }) {
   return new Promise((resolve) => {
-    let cb;
+    let cb, cb2;
     const content = [h('p', { style: 'margin:0 0 12px' }, body)];
     if (checkbox) { cb = h('input', { type: 'checkbox' }); content.push(h('label', { class: 'check' }, cb, checkbox)); }
+    if (checkbox2) { cb2 = h('input', { type: 'checkbox' }); content.push(h('div', null, h('label', { class: 'check', style: 'margin-top:8px' }, cb2, checkbox2))); }
     const m = modal(title, content, [
       { label: 'Cancel', value: false },
       { label: confirm, cls: danger ? 'danger solid' : 'primary', value: true },
-    ], { onClose: (v) => resolve({ ok: !!v, checked: !!cb?.checked }) });
+    ], { onClose: (v) => resolve({ ok: !!v, checked: !!cb?.checked, checked2: !!cb2?.checked }) });
     m.el.querySelector('.d-foot .btn:last-child').focus();
   });
 }
@@ -155,6 +156,12 @@ export function fmtTime(ts) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: diff > 86400 * 300 ? 'numeric' : undefined }) +
     ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
+/** "14.2 M" / "1.5 K" (SAB unit strings, no postfix) -> bytes. */
+export function parseUnits(s) {
+  const m = /^\s*([\d.]+)\s*([KMGTP]?)/i.exec(String(s ?? ''));
+  return m ? parseFloat(m[1]) * 1024 ** ('KMGTP'.indexOf(m[2].toUpperCase()) + 1) : 0;
+}
+export const fmtSpeed = (bytesPerSec) => fmtBytes(bytesPerSec) + '/s';
 export const fmtLeft = (t) => (!t || t === '0:00:00') ? '' : t;
 export const catName = (c) => (!c || c === '*' || c === 'None') ? 'Default' : c;
 export const PRIORITIES = [['Force', 2], ['High', 1], ['Normal', 0], ['Low', -1]];

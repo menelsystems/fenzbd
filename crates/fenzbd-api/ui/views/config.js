@@ -4,6 +4,7 @@ import { h, icon, modal, confirmDialog, toast, catName } from '../util.js';
 
 const TABS = [['general', 'General'], ['servers', 'Servers'], ['categories', 'Categories'], ['advanced', 'Advanced']];
 const getCfg = async (section, keyword) => (await api('get_config', { section, keyword })).config || {};
+const loadFail = (retry) => h('div', { class: 'empty', role: 'alert', style: 'border:0' }, icon('alert'), h('div', { class: 'big' }, 'Could not load configuration'), h('button', { class: 'btn', type: 'button', onclick: retry }, icon('refresh'), 'Retry'));
 const flag = (v) => v === true || v === 1 || v === '1';
 
 export function mount(root, sub = 'general') {
@@ -37,7 +38,7 @@ function form(defs, vals = {}) {
 async function general(view) {
   view.append(h('div', { class: 'skel' }));
   let misc;
-  try { misc = (await getCfg('misc')).misc || {}; } catch { view.replaceChildren(h('div', { class: 'empty' }, 'Could not load configuration.')); return; }
+  try { misc = (await getCfg('misc')).misc || {}; } catch { view.replaceChildren(loadFail(() => { view.replaceChildren(); general(view); })); return; }
   const defs = [['download_dir', 'Temporary download folder'], ['complete_dir', 'Completed download folder'], ['dirscan_dir', 'Watched folder'],
     ['bandwidth_max', 'Maximum download speed', 'text', { ph: 'e.g. 20M', hint: 'Used as 100% for percentage limits. Empty = unlimited.' }],
     ['bandwidth_perc', 'Default speed limit (%)', 'number'], ['cache_limit', 'Article cache limit', 'text', { ph: '500M' }],
@@ -79,7 +80,7 @@ async function servers(view) {
   const box = h('div', { class: 'card' });
   const reload = async () => {
     let list = [];
-    try { list = (await getCfg('servers')).servers || []; } catch { /* toasted */ }
+    try { list = (await getCfg('servers')).servers || []; } catch { box.replaceChildren(loadFail(reload)); return; }
     box.replaceChildren(list.length ? h('ul', { class: 'list' }, list.map((s) => h('li', { class: 'item-row' },
       h('span', { class: 'dot ' + (flag(s.enable) ? 'on' : 'off'), title: flag(s.enable) ? 'Enabled' : 'Disabled' }),
       h('div', { class: 'grow' }, h('div', { class: 't' }, s.displayname || s.name), h('div', { class: 's' }, `${s.host}:${s.port} · ${s.connections} connections${flag(s.ssl) ? ' · SSL' : ''}`)),
@@ -100,7 +101,7 @@ async function servers(view) {
     const testBtn = h('button', { class: 'btn', type: 'button', onclick: async (e) => {
       const v = f.read(); e.currentTarget.disabled = true; result.replaceChildren(h('div', { class: 'test-result' }, 'Testing…'));
       try {
-        const r = (await api('config', { name: 'test_server', server: s.name || v.host, host: v.host, port: v.port, username: v.username, password: v.password, connections: v.connections, timeout: v.timeout, ssl: v.ssl, ssl_verify: v.ssl_verify })).value || {};
+        const r = (await api('config', { name: 'test_server', server: s.name || v.host, host: v.host, port: v.port, username: v.username, password: (s.name && /^\*+$/.test(v.password)) ? undefined : v.password, connections: v.connections, timeout: v.timeout, ssl: v.ssl, ssl_verify: v.ssl_verify })).value || {};
         result.replaceChildren(h('div', { class: 'test-result ' + (r.result ? 'ok' : 'bad') }, r.message));
       } catch { result.replaceChildren(); }
       e.currentTarget.disabled = false;
@@ -130,7 +131,7 @@ async function categories(view) {
   const box = h('div', { class: 'card' });
   const reload = async () => {
     let list = [];
-    try { list = (await getCfg('categories')).categories || []; } catch { /* toasted */ }
+    try { list = (await getCfg('categories')).categories || []; } catch { box.replaceChildren(loadFail(reload)); return; }
     box.replaceChildren(h('ul', { class: 'list' }, list.map((c) => h('li', { class: 'item-row' },
       h('div', { class: 'grow' }, h('div', { class: 't' }, catName(c.name)), h('div', { class: 's' }, `Folder: ${c.dir || '(default)'} · ${(PP.find(([v]) => String(v) === String(c.pp)) || PP[0])[1]}`)),
       h('button', { class: 'btn sm', type: 'button', onclick: () => edit(c) }, icon('edit'), 'Edit'),
@@ -182,7 +183,7 @@ function kvEditor(obj, onSave) {
 async function advanced(view) {
   let all;
   view.append(h('div', { class: 'skel' }));
-  try { all = (await getCfg()); } catch { view.replaceChildren(h('div', { class: 'empty' }, 'Could not load configuration.')); return; }
+  try { all = (await getCfg()); } catch { view.replaceChildren(loadFail(() => { view.replaceChildren(); advanced(view); })); return; }
   const names = Object.keys(all);
   let section = sessionStorageGet('cfg-section') || (names.includes('misc') ? 'misc' : names[0]);
   if (!names.includes(section)) section = names[0];

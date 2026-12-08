@@ -1,6 +1,6 @@
 // Status view: per-server connection state, system facts, warnings.
 import { api } from '../api.js';
-import { h, icon, toast, fmtTime, fmtDur } from '../util.js';
+import { h, icon, toast, fmtTime, fmtSpeed, parseUnits } from '../util.js';
 import { every } from '../state.js';
 
 export function mount(root) {
@@ -32,13 +32,15 @@ export function mount(root) {
           return h('li', { class: 'item-row', style: 'align-items:flex-start' },
             h('span', { class: 'dot ' + (err ? 'err' : on ? 'on' : 'off'), style: 'margin-top:6px', title: err ? 'Error' : on ? 'Active' : 'Idle' }),
             h('div', { class: 'grow' }, h('div', { class: 't' }, sv.servername, sv.serverssl ? h('span', { class: 'tag', style: 'margin-left:8px' }, 'SSL') : null),
-              h('div', { class: 's' }, `${sv.serveractiveconn ?? 0} of ${sv.servertotalconn ?? 0} connections · ${sv.serverbps || '0'} B/s${sv.serveripaddress ? ' · ' + sv.serveripaddress : ''}`),
+              h('div', { class: 's' }, `${sv.serveractiveconn ?? 0} of ${sv.servertotalconn ?? 0} connections · ${fmtSpeed(parseUnits(sv.serverbps))}${sv.serveripaddress ? ' · ' + sv.serveripaddress : ''}`),
               err ? h('div', { class: 'failmsg', style: 'margin:6px 0 0' }, err) : null,
               conns.length ? h('div', { class: 's', style: 'margin-top:4px' }, conns.slice(0, 4).map((c) => h('div', { class: 'mono', style: 'overflow:hidden;text-overflow:ellipsis' }, `${c.nzo_name || ''} ${c.art_name ? '· ' + c.art_name : ''}`))) : null),
-            err ? h('button', { class: 'btn sm', type: 'button', onclick: async () => { try { await api('status', { name: 'unblock_server', value: i }); toast('Server unblocked'); } catch { /* toasted */ } loadStatus(true); } }, 'Unblock') : null);
+            err ? h('button', { class: 'btn sm', type: 'button', onclick: async () => { try { await api('status', { name: 'unblock_server', value: sv.servername }); toast('Server unblocked'); } catch { /* toasted */ } loadStatus(true); } }, 'Unblock') : null);
         })));
       }
-    } catch { /* toasted/quiet */ }
+    } catch {
+      if (!servers.firstChild?.classList?.contains('failmsg') && !facts.children.length) servers.replaceChildren(h('div', { class: 'failmsg', style: 'margin:12px' }, 'Could not load status. Retrying…'));
+    }
   }
   async function loadWarn() {
     try {
