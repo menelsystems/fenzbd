@@ -34,7 +34,11 @@ fn rig(start: NaiveDateTime, lines: &[&str], builtin: bool) -> Rig {
     cfg.misc.schedlines = lines.iter().map(|s| (*s).to_owned()).collect();
     let cell = ConfigCell::new(cfg);
     let clock = Arc::new(FakeClock::new(start));
-    let scheduler = Scheduler::with_builtin(control.clone(), cell.source(), clock.clone(), builtin);
+    let mut scheduler =
+        Scheduler::with_builtin(control.clone(), cell.source(), clock.clone(), builtin);
+    // Tests advance time in steps of up to 10 minutes; a long poll keeps those from looking
+    // like clock jumps.
+    scheduler = scheduler.with_poll(Duration::from_secs(3600));
     Rig {
         control,
         cell,
@@ -50,10 +54,14 @@ async fn settle() {
 }
 
 async fn advance(d: Duration) {
-    // Step in modest chunks so every timer is re-armed like in real time.
+    advance_by(d, Duration::from_secs(600)).await;
+}
+
+/// Advance in steps so every timer is re-armed like in real time.
+async fn advance_by(d: Duration, step: Duration) {
     let mut left = d;
     while !left.is_zero() {
-        let step = left.min(Duration::from_secs(600));
+        let step = left.min(step);
         tokio::time::advance(step).await;
         settle().await;
         left -= step;
@@ -135,26 +143,111 @@ async fn disabled_and_bad_lines_are_ignored() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn missed_occurrences_are_all_executed_in_order() {
-    let r = rig(at(6, 0, 0, 0), &["1 0 8 * pause", "1 0 9 * resume"], false);
+async fn short_delays_replay_the_events_that_came_due_in_order() {
+    // poll 1 h: a 90 minute stall is within 2 x poll, so both events still run, in order
+    let r = rig(at(6, 7, 30, 0), &["1 0 8 * pause", "1 0 9 * resume"], false);
     let _task = r.scheduler.spawn();
     settle().await;
-    // jump 2.5 days in one go
-    tokio::time::advance(Duration::from_secs(60 * 3600)).await;
+    tokio::time::advance(Duration::from_secs(90 * 60)).await;
     settle().await;
+    assert_eq!(r.control.take_calls(), [Call::Pause, Call::Resume]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_long_gap_applies_the_state_but_replays_nothing() {
+    let lines = [
+        "1 0 8 * pause",
+        "1 30 8 * create_backup",
+        "1 0 9 * resume",
+        "1 0 9 * speedlimit 2M",
+        "1 0 10 * shutdown",
+        "1 5 9 * restart",
+    ];
+    // default 30 s poll: a 3 hour jump (suspend / clock set) is a gap
+    let control = Arc::new(RecordingControl::new());
+    let mut cfg = fenzbd_config::Config::default();
+    cfg.misc.schedlines = lines.iter().map(|s| (*s).to_owned()).collect();
+    let cell = ConfigCell::new(cfg);
+    let clock = Arc::new(FakeClock::new(at(6, 7, 0, 0)));
+    let scheduler = Scheduler::with_builtin(control.clone(), cell.source(), clock.clone(), false);
+    let _task = scheduler.spawn();
+    settle().await;
+
+    tokio::time::advance(Duration::from_secs(3 * 3600 + 30)).await; // 10:00:30
+    settle().await;
+    let calls = control.take_calls();
+    assert!(
+        !calls.contains(&Call::Shutdown),
+        "shutdown is never replayed: {calls:?}"
+    );
+    assert!(!calls.contains(&Call::Restart));
+    assert!(!calls.contains(&Call::Backup));
+    assert!(
+        !calls.contains(&Call::Pause),
+        "no intermediate states: {calls:?}"
+    );
+    // only the resulting state: resumed at 09:00, speed limit 2M
     assert_eq!(
-        r.control.take_calls(),
+        calls,
         [
-            Call::Pause,
             Call::Resume,
-            Call::Pause,
-            Call::Resume,
-            Call::Pause,
-            Call::Resume
+            Call::ResumePost,
+            Call::SpeedLimit("2M".into()),
+            Call::Quota(true)
         ]
+    );
+
+    // the scheduler keeps working afterwards: next occurrences fire normally
+    let before = control.calls().len();
+    for _ in 0..60 {
+        advance_by(Duration::from_secs(30), Duration::from_secs(30)).await;
+    }
+    assert_eq!(
+        control.calls().len(),
+        before,
+        "nothing due in the next 30 minutes"
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn shutdown_is_not_replayed_after_a_suspend() {
+    let control = Arc::new(RecordingControl::new());
+    let mut cfg = fenzbd_config::Config::default();
+    cfg.misc.schedlines = vec!["1 0 3 * shutdown".into()];
+    let cell = ConfigCell::new(cfg);
+    let clock = Arc::new(FakeClock::new(at(6, 2, 0, 0)));
+    let scheduler = Scheduler::with_builtin(control.clone(), cell.source(), clock.clone(), false);
+    let _task = scheduler.spawn();
+    settle().await;
+    // machine sleeps through 03:00 and wakes at 07:00
+    tokio::time::advance(Duration::from_secs(5 * 3600)).await;
+    settle().await;
+    assert!(!control.calls().contains(&Call::Shutdown));
+    // the next 03:00 is honoured
+    advance_by(
+        Duration::from_secs(20 * 3600 + 120),
+        Duration::from_secs(30),
+    )
+    .await;
+    assert!(control.calls().contains(&Call::Shutdown));
+}
+
+#[tokio::test(start_paused = true)]
+async fn clock_set_backwards_is_a_gap_too() {
+    let r = rig(at(6, 12, 0, 0), &["1 0 13 * pause"], false);
+    let r = Rig {
+        scheduler: r.scheduler.clone().with_poll(Duration::from_secs(30)),
+        ..r
+    };
+    let _task = r.scheduler.spawn();
+    settle().await;
+    r.clock.set(at(6, 9, 0, 0));
+    advance_by(Duration::from_secs(40), Duration::from_secs(30)).await;
+    r.control.take_calls();
+    // 13:00 is four hours away on the corrected clock: nothing fires early
+    advance_by(Duration::from_secs(600), Duration::from_secs(30)).await;
+    assert!(!r.control.calls().contains(&Call::Pause));
+}
 #[tokio::test(start_paused = true)]
 async fn every_action_dispatches_to_the_engine() {
     let lines = [
@@ -239,6 +332,8 @@ async fn simultaneous_lines_run_in_line_order() {
 #[tokio::test(start_paused = true)]
 async fn config_changes_are_picked_up() {
     let r = rig(at(6, 7, 0, 0), &["1 0 8 * pause"], false);
+    let _ = r.scheduler.clone().with_poll(Duration::from_secs(30));
+    let step = Duration::from_secs(30);
     let _task = r.scheduler.spawn();
     settle().await;
     // edit the schedule: pause is replaced by a resume at 09:00
@@ -246,16 +341,16 @@ async fn config_changes_are_picked_up() {
         .update(|c| c.misc.schedlines = vec!["1 0 9 * resume".into()]);
     r.scheduler.reload();
     settle().await;
-    advance(Duration::from_secs(3600 + 60)).await; // 08:01
+    advance_by(Duration::from_secs(3600 + 60), step).await; // 08:01
     assert!(r.control.calls().is_empty(), "old line is gone");
-    advance(Duration::from_secs(3600)).await; // 09:01
+    advance_by(Duration::from_secs(3600), step).await; // 09:01
     assert_eq!(r.control.take_calls(), [Call::Resume]);
 
     // without reload the change is found within the 30 s poll
     r.cell
         .update(|c| c.misc.schedlines = vec!["1 30 9 * pause".into()]);
-    advance(Duration::from_secs(40)).await;
-    advance(Duration::from_secs(30 * 60)).await;
+    advance_by(Duration::from_secs(40), step).await;
+    advance_by(Duration::from_secs(30 * 60), step).await;
     assert_eq!(r.control.take_calls(), [Call::Pause]);
 }
 

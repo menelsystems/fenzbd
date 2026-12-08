@@ -207,12 +207,20 @@ impl RssService {
         let mut rx = self.inner.rx.lock().ok()?.take()?;
         let me = self.clone();
         Some(TaskHandle::spawn(|mut stop| async move {
-            let mut delay = me.inner.options.initial_delay.unwrap_or_else(|| me.rate());
+            // A fixed deadline: on-demand single-feed runs must not postpone the interval.
+            let mut deadline = tokio::time::Instant::now()
+                + me.inner.options.initial_delay.unwrap_or_else(|| me.rate());
             loop {
                 let interval_on = !crate::scheduler::has_rss_scan(&me.inner.config.get());
                 me.inner.next_run.store(
                     if interval_on {
-                        me.inner.clock.unix() + i64::try_from(delay.as_secs()).unwrap_or(0)
+                        me.inner.clock.unix()
+                            + i64::try_from(
+                                deadline
+                                    .saturating_duration_since(tokio::time::Instant::now())
+                                    .as_secs(),
+                            )
+                            .unwrap_or(0)
                     } else {
                         0
                     },
@@ -224,7 +232,7 @@ impl RssService {
                         Some(c) => Some(c),
                         None => break,
                     },
-                    () = tokio::time::sleep(delay) => None,
+                    () = tokio::time::sleep_until(deadline) => None,
                 };
                 match cmd {
                     // Interval fired. A configured `rss_scan` schedule replaces it.
@@ -239,7 +247,7 @@ impl RssService {
                         continue;
                     }
                 }
-                delay = me.rate();
+                deadline = tokio::time::Instant::now() + me.rate();
             }
         }))
     }
@@ -338,14 +346,31 @@ impl RssService {
             }
         };
 
+        // Only items the grabber accepted are marked Downloaded.
+        let mut accepted: Vec<&Download> = Vec::new();
         for job in &out.downloads {
             tracing::info!("Adding {} ({}) to queue", job.link, job.title);
-            if let Err(e) = inner.urls.add_url(&job.link, job.options.clone()).await {
-                tracing::warn!("Could not queue {}: {e}", job.link);
+            match inner.urls.add_url(&job.link, job.options.clone()).await {
+                Ok(_) => accepted.push(job),
+                Err(e) => tracing::warn!("Could not queue {}: {e}", job.link),
+            }
+        }
+        if !accepted.is_empty() {
+            let store = inner.store.clone();
+            let flags: Vec<String> = accepted.iter().map(|d| d.link.clone()).collect();
+            let (name, now) = (feed.to_owned(), inner.clock.unix());
+            let res = tokio::task::spawn_blocking(move || {
+                flags
+                    .iter()
+                    .try_for_each(|u| store.rss_flag_downloaded(&name, u, now).map(|_| ()))
+            })
+            .await;
+            if !matches!(res, Ok(Ok(()))) {
+                tracing::error!("Could not record RSS downloads for {feed}");
             }
         }
 
-        let downloaded: Vec<String> = out.downloads.iter().map(|d| d.title.clone()).collect();
+        let downloaded: Vec<String> = accepted.iter().map(|d| d.title.clone()).collect();
         if !downloaded.is_empty()
             && cfg.misc.email_rss
             && !opts.force
@@ -591,7 +616,14 @@ impl Scan {
                 _ => RssState::Bad,
             };
 
-            let mut item = RssItem::new(feed_name, &e.link, &e.title, state, now);
+            // A match is stored as `Bad` until the URL grabber accepted it, so a failed
+            // hand-over is simply retried by the next scan; see `process_feed`.
+            let stored = if state == RssState::Downloaded {
+                RssState::Bad
+            } else {
+                state
+            };
+            let mut item = RssItem::new(feed_name, &e.link, &e.title, stored, now);
             item.infourl.clone_from(&e.infourl);
             item.category.clone_from(&e.category);
             item.cat.clone_from(&ev.cat);
@@ -604,9 +636,6 @@ impl Scan {
             item.rule = i64::try_from(ev.rule_index).ok();
             item.age = e.age.unwrap_or(now);
             item.initial_scan = is_starred && state == RssState::Good;
-            if state == RssState::Downloaded {
-                item.downloaded_at = Some(now);
-            }
             store.rss_upsert(&item)?;
 
             if state == RssState::Downloaded {

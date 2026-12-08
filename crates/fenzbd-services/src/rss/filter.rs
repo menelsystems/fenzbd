@@ -6,9 +6,9 @@
 //! * rules run in order, disabled ones are skipped, the first rule that returns a verdict
 //!   (`Some(true)` accept / `Some(false)` reject) ends evaluation;
 //! * patterns are wildcards (`*`, `?`) unless they start with `re:`; both are lower-cased
-//!   first (so `re:\D` means `\d`, as in sabnzbd) and searched case-insensitively. Python
-//!   regex features that the `regex` crate lacks (look-around, back-references) make the
-//!   rule never match, exactly like an uncompilable pattern in sabnzbd.
+//!   first (so `re:\D` means `\d`, as in sabnzbd) and searched case-insensitively with
+//!   `fancy-regex` (look-around and back-references work; a pattern that fails to compile
+//!   logs a warning and the rule never matches, like sabnzbd).
 
 use std::sync::LazyLock;
 
@@ -101,13 +101,19 @@ fn wildcard_to_re(text: &str) -> String {
 }
 
 /// Compile a filter pattern (`misc.convert_filter`). `None` when it does not compile.
-pub fn convert_filter(text: &str) -> Option<Regex> {
+pub fn convert_filter(text: &str) -> Option<fancy_regex::Regex> {
     let text = text.trim().to_lowercase();
     let src = match text.strip_prefix("re:") {
         Some(rest) => rest.trim().to_owned(),
         None => wildcard_to_re(&text),
     };
-    RegexBuilder::new(&src).case_insensitive(true).build().ok()
+    match fancy_regex::Regex::new(&format!("(?i){src}")) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            tracing::warn!("Could not compile RSS filter regex {text:?}: {e}");
+            None
+        }
+    }
 }
 
 static RE_SP: LazyLock<Regex> = LazyLock::new(|| {
@@ -147,7 +153,7 @@ pub fn guess_season_episode(title: &str) -> (i64, i64) {
 pub struct Rule {
     kind: FilterType,
     value: String,
-    regex: Option<Regex>,
+    regex: Option<fancy_regex::Regex>,
     category: Option<String>,
     priority: Option<i8>,
     pp: Option<u8>,
@@ -188,7 +194,10 @@ impl Rule {
         match &self.kind {
             FilterType::Category => {
                 if let Some(cat) = f.category.filter(|c| !c.is_empty()) {
-                    let found = self.regex.as_ref().is_some_and(|r| r.is_match(cat));
+                    let found = self
+                        .regex
+                        .as_ref()
+                        .is_some_and(|r| r.is_match(cat).unwrap_or(false));
                     if !found {
                         return Some(false);
                     }
@@ -222,7 +231,10 @@ impl Rule {
             _ => {}
         }
 
-        let found = self.regex.as_ref().is_some_and(|r| r.is_match(f.title));
+        let found = self
+            .regex
+            .as_ref()
+            .is_some_and(|r| r.is_match(f.title).unwrap_or(false));
         match self.kind {
             FilterType::MustMatch if !found => Some(false),
             FilterType::Accept if found => Some(true),

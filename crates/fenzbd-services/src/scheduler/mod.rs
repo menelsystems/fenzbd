@@ -5,8 +5,10 @@
 //! * [`Scheduler`] is the running service. It reads `schedlines` live (changes are picked up
 //!   within 30 s, or at once after [`Scheduler::reload`]), sleeps until the next event with
 //!   `tokio::time`, and executes actions through [`QueueControl`]. Time of day comes from an
-//!   injected [`Clock`]. Events that came due while the task was starved (a test advancing
-//!   the clock in one step, a suspended laptop) are all executed, in order.
+//!   injected [`Clock`]. Events that came due during a short stall (less than twice the poll
+//!   interval) are executed in order. After a longer wall-clock gap (suspend, clock set)
+//!   nothing is replayed: the loop skips ahead and only applies the state the schedule implies
+//!   ([`analyse`]); one-shot actions (shutdown, restart, backup) are never run late.
 //! * Built in, like sabnzbd: midnight history purge, bandwidth-meter rollover and server
 //!   expiration check, and the 10 minute server quota check, delivered as
 //!   [`Housekeeping`] tasks.
@@ -40,7 +42,7 @@ pub fn has_rss_scan(cfg: &Config) -> bool {
 }
 
 /// How often the loop looks for changed schedule lines.
-const POLL: Duration = Duration::from_secs(30);
+const DEFAULT_POLL_MS: u64 = 30_000;
 
 #[derive(Debug, Clone)]
 enum Fire {
@@ -134,6 +136,7 @@ struct Inner {
     builtin: bool,
     pause_end: Mutex<Option<i64>>,
     pause_gen: AtomicU64,
+    poll_ms: AtomicU64,
     reload: Notify,
 }
 
@@ -174,9 +177,24 @@ impl Scheduler {
                 builtin,
                 pause_end: Mutex::new(None),
                 pause_gen: AtomicU64::new(0),
+                poll_ms: AtomicU64::new(DEFAULT_POLL_MS),
                 reload: Notify::new(),
             }),
         }
+    }
+
+    /// Change how often the loop wakes to look for changed schedule lines (default 30 s).
+    /// A wall-clock gap of more than twice this between two wake-ups counts as a clock jump
+    /// or suspend: missed events are skipped and only the resulting state is applied.
+    #[must_use]
+    pub fn with_poll(self, poll: Duration) -> Self {
+        let ms = u64::try_from(poll.as_millis()).unwrap_or(30_000).max(1);
+        self.inner.poll_ms.store(ms, Ordering::Relaxed);
+        self
+    }
+
+    fn poll(&self) -> Duration {
+        Duration::from_millis(self.inner.poll_ms.load(Ordering::Relaxed))
     }
 
     /// Re-read `schedlines` immediately (call after the configuration changed).
@@ -198,8 +216,15 @@ impl Scheduler {
     /// are paused).
     pub async fn apply_startup_state(&self, was_paused: bool) -> ScheduleState {
         let st = self.current_state();
+        self.apply_state(&st, !was_paused).await;
+        st
+    }
+
+    /// Put the engine in the state `st` describes. Never runs one-shot actions such as
+    /// shutdown, restart or backups.
+    async fn apply_state(&self, st: &ScheduleState, downloader: bool) {
         let c = &self.inner.control;
-        if !was_paused {
+        if downloader {
             if st.paused_all {
                 c.pause_all().await;
             } else if st.paused == Some(true) {
@@ -220,7 +245,6 @@ impl Scheduler {
         for (name, enable) in &st.servers {
             c.set_server_enabled(name, *enable).await;
         }
-        st
     }
 
     /// Execute one action now.
@@ -340,21 +364,24 @@ impl Scheduler {
             let mut lines: Option<Vec<String>> = None;
             let mut items: Vec<Item> = Vec::new();
             let mut cursor = inner.clock.now_local();
+            let mut last_tick = cursor;
             loop {
+                let poll = me.poll();
                 let cfg = inner.config.get();
                 if lines.as_ref() != Some(&cfg.misc.schedlines) {
                     let now = inner.clock.now_local();
                     cursor = now;
+                    last_tick = now;
                     items = build_items(&cfg.misc.schedlines, inner.builtin, now);
                     lines = Some(cfg.misc.schedlines.clone());
                 }
 
                 let next = items.iter().filter_map(|i| i.next(cursor)).min();
                 let wait = next
-                    .map_or(POLL, |t| {
+                    .map_or(poll, |t| {
                         (t - inner.clock.now_local()).to_std().unwrap_or_default()
                     })
-                    .min(POLL);
+                    .min(poll);
                 tokio::select! {
                     () = stop.stopped() => break,
                     () = inner.reload.notified() => {
@@ -362,6 +389,25 @@ impl Scheduler {
                         continue;
                     }
                     () = tokio::time::sleep(wait) => {}
+                }
+
+                // The loop wakes at least every `poll`. If much more (or less) wall-clock
+                // time passed than that, the machine slept or the clock was set: do not replay
+                // what was missed (that could shut the program down hours late). Skip ahead
+                // and only bring the pause/speed/server state in line with the schedule.
+                let now = inner.clock.now_local();
+                let gap = now - last_tick;
+                last_tick = now;
+                let limit = chrono::Duration::from_std(poll * 2).unwrap_or(chrono::Duration::MAX);
+                if gap > limit || gap < chrono::Duration::zero() {
+                    tracing::info!("Scheduler: clock jumped by {gap}, skipping missed events");
+                    cursor = now;
+                    for i in &mut items {
+                        i.advance(now);
+                    }
+                    let st = me.current_state();
+                    me.apply_state(&st, true).await;
+                    continue;
                 }
 
                 // Fire everything that is due, one instant at a time, in order.

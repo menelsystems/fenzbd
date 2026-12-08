@@ -543,3 +543,27 @@ async fn failures_notify_through_the_notifier() {
     .await;
     assert_eq!(hits.len(), 1);
 }
+
+#[tokio::test]
+async fn decompression_bombs_fail_instead_of_truncating() {
+    let r = rig().await;
+    // 65 MiB of zeros compresses to ~65 KiB
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    let chunk = vec![0u8; 1024 * 1024];
+    for _ in 0..65 {
+        enc.write_all(&chunk).unwrap();
+    }
+    let gz = enc.finish().unwrap();
+    assert!(gz.len() < 1024 * 1024);
+    r.server
+        .set("/bomb.nzb", Resp::ok(gz).header("Content-Encoding", "gzip"));
+    let id = r.add("/bomb.nzb").await;
+    assert_eq!(r.failed().await, (id, "NZB file too large".to_owned()));
+    assert!(
+        r.control
+            .calls()
+            .iter()
+            .all(|c| !matches!(c, Call::Fulfil(..)))
+    );
+    assert_eq!(r.server.hits_for("/bomb.nzb").len(), 1, "not retried");
+}

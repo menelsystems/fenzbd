@@ -302,6 +302,20 @@ pub(crate) async fn apprise(
 
 // ---- notification script -------------------------------------------------------------------
 
+/// Keep at most this much script output.
+const MAX_SCRIPT_OUTPUT: u64 = 64 * 1024;
+
+/// Read up to [`MAX_SCRIPT_OUTPUT`] bytes, then keep draining so the child never blocks.
+async fn read_capped<R: tokio::io::AsyncRead + Unpin>(r: Option<R>) -> String {
+    let Some(mut r) = r else {
+        return String::new();
+    };
+    let mut buf = Vec::new();
+    let _ = (&mut r).take(MAX_SCRIPT_OUTPUT).read_to_end(&mut buf).await;
+    let _ = tokio::io::copy(&mut r, &mut tokio::io::sink()).await;
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
 /// Run the notification script (`nscript_script` inside `script_dir`) with the notification in
 /// `SAB_NOTIFICATION_*` environment variables.
 pub(crate) async fn nscript(
@@ -315,12 +329,12 @@ pub(crate) async fn nscript(
     if script.contains(['/', '\\']) || script == ".." || script == "." {
         return Err(format!("Notification script \"{script}\" does not exist"));
     }
-    let path = script_dir.join(script);
-    if !path.is_file() {
-        return Err(format!(
-            "Notification script \"{}\" does not exist",
-            path.display()
-        ));
+    // Confine the script to script_dir (symlinks resolved).
+    let missing = || format!("Notification script \"{script}\" does not exist");
+    let dir = script_dir.canonicalize().map_err(|_| missing())?;
+    let path = dir.join(script).canonicalize().map_err(|_| missing())?;
+    if !path.starts_with(&dir) || !path.is_file() {
+        return Err(missing());
     }
     let mut cmd = tokio::process::Command::new(&path);
     cmd.stdin(Stdio::null())
@@ -332,17 +346,12 @@ pub(crate) async fn nscript(
     }
     let run = async {
         let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-        let mut out = String::new();
-        let mut err = String::new();
-        if let Some(mut s) = child.stdout.take() {
-            let _ = s.read_to_string(&mut out).await;
-        }
-        if let Some(mut s) = child.stderr.take() {
-            let _ = s.read_to_string(&mut err).await;
-        }
+        let (out, err) = tokio::join!(
+            read_capped(child.stdout.take()),
+            read_capped(child.stderr.take())
+        );
         let status = child.wait().await.map_err(|e| e.to_string())?;
-        out.push_str(&err);
-        Ok::<_, String>((status.code().unwrap_or(-1), out))
+        Ok::<_, String>((status.code().unwrap_or(-1), out + &err))
     };
     match tokio::time::timeout(Duration::from_secs(300), run).await {
         Ok(Ok((0, output))) => {

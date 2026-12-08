@@ -322,6 +322,9 @@ pub fn analyse(lines: &[String], now: NaiveDateTime) -> ScheduleState {
         for &d in &entry.days {
             let then =
                 i64::from(d - 1) * DAY_MIN + i64::from(entry.hour) * 60 + i64::from(entry.minute);
+            // An event in the current minute (dif == 0) counts as upcoming, not past: sabnzbd
+            // only wraps strictly negative differences, so it sorts first and is overridden by
+            // the other events. At startup the scheduler loop has not run it yet either.
             let mut dif = then - now_min;
             if dif < 0 {
                 dif += WEEK_MIN;
@@ -634,6 +637,31 @@ mod tests {
         assert_eq!(analyse(&l, mon(12, 0)).paused, None);
         // ...while the scheduler itself treats junk as daily
         assert_eq!(ScheduleEntry::parse(&l[0]).unwrap().days.len(), 7);
+    }
+
+    #[test]
+    fn dst_days_keep_wall_clock_times() {
+        // Times are naive local wall-clock times, so a day with a DST switch still fires at
+        // 02:30 (when the hour exists) and at 03:30 on the wall clock.
+        let e = ScheduleEntry::parse("1 30 2 * pause").unwrap();
+        // 2025-03-08 (Saturday) -> 2025-03-09 (US spring-forward day) -> 2025-03-10
+        assert_eq!(
+            e.next_after(at(2025, 3, 8, 12, 0)),
+            Some(at(2025, 3, 9, 2, 30))
+        );
+        assert_eq!(
+            e.next_after(at(2025, 3, 9, 2, 30)),
+            Some(at(2025, 3, 10, 2, 30))
+        );
+        // fall-back day 2025-11-02: still exactly one occurrence per calendar day
+        assert_eq!(
+            e.next_after(at(2025, 11, 1, 12, 0)),
+            Some(at(2025, 11, 2, 2, 30))
+        );
+        assert_eq!(
+            e.next_after(at(2025, 11, 2, 2, 30)),
+            Some(at(2025, 11, 3, 2, 30))
+        );
     }
 
     #[test]

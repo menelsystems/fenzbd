@@ -19,6 +19,8 @@ pub(crate) struct Smtp {
     pub from: String,
     pub account: String,
     pub password: String,
+    /// Test hook: allow AUTH over an unencrypted connection.
+    pub allow_plaintext_auth: bool,
 }
 
 /// `host[:port]`, also `[v6]:port`; default port 25.
@@ -39,12 +41,66 @@ pub(crate) fn split_host(s: &str) -> (String, u16) {
     }
 }
 
+/// Encode a header value for transport. Pure ASCII is kept; otherwise RFC 2047 base64. For
+/// `Name <addr>` only the display name is encoded and the address stays readable.
 fn encode_header_value(v: &str) -> Cow<'_, str> {
     if v.is_ascii() {
-        Cow::Borrowed(v)
-    } else {
-        let b64 = base64::engine::general_purpose::STANDARD.encode(v.as_bytes());
-        Cow::Owned(format!("=?utf-8?b?{b64}?="))
+        return Cow::Borrowed(v);
+    }
+    let enc = |s: &str| {
+        format!(
+            "=?utf-8?b?{}?=",
+            base64::engine::general_purpose::STANDARD.encode(s.as_bytes())
+        )
+    };
+    if let Some((name, addr)) = v.rsplit_once('<')
+        && addr.ends_with('>')
+        && addr.is_ascii()
+        && !name.trim().is_empty()
+    {
+        return Cow::Owned(format!("{} <{addr}", enc(name.trim())));
+    }
+    Cow::Owned(enc(v))
+}
+
+/// Line breaks inside variable values must never reach the header block (CRLF injection).
+/// Values are masked with a private-use character before rendering; afterwards the mask is a
+/// space in the headers and a newline again in the body.
+const NL_MASK: char = '\u{E000}';
+
+fn mask(s: &str) -> String {
+    s.replace("\r\n", "\n")
+        .replace(['\r', '\n'], &NL_MASK.to_string())
+}
+
+fn mask_newlines(vars: &Vars) -> Vars {
+    use template::Value;
+    vars.iter()
+        .map(|(k, v)| {
+            let v = match v {
+                Value::Str(s) => Value::Str(mask(s)),
+                Value::List(l) => Value::List(l.iter().map(|s| mask(s)).collect()),
+                Value::Map(m) => Value::Map(
+                    m.iter()
+                        .map(|(k, l)| (mask(k), l.iter().map(|s| mask(s)).collect()))
+                        .collect(),
+                ),
+                other => other.clone(),
+            };
+            (k.clone(), v)
+        })
+        .collect()
+}
+
+fn restore_newlines(rendered: &str) -> String {
+    let (head, body) = match rendered.split_once("\n\n") {
+        Some((h, b)) => (h, Some(b)),
+        None => (rendered, None),
+    };
+    let head = head.replace(NL_MASK, " ");
+    match body {
+        Some(b) => format!("{head}\n\n{}", b.replace(NL_MASK, "\n")),
+        None => head,
     }
 }
 
@@ -123,10 +179,10 @@ pub(crate) async fn send_email(
     let envelope = Envelope::new(Some(from), vec![to])
         .map_err(|_| "Cannot send, missing required data".to_owned())?;
 
-    // Like smtplib's `starttls()` without a context, certificates are not verified.
+    // Certificates are verified (webpki roots). With credentials STARTTLS (or implicit TLS on
+    // port 465) is mandatory, so a password never crosses the wire in clear text.
+    let has_creds = !smtp.account.is_empty() && !smtp.password.is_empty();
     let tls = TlsParametersBuilder::new(host.clone())
-        .dangerous_accept_invalid_certs(true)
-        .dangerous_accept_invalid_hostnames(true)
         .build_rustls()
         .map_err(|_| "Failed to initiate TLS connection".to_owned())?;
     let mut builder = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&host)
@@ -134,6 +190,8 @@ pub(crate) async fn send_email(
         .timeout(Some(Duration::from_secs(30)));
     builder = builder.tls(if port == 465 {
         Tls::Wrapper(tls)
+    } else if has_creds && !smtp.allow_plaintext_auth {
+        Tls::Required(tls)
     } else {
         Tls::Opportunistic(tls)
     });
@@ -153,7 +211,7 @@ pub(crate) async fn send_email(
         Err(e) => {
             tracing::info!("SMTP error: {e:?}");
             let code = e.status().map(|c| c.to_string());
-            Err(if e.is_tls() {
+            Err(if e.is_tls() || format!("{e}").contains("STARTTLS") {
                 "Failed to initiate TLS connection".to_owned()
             } else if matches!(code.as_deref(), Some("535" | "534" | "538" | "530")) {
                 "Failed to authenticate to mail server".to_owned()
@@ -237,7 +295,7 @@ pub(crate) async fn send_with_template(
         }
         for r in recipients {
             vars.insert("to".into(), r.clone().into());
-            let message = template::render(src, &vars);
+            let message = restore_newlines(&template::render(src, &mask_newlines(&vars)));
             result = Some(send_email(smtp, r, &message).await);
         }
     }
@@ -271,6 +329,24 @@ mod tests {
         assert!(out.contains("\r\n\r\nBody line 1\r\nLine 2\r\n"));
         assert!(out.contains("Content-Transfer-Encoding: 7bit"));
         assert!(!out.contains("\r\r"));
+    }
+
+    #[test]
+    fn display_name_is_encoded_but_not_the_address() {
+        let v = encode_header_value("Jos\u{e9} <jose@example.com>");
+        assert!(
+            v.starts_with("=?utf-8?b?") && v.ends_with("?= <jose@example.com>"),
+            "{v}"
+        );
+        assert_eq!(encode_header_value("plain <a@b>"), "plain <a@b>");
+    }
+
+    #[test]
+    fn masking_keeps_breaks_out_of_headers_only() {
+        let mut vars = Vars::new();
+        vars.insert("x".into(), "a\r\nb".into());
+        let out = template::render("Subject: $x\n\nBody $x\n", &mask_newlines(&vars));
+        assert_eq!(restore_newlines(&out), "Subject: a b\n\nBody a\nb\n");
     }
 
     #[test]

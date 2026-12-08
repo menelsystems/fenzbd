@@ -207,6 +207,7 @@ struct Inner {
     verified: reqwest::Client,
     unverified: reqwest::Client,
     recent: Mutex<HashMap<String, i64>>,
+    allow_plaintext_auth: bool,
 }
 
 /// The notification service.
@@ -269,8 +270,17 @@ impl Notifier {
                 verified: util::http_client(true),
                 unverified: util::http_client(false),
                 recent: Mutex::new(HashMap::new()),
+                allow_plaintext_auth: false,
             },
         }
+    }
+
+    /// Test hook: permit SMTP AUTH on unencrypted connections. Never use outside tests.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn danger_allow_plaintext_smtp_auth(mut self) -> Self {
+        self.inner.allow_plaintext_auth = true;
+        self
     }
 
     fn http(&self, cfg: &Config) -> &reqwest::Client {
@@ -582,8 +592,9 @@ impl Notifier {
 
     // ---- email -------------------------------------------------------------------------
 
-    fn smtp(cfg: &Config) -> Smtp {
+    fn smtp(&self, cfg: &Config) -> Smtp {
         Smtp {
+            allow_plaintext_auth: self.inner.allow_plaintext_auth,
             server: cfg.misc.email_server.clone(),
             from: cfg.misc.email_from.clone(),
             account: cfg.misc.email_account.clone(),
@@ -607,7 +618,7 @@ impl Notifier {
             prefix,
             vars,
             &templates,
-            &Self::smtp(cfg),
+            &self.smtp(cfg),
             &cfg.misc.email_to,
             chrono::DateTime::from_timestamp(self.inner.clock.unix(), 0).unwrap_or_default(),
         )
@@ -676,12 +687,12 @@ impl Notifier {
             .unwrap_or_default()
             .format("%a, %-d %b %Y %H:%M:%S +0000")
             .to_string();
-        let smtp = Self::smtp(&cfg);
+        let smtp = self.smtp(&cfg);
         for to in &cfg.misc.email_to {
             let text = format!(
                 "To: {}\nFrom: {}\nDate: {date}\nSubject: SABnzbd reports Disk Full\n\nHi,\n\nSABnzbd has stopped downloading, because the disk is almost full.\nPlease make room and resume SABnzbd manually.\n\n",
-                cfg.misc.email_to.join(", "),
-                cfg.misc.email_from,
+                cfg.misc.email_to.join(", ").replace(['\r', '\n'], " "),
+                cfg.misc.email_from.replace(['\r', '\n'], " "),
             );
             if let Err(e) = email::send_email(&smtp, to, &text).await {
                 tracing::warn!("Disk-full email failed: {e}");

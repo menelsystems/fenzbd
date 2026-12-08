@@ -29,6 +29,11 @@ use crate::TaskHandle;
 use crate::config::ConfigSource;
 use crate::control::{AddRequest, ControlError, JobOptions, QueueControl};
 
+/// Largest file the scanner will read into memory.
+const MAX_FILE_BYTES: u64 = 128 * 1024 * 1024;
+/// Imports running at once.
+const MAX_CONCURRENT_IMPORTS: usize = 8;
+
 const VALID_EXTENSIONS: [&str; 6] = ["nzb", "gz", "bz2", "zip", "rar", "7z"];
 
 /// What changed and what one scan did.
@@ -181,9 +186,13 @@ fn list_into(
             });
             continue;
         }
-        let Ok(meta) = std::fs::metadata(&path) else {
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
             continue;
         };
+        // Symlinks (files and category folders) are never followed.
+        if meta.file_type().is_symlink() {
+            continue;
+        }
         if meta.is_dir() {
             if catdir.is_none() {
                 let name = entry.file_name().to_string_lossy().to_lowercase();
@@ -323,7 +332,7 @@ impl DirScanner {
         }
 
         let present: HashSet<PathBuf> = listing.entries.iter().map(|e| e.path.clone()).collect();
-        let mut tasks: JoinSet<(PathBuf, Stat, Outcome)> = JoinSet::new();
+        let mut todo: Vec<(PathBuf, Option<String>, Stat)> = Vec::new();
         {
             let Ok(mut st) = inner.state.lock() else {
                 return ScanReport::default();
@@ -338,43 +347,36 @@ impl DirScanner {
                 if st.ignored.contains(&e.path) || st.suspected.contains_key(&e.path) {
                     continue;
                 }
-                if stat.size > 0 {
-                    let me = self.clone();
-                    tasks.spawn(async move {
-                        let (path, outcome, last) = me.import(e.path, e.catdir, stat).await;
-                        (path, last, outcome)
-                    });
+                if stat.size > MAX_FILE_BYTES {
+                    tracing::warn!(
+                        "Ignoring {}: larger than {} MiB",
+                        e.path.display(),
+                        MAX_FILE_BYTES / (1024 * 1024)
+                    );
+                    st.ignored.insert(e.path);
+                } else if stat.size > 0 {
+                    todo.push((e.path, e.catdir, stat));
                 }
             }
         }
 
         let mut report = ScanReport::default();
-        while let Some(res) = tasks.join_next().await {
-            let Ok((path, stat, outcome)) = res else {
-                continue;
-            };
-            let Ok(mut st) = inner.state.lock() else {
-                continue;
-            };
-            match outcome {
-                Outcome::Added(ids) => {
-                    st.error_reported = false;
-                    report.added.extend(ids);
+        let mut tasks: JoinSet<(PathBuf, Stat, Outcome)> = JoinSet::new();
+        for (path, catdir, stat) in todo {
+            // Bound concurrency: each import holds its file in memory.
+            while tasks.len() >= MAX_CONCURRENT_IMPORTS {
+                if let Some(res) = tasks.join_next().await {
+                    self.record(res, &mut report);
                 }
-                Outcome::AddedKept(ids) => {
-                    st.error_reported = false;
-                    st.ignored.insert(path);
-                    report.added.extend(ids);
-                }
-                Outcome::Suspect => {
-                    report.deferred += 1;
-                    st.suspected.insert(path, stat);
-                }
-                Outcome::Ignore => {
-                    st.ignored.insert(path);
-                }
-                Outcome::Unstable => report.deferred += 1,
             }
+            let me = self.clone();
+            tasks.spawn(async move {
+                let (path, outcome, last) = me.import(path, catdir, stat).await;
+                (path, last, outcome)
+            });
+        }
+        while let Some(res) = tasks.join_next().await {
+            self.record(res, &mut report);
         }
 
         if let Ok(mut st) = inner.state.lock() {
@@ -382,6 +384,38 @@ impl DirScanner {
             st.suspected.retain(|p, _| present.contains(p));
         }
         report
+    }
+
+    fn record(
+        &self,
+        res: std::result::Result<(PathBuf, Stat, Outcome), tokio::task::JoinError>,
+        report: &mut ScanReport,
+    ) {
+        let Ok((path, stat, outcome)) = res else {
+            return;
+        };
+        let Ok(mut st) = self.inner.state.lock() else {
+            return;
+        };
+        match outcome {
+            Outcome::Added(ids) => {
+                st.error_reported = false;
+                report.added.extend(ids);
+            }
+            Outcome::AddedKept(ids) => {
+                st.error_reported = false;
+                st.ignored.insert(path);
+                report.added.extend(ids);
+            }
+            Outcome::Suspect => {
+                report.deferred += 1;
+                st.suspected.insert(path, stat);
+            }
+            Outcome::Ignore => {
+                st.ignored.insert(path);
+            }
+            Outcome::Unstable => report.deferred += 1,
+        }
     }
 
     /// Wait for the file to stop changing, then add it. Returns the path, the outcome and the
@@ -439,9 +473,12 @@ impl DirScanner {
                 }
                 (path, Outcome::Added(ids), stat)
             }
-            Err(
-                ControlError::Retry(_) | ControlError::Failed(_) | ControlError::Unavailable(_),
-            ) => (path, Outcome::Suspect, stat),
+            // Transient: look again at the next scan, even if the file did not change.
+            Err(ControlError::Retry(_) | ControlError::Unavailable(_)) => {
+                (path, Outcome::Unstable, stat)
+            }
+            // Broken for good: retried only when the file changes.
+            Err(ControlError::Failed(_)) => (path, Outcome::Suspect, stat),
             Err(_) => (path, Outcome::Ignore, stat),
         }
     }

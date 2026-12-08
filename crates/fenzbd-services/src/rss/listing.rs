@@ -11,6 +11,9 @@ use super::special_site;
 use crate::error::Result;
 use crate::util;
 
+/// Largest feed document accepted (compressed or decompressed).
+const MAX_FEED_BYTES: usize = 10 * 1024 * 1024;
+
 /// Fetch and parse one feed URI. `Err` carries the user facing message sabnzbd would report.
 pub(super) async fn fetch_uri(
     client: &reqwest::Client,
@@ -24,7 +27,12 @@ pub(super) async fn fetch_uri(
     let auth = || format!("Do not have valid authentication for feed {uri}");
     let failed = |why: &str| format!("Failed to retrieve RSS from {uri}: {why}");
 
-    let resp = match client.get(&uri).send().await {
+    let mut resp = match client
+        .get(&uri)
+        .header(reqwest::header::ACCEPT_ENCODING, "gzip")
+        .send()
+        .await
+    {
         Ok(r) => r,
         Err(e) => {
             let mut text = e.to_string();
@@ -57,7 +65,17 @@ pub(super) async fn fetch_uri(
     if status >= 400 {
         return Err(failed(&format!("HTTP status {status}")));
     }
-    let body = resp.bytes().await.map_err(|e| failed(&e.to_string()))?;
+    let gzip = resp
+        .headers()
+        .get(reqwest::header::CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("gzip"));
+    let body = util::read_body(&mut resp, gzip, MAX_FEED_BYTES)
+        .await
+        .map_err(|e| match e {
+            util::BodyError::TooLarge => failed("feed is too large"),
+            _ => failed("could not read the response"),
+        })?;
     match parse_feed_counted(&body) {
         Ok((entries, raw)) => {
             if raw == 0 {

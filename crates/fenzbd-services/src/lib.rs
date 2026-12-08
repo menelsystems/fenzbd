@@ -58,7 +58,7 @@ pub use control::{
     PendingUrl, QueueControl, UrlJobState,
 };
 pub use error::{Error, Result};
-pub use util::{SAB_VERSION, base_url, calc_age, to_units, user_agent};
+pub use util::{SAB_VERSION, base_url, calc_age, install_crypto_provider, to_units, user_agent};
 
 /// Cooperative stop signal handed to a service's main loop.
 #[derive(Debug, Clone)]
