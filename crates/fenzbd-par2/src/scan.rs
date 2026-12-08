@@ -8,15 +8,15 @@
 //! location is recorded, and its MD5 is checked (streaming) when requested.
 
 use crate::error::{IoContext, Result};
-use crate::io::read_exact_at;
+use crate::io::{read_exact_at, sat_usize};
 use crate::packet::{self, Body, HEADER_LEN, MAGIC, Md5Hash, SetId};
 use md5::{Digest, Md5};
 use std::fs::File;
 use std::path::Path;
 
 /// Largest non-recovery packet body we are willing to read into memory.
-/// (An IFSC packet for 32768 slices is ~640 KiB.)
-const MAX_CRITICAL_BODY: u64 = 64 * 1024 * 1024;
+/// (An IFSC packet for 32768 slices is ~640 KiB, a main packet ~512 KiB.)
+const MAX_CRITICAL_BODY: u64 = 4 * 1024 * 1024;
 const SEARCH_CHUNK: usize = 64 * 1024;
 const HASH_CHUNK: usize = 1024 * 1024;
 
@@ -98,7 +98,7 @@ pub(crate) fn scan_file(path: &Path, verify_recovery: bool) -> Result<Vec<Scanne
             pos += MAGIC.len() as u64;
             continue;
         }
-        let mut body = vec![0u8; body_len as usize];
+        let mut body = vec![0u8; sat_usize(body_len)];
         read_exact_at(&file, &mut body, pos + HEADER_LEN).at(path)?;
         let mut h = Md5::new();
         h.update(&header[32..]);
@@ -108,7 +108,7 @@ pub(crate) fn scan_file(path: &Path, verify_recovery: bool) -> Result<Vec<Scanne
             pos += MAGIC.len() as u64;
             continue;
         }
-        match packet::parse_body(&kind, &body) {
+        match packet::parse_body(&kind, &body).filter(|b| ids_check_out(b, &set_id, &body)) {
             Some(parsed) => {
                 out.push(ScannedPacket {
                     set_id: SetId(set_id),
@@ -124,6 +124,22 @@ pub(crate) fn scan_file(path: &Path, verify_recovery: bool) -> Result<Vec<Scanne
     Ok(out)
 }
 
+/// A main packet's MD5 must be the set id, a file description's file id must
+/// be derived from its contents.
+fn ids_check_out(body: &Body, set_id: &[u8; 16], raw: &[u8]) -> bool {
+    match body {
+        Body::Main { .. } => Md5::digest(raw)[..] == set_id[..],
+        Body::FileDesc {
+            id,
+            md5_16k,
+            length,
+            name,
+            ..
+        } => packet::file_id(md5_16k, *length, name) == *id,
+        _ => true,
+    }
+}
+
 fn packet_hash_matches(
     file: &File,
     header: &[u8],
@@ -135,9 +151,9 @@ fn packet_hash_matches(
     h.update(&header[32..]);
     let mut offset = pos + HEADER_LEN;
     let end = pos + length;
-    let mut buf = vec![0u8; HASH_CHUNK.min((length - HEADER_LEN) as usize)];
+    let mut buf = vec![0u8; HASH_CHUNK.min(sat_usize(length - HEADER_LEN))];
     while offset < end {
-        let n = ((end - offset) as usize).min(buf.len());
+        let n = sat_usize(end - offset).min(buf.len());
         read_exact_at(file, &mut buf[..n], offset)?;
         h.update(&buf[..n]);
         offset += n as u64;
@@ -152,7 +168,7 @@ fn find_magic(file: &File, mut from: u64, size: u64) -> std::io::Result<Option<u
         if size.saturating_sub(from) < MAGIC.len() as u64 {
             return Ok(None);
         }
-        let n = ((size - from) as usize).min(SEARCH_CHUNK);
+        let n = sat_usize(size - from).min(SEARCH_CHUNK);
         read_exact_at(file, &mut buf[..n], from)?;
         if let Some(i) = find(&buf[..n], MAGIC) {
             return Ok(Some(from + i as u64));
@@ -185,6 +201,75 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use proptest::prelude::*;
+
+    /// A packet-ish chunk: magic, a length that is either honest-ish or
+    /// arbitrary, a known type and random body bytes.
+    fn chunk() -> impl Strategy<Value = Vec<u8>> {
+        (
+            any::<bool>(),
+            0usize..6,
+            any::<u64>(),
+            proptest::collection::vec(any::<u8>(), 0..160),
+        )
+            .prop_map(|(honest, kind, len, body)| {
+                let kinds: [&[u8; 16]; 6] = [
+                    packet::TYPE_MAIN,
+                    packet::TYPE_FILE_DESC,
+                    packet::TYPE_IFSC,
+                    packet::TYPE_RECOVERY,
+                    packet::TYPE_CREATOR,
+                    packet::TYPE_UNICODE_NAME,
+                ];
+                if honest {
+                    let mut body = body;
+                    body.resize(body.len().div_ceil(4) * 4, 0);
+                    packet::encode(&SetId([1; 16]), kinds[kind], &body)
+                } else {
+                    let mut out = MAGIC.to_vec();
+                    out.extend_from_slice(&len.to_le_bytes());
+                    out.extend_from_slice(&[0u8; 32]);
+                    out.extend_from_slice(kinds[kind]);
+                    out.extend_from_slice(&body);
+                    out
+                }
+            })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(200))]
+
+        #[test]
+        fn scan_never_panics(chunks in proptest::collection::vec(chunk(), 0..8), cut in any::<usize>()) {
+            let mut data: Vec<u8> = chunks.concat();
+            if !data.is_empty() {
+                data.truncate(cut % (data.len() + 1));
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let p = dir.path().join("f.par2");
+            std::fs::write(&p, &data).unwrap();
+            prop_assert!(scan_file(&p, true).is_ok());
+            prop_assert!(scan_file(&p, false).is_ok());
+            // And the loaders never panic either.
+            let _ = crate::RecoverySet::load(std::slice::from_ref(&p));
+            let _ = crate::Par2Index::from_file(&p);
+        }
+
+        #[test]
+        fn parse_body_never_panics(kind in 0usize..7, body in proptest::collection::vec(any::<u8>(), 0..300)) {
+            let kinds: [&[u8; 16]; 7] = [
+                packet::TYPE_MAIN,
+                packet::TYPE_FILE_DESC,
+                packet::TYPE_IFSC,
+                packet::TYPE_RECOVERY,
+                packet::TYPE_CREATOR,
+                packet::TYPE_UNICODE_NAME,
+                b"PAR 2.0\0Unknown!",
+            ];
+            let _ = packet::parse_body(kinds[kind], &body);
+        }
+    }
 
     #[test]
     fn find_needle() {
