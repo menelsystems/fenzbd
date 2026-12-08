@@ -6,6 +6,31 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+async-trait = "0.1.92"
+base64 = "0.23.1"
+bytes.workspace = true
+chrono = "0.4.45"
+fenzbd-config.workspace = true
+fenzbd-core.workspace = true
+fenzbd-nzb.workspace = true
+fenzbd-store.workspace = true
+flate2 = "1.1.11"
+lettre = { version = "0.11.25", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots"] }
+percent-encoding = "2.3.2"
+quick-xml = "0.42.0"
+regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url = "2.5.9"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+axum = "0.8.9"
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
