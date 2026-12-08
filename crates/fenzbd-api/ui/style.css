@@ -153,7 +153,7 @@ input[type=checkbox] { width: 16px; height: 16px; min-height: 0; accent-color: v
 @keyframes pop { from { opacity: 0; transform: translateY(-4px); } }
 .empty { text-align: center; padding: var(--s6) var(--s4); color: var(--muted); border: 2px dashed var(--border); border-radius: var(--r); }
 .empty .big { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: var(--s1); }
-.empty svg.i { width: 36px; height: 36px; margin-bottom: var(--s3); color: var(--accent); opacity: .8; }
+.empty > svg.i { width: 36px; height: 36px; margin-bottom: var(--s3); color: var(--accent); opacity: .8; }
 
 .hist-item { border-bottom: 1px solid var(--border); }
 .hist-item:last-child { border-bottom: 0; }
