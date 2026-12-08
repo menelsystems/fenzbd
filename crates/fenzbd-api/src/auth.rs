@@ -355,7 +355,10 @@ impl SessionStore {
             ip: ip.to_owned(),
             user_agent: user_agent.chars().take(200).collect(),
         };
-        self.lock().insert(
+        let mut map = self.lock();
+        // Drop sessions that can no longer be used.
+        map.retain(|_, s| s.info.expires >= now && now - s.info.created <= MAX_LIFETIME);
+        map.insert(
             hash,
             Session {
                 info,
@@ -471,6 +474,8 @@ impl LoginLimiter {
     /// Records a failed attempt.
     pub fn record_failure(&self, ip: &str, now: Instant) {
         let mut map = self.lock();
+        // Forget clients whose cooldown has elapsed so the table cannot grow without bound.
+        map.retain(|_, (_, last)| now.saturating_duration_since(*last) < LOCKOUT);
         let e = map.entry(ip.to_owned()).or_insert((0, now));
         e.0 += 1;
         e.1 = now;
@@ -638,6 +643,27 @@ mod tests {
         l.record_failure("ip", t0);
         l.clear("ip");
         assert!(l.locked_for("ip", t0).is_none());
+    }
+
+    #[test]
+    fn tables_are_pruned() {
+        let s = SessionStore::default();
+        let fp = credential_fingerprint("u", "p");
+        for i in 0..5 {
+            s.create("ip", "ua", &fp, 1000 + i);
+        }
+        assert_eq!(s.list().len(), 5);
+        // a much later login drops every expired session
+        s.create("ip", "ua", &fp, 1000 + 20 * 86_400);
+        assert_eq!(s.list().len(), 1);
+
+        let l = LoginLimiter::default();
+        let t0 = Instant::now();
+        for i in 0..10 {
+            l.record_failure(&format!("ip{i}"), t0);
+        }
+        l.record_failure("late", t0 + Duration::from_secs(400));
+        assert_eq!(l.lock().len(), 1);
     }
 
     #[test]

@@ -46,7 +46,7 @@ pub struct FakeState {
 #[derive(Debug)]
 pub struct FakeBackend {
     store: Store,
-    config: ConfigStore,
+    config: std::sync::Arc<ConfigStore>,
     _dir: tempfile::TempDir,
     state: Mutex<FakeState>,
 }
@@ -83,7 +83,8 @@ impl FakeBackend {
     /// and one warning. Config is a fresh default (new keys are generated).
     pub fn new() -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
-        let config = ConfigStore::open(dir.path().join("sabnzbd.ini")).expect("config");
+        let config =
+            std::sync::Arc::new(ConfigStore::open(dir.path().join("sabnzbd.ini")).expect("config"));
         let store = Store::open_in_memory().expect("store");
         let mut done = HistoryRecord::new(
             NzoId::new("SABnzbd_nzo_done0001"),
@@ -107,6 +108,10 @@ impl FakeBackend {
             NOW,
         );
         pp.bytes = 1 << 20;
+        pp.stage_log = vec![StageLog {
+            name: "Download".to_owned(),
+            actions: vec!["Downloaded in 1 second".to_owned()],
+        }];
         let header = Header {
             download_disk: DiskSpace {
                 free_gib: 120.5,
@@ -243,8 +248,8 @@ impl Backend for FakeBackend {
     fn store(&self) -> &Store {
         &self.store
     }
-    fn config(&self) -> &ConfigStore {
-        &self.config
+    fn config(&self) -> std::sync::Arc<ConfigStore> {
+        self.config.clone()
     }
     fn now(&self) -> i64 {
         NOW
@@ -477,6 +482,10 @@ impl Backend for FakeBackend {
                 format!("file:{filename}:{}", data.len())
             }
             crate::backend::AddSource::Url(u) => format!("url:{u}"),
+            crate::backend::AddSource::Spooled { filename, file } => {
+                let len = std::fs::metadata(&**file).map_or(0, |m| m.len());
+                format!("spooled:{filename}:{len}")
+            }
             crate::backend::AddSource::LocalFile(p) => format!("local:{}", p.display()),
         };
         self.rec(format!(

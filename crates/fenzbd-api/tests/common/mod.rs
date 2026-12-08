@@ -35,7 +35,7 @@ pub struct Req {
     pub uri: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
-    pub peer: SocketAddr,
+    pub peer: Option<SocketAddr>,
 }
 
 impl Req {
@@ -45,7 +45,7 @@ impl Req {
             uri: uri.into(),
             headers: vec![("host".into(), "localhost:8080".into())],
             body: Vec::new(),
-            peer: "127.0.0.1:50000".parse().unwrap(),
+            peer: Some("127.0.0.1:50000".parse().unwrap()),
         }
     }
     pub fn post_form(uri: impl Into<String>, form: &str) -> Self {
@@ -64,7 +64,12 @@ impl Req {
         self
     }
     pub fn peer(mut self, addr: &str) -> Self {
-        self.peer = format!("{addr}:50000").parse().unwrap();
+        self.peer = Some(format!("{addr}:50000").parse().unwrap());
+        self
+    }
+    /// Simulates a router served without `ConnectInfo`.
+    pub fn no_peer(mut self) -> Self {
+        self.peer = None;
         self
     }
 }
@@ -122,7 +127,9 @@ impl Harness {
             b = b.header(k, v);
         }
         let mut req = b.body(Body::from(r.body)).unwrap();
-        req.extensions_mut().insert(ConnectInfo(r.peer));
+        if let Some(p) = r.peer {
+            req.extensions_mut().insert(ConnectInfo(p));
+        }
         let resp = self.app.clone().oneshot(req).await.unwrap();
         let status = resp.status();
         let headers = resp.headers().clone();

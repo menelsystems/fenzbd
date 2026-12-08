@@ -13,15 +13,18 @@ mod common;
 
 use axum::http::StatusCode;
 use common::{Harness, Req};
+use fenzbd_api::Backend as _;
 use fenzbd_api::modes::CALLS;
 use serde_json::{Value, json};
 
 // ---- JSON shape checking --------------------------------------------------------------------
 
-/// Leaves: "s" string, "i" integer, "b" bool, "n" null, "s|n" nullable string, "o" any object,
-/// "a" any array, "?" anything. `[elem]` = array whose elements all match; objects must have
-/// exactly the given keys.
-fn check_shape(shape: &Value, actual: &Value, path: &str) {
+/// Leaves: "s" string, "i" integer, "b" bool, "n" null, "s|n" nullable string.
+/// `[elem]` = non-empty array whose elements all match. Objects must have exactly the given keys;
+/// a key ending in `?` is optional; the single key `"*"` means a non-empty map of arbitrary keys
+/// whose values all match. The open leaves "o" (any object), "a" (any array) and "?" (anything)
+/// are rejected unless the case is on the explicit `open` allowlist.
+fn check_shape(shape: &Value, actual: &Value, path: &str, open: bool) {
     match shape {
         Value::String(t) => {
             let ok = match t.as_str() {
@@ -30,9 +33,14 @@ fn check_shape(shape: &Value, actual: &Value, path: &str) {
                 "b" => actual.is_boolean(),
                 "n" => actual.is_null(),
                 "s|n" => actual.is_string() || actual.is_null(),
-                "o" => actual.is_object(),
-                "a" => actual.is_array(),
-                "?" => true,
+                "o" | "a" | "?" => {
+                    assert!(open, "{path}: open shape leaf `{t}` is not allowed here");
+                    match t.as_str() {
+                        "o" => actual.is_object(),
+                        "a" => actual.is_array(),
+                        _ => true,
+                    }
+                }
                 other => panic!("bad shape leaf {other}"),
             };
             assert!(ok, "{path}: expected {t}, got {actual}");
@@ -41,25 +49,221 @@ fn check_shape(shape: &Value, actual: &Value, path: &str) {
             let arr = actual
                 .as_array()
                 .unwrap_or_else(|| panic!("{path}: expected array, got {actual}"));
+            assert!(
+                !arr.is_empty(),
+                "{path}: fixture must produce a non-empty array"
+            );
             for (i, a) in arr.iter().enumerate() {
-                check_shape(&elem[0], a, &format!("{path}[{i}]"));
+                check_shape(&elem[0], a, &format!("{path}[{i}]"), open);
             }
         }
         Value::Object(m) => {
             let obj = actual
                 .as_object()
                 .unwrap_or_else(|| panic!("{path}: expected object, got {actual}"));
-            let mut want: Vec<&String> = m.keys().collect();
-            let mut have: Vec<&String> = obj.keys().collect();
-            want.sort();
-            have.sort();
-            assert_eq!(want, have, "{path}: key set differs");
-            for (k, s) in m {
-                check_shape(s, &obj[k], &format!("{path}.{k}"));
+            if let Some(each) = m.get("*") {
+                assert!(
+                    !obj.is_empty(),
+                    "{path}: fixture must produce a non-empty map"
+                );
+                for (k, v) in obj {
+                    check_shape(each, v, &format!("{path}.{k}"), open);
+                }
+                return;
+            }
+            let required: Vec<&str> = m
+                .keys()
+                .map(String::as_str)
+                .filter(|k| !k.ends_with('?'))
+                .collect();
+            let optional: Vec<&str> = m
+                .keys()
+                .map(String::as_str)
+                .filter(|k| k.ends_with('?'))
+                .map(|k| k.trim_end_matches('?'))
+                .collect();
+            for k in &required {
+                assert!(obj.contains_key(*k), "{path}: missing key {k}");
+            }
+            for k in obj.keys() {
+                assert!(
+                    required.contains(&k.as_str()) || optional.contains(&k.as_str()),
+                    "{path}: unexpected key {k}"
+                );
+            }
+            for (k, v) in obj {
+                let shape_key = if m.contains_key(k) {
+                    k.clone()
+                } else {
+                    format!("{k}?")
+                };
+                check_shape(&m[&shape_key], v, &format!("{path}.{k}"), open);
             }
         }
         _ => panic!("bad shape"),
     }
+}
+
+// ---- format validators (no regex dependency) -------------------------------------------------------
+
+fn digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `"%.2f"`: digits, a dot, exactly two decimals.
+fn is_mb(s: &str) -> bool {
+    s.split_once('.')
+        .is_some_and(|(a, b)| digits(a) && digits(b) && b.len() == 2)
+}
+
+/// `to_units`: `123`, `12 K`, `1.5 M`, `1.2 GB`, with an optional leading `-`.
+fn is_size(s: &str) -> bool {
+    let s = s.strip_prefix('-').unwrap_or(s);
+    let (num, unit) = s.split_once(' ').unwrap_or((s, ""));
+    let num_ok = match num.split_once('.') {
+        Some((a, b)) => digits(a) && digits(b) && b.len() == 1 && !unit.is_empty(),
+        None => digits(num),
+    };
+    let unit_ok = unit.is_empty()
+        || (unit.len() <= 2
+            && "KMGTP".contains(&unit[..1])
+            && (unit.len() == 1 || unit.ends_with('B')))
+        || unit == "B";
+    num_ok && unit_ok
+}
+
+/// `H:MM:SS` or `D:HH:MM:SS`.
+fn is_timeleft(s: &str) -> bool {
+    let parts: Vec<&str> = s.split(':').collect();
+    (parts.len() == 3 || parts.len() == 4)
+        && digits(parts[0])
+        && parts[1..].iter().all(|p| digits(p) && p.len() == 2)
+}
+
+/// Integer 0..=100 as text.
+fn is_pct(s: &str) -> bool {
+    digits(s) && s.parse::<u32>().is_ok_and(|n| n <= 100)
+}
+
+/// `3d`, `5h`, `10m` or `-`.
+fn is_age(s: &str) -> bool {
+    s == "-" || (s.len() > 1 && digits(&s[..s.len() - 1]) && "dhm".contains(&s[s.len() - 1..]))
+}
+
+fn is_pause_int(s: &str) -> bool {
+    s == "0"
+        || s.trim_start_matches('-')
+            .split_once(':')
+            .is_some_and(|(m, sec)| digits(m) && sec.len() == 2 && digits(sec))
+}
+
+fn fmt_ok(v: &Value, key: &str, f: fn(&str) -> bool, path: &str) {
+    let s = v[key]
+        .as_str()
+        .unwrap_or_else(|| panic!("{path}.{key}: not a string"));
+    assert!(f(s), "{path}.{key}: bad format {s:?}");
+}
+
+fn check_header_formats(v: &Value, path: &str) {
+    for k in [
+        "diskspace1",
+        "diskspace2",
+        "diskspacetotal1",
+        "diskspacetotal2",
+    ] {
+        fmt_ok(v, k, is_mb, path);
+    }
+    for k in [
+        "diskspace1_norm",
+        "diskspace2_norm",
+        "quota",
+        "left_quota",
+        "cache_size",
+    ] {
+        fmt_ok(v, k, is_size, path);
+    }
+    fmt_ok(v, "pause_int", is_pause_int, path);
+    for k in ["speedlimit", "speedlimit_abs", "have_warnings", "cache_art"] {
+        fmt_ok(v, k, digits, path);
+    }
+}
+
+/// Format checks for the responses that carry sizes, times and percentages.
+fn check_formats(mode: &str, name: &str, j: &Value) {
+    if !name.is_empty() {
+        return;
+    }
+    match mode {
+        "queue" => {
+            let q = &j["queue"];
+            check_header_formats(q, "queue");
+            fmt_ok(q, "kbpersec", is_mb, "queue");
+            fmt_ok(q, "speed", is_size, "queue");
+            for k in ["mb", "mbleft"] {
+                fmt_ok(q, k, is_mb, "queue");
+            }
+            for k in ["size", "sizeleft"] {
+                fmt_ok(q, k, is_size, "queue");
+            }
+            fmt_ok(q, "timeleft", is_timeleft, "queue");
+            for s in q["slots"].as_array().unwrap() {
+                for k in ["mb", "mbleft", "mbmissing"] {
+                    fmt_ok(s, k, is_mb, "slot");
+                }
+                for k in ["size", "sizeleft"] {
+                    fmt_ok(s, k, is_size, "slot");
+                }
+                fmt_ok(s, "percentage", is_pct, "slot");
+                fmt_ok(s, "timeleft", is_timeleft, "slot");
+                fmt_ok(s, "avg_age", is_age, "slot");
+            }
+        }
+        "history" => {
+            let h = &j["history"];
+            for k in ["total_size", "month_size", "week_size", "day_size"] {
+                fmt_ok(h, k, is_size, "history");
+            }
+            for s in h["slots"].as_array().unwrap() {
+                fmt_ok(s, "size", is_size, "history slot");
+            }
+        }
+        "status" | "fullstatus" => {
+            let st = &j["status"];
+            check_header_formats(st, "status");
+            for s in st["servers"].as_array().unwrap() {
+                fmt_ok(s, "serverbps", is_size, "server");
+            }
+        }
+        "get_files" => {
+            for f in j["files"].as_array().unwrap() {
+                for k in ["mb", "mbleft", "bytes"] {
+                    fmt_ok(f, k, is_mb, "file");
+                }
+                fmt_ok(f, "age", is_age, "file");
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn format_validators_are_sane() {
+    assert!(is_mb("1.00") && !is_mb("1.0") && !is_mb("1"));
+    assert!(
+        is_size("0")
+            && is_size("0 B")
+            && is_size("512 K")
+            && is_size("1.5 M")
+            && is_size("1.2 GB")
+            && is_size("-2 KB")
+    );
+    assert!(!is_size("1.5") && !is_size("1.55 M") && !is_size("5 X"));
+    assert!(is_timeleft("0:05:12") && is_timeleft("1:02:03:04") && !is_timeleft("0:5:12"));
+    assert!(is_pct("0") && is_pct("100") && !is_pct("101") && !is_pct("5%"));
+    assert!(is_age("3d") && is_age("-") && !is_age("3x"));
+    assert!(
+        is_pause_int("0") && is_pause_int("2:05") && is_pause_int("-0:05") && !is_pause_int("2:5")
+    );
 }
 
 // ---- tiny XML parser + independent expectation ----------------------------------------------------
@@ -176,7 +380,21 @@ struct Case {
     /// `Some(tag)`: JSON is `{tag: X}` and the XML root is `<tag>` rendering X.
     /// `None`: JSON is the top level and the XML root is `<result>`.
     xml_root: Option<&'static str>,
+    /// Multipart upload (field, file name) sent as a POST body.
+    upload: Option<(&'static str, &'static str)>,
+    /// Setup run against each fresh harness before the call.
+    prelude: Option<Prelude>,
+    /// On the explicit allowlist of cases whose payload is genuinely open-ended (see `OPEN`).
+    open: bool,
 }
+
+type Prelude =
+    for<'a> fn(&'a Harness) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + 'a>>;
+
+/// The only cases allowed to use the open shape leaves "o" / "a" / "?":
+/// - `get_config`: the config tree has dozens of sections and hundreds of options whose set
+///   follows `fenzbd-config`; `config_roundtrip` and `get_config_sections` check its content.
+const OPEN: &[(&str, &str)] = &[("get_config", "")];
 
 fn case(
     mode: &'static str,
@@ -191,6 +409,80 @@ fn case(
         query: query.to_owned(),
         shape,
         xml_root: root,
+        upload: None,
+        prelude: None,
+        open: OPEN.contains(&(mode, name)),
+    }
+}
+
+impl Case {
+    fn upload(mut self, field: &'static str, filename: &'static str) -> Self {
+        self.upload = Some((field, filename));
+        self
+    }
+    fn prelude(mut self, p: Prelude) -> Self {
+        self.prelude = Some(p);
+        self
+    }
+}
+
+fn prelude_server_stats(
+    h: &Harness,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + '_>> {
+    Box::pin(async move {
+        h.api_json("mode=set_config&section=servers&name=news.example.com&host=news.example.com&connections=4")
+            .await;
+        h.fake
+            .store()
+            .stats_add(&[fenzbd_store::StatDelta {
+                server: "news.example.com".into(),
+                day: "2023-11-14".into(),
+                bytes: 1000,
+                tried: 3,
+                failed: 1,
+            }])
+            .unwrap();
+    })
+}
+
+fn prelude_login(h: &Harness) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + '_>> {
+    Box::pin(async move {
+        h.fake.configure(|c| {
+            c.misc.username = "alice".into();
+            c.misc.password = "s3cret".into();
+        });
+        let r = h
+            .send(Req::post_form("/login", "username=alice&password=s3cret"))
+            .await;
+        assert_eq!(r.status, StatusCode::FOUND);
+    })
+}
+
+/// A fresh harness with the case's prelude applied.
+async fn fresh(c: &Case) -> Harness {
+    let h = Harness::new();
+    if let Some(p) = c.prelude {
+        p(&h).await;
+    }
+    h
+}
+
+/// Runs the case's request (GET, or multipart POST for uploads) with the given output format.
+async fn run_case(h: &Harness, c: &Case, output: &str) -> common::Resp {
+    match c.upload {
+        None => h.api(&format!("{}&output={output}", c.query)).await,
+        Some((field, filename)) => {
+            let (ct, body) = common::multipart(&[], &[(field, filename, b"<nzb/>")]);
+            let mut r = Req::get(format!(
+                "/api?{}&output={output}&apikey={}",
+                c.query,
+                h.fake.api_key()
+            ));
+            r.method = axum::http::Method::POST;
+            r.headers.push(("content-type".into(), ct));
+            r.body = body;
+            h.send(r).await
+        }
     }
 }
 
@@ -217,10 +509,44 @@ fn header_keys() -> Value {
     })
 }
 
-fn merge(a: Value, b: Value) -> Value {
+fn merge(a: &Value, b: &Value) -> Value {
     let mut m = a.as_object().unwrap().clone();
     m.extend(b.as_object().unwrap().clone());
     Value::Object(m)
+}
+
+fn server_row() -> Value {
+    json!({
+        "servername": "s", "serveractive": "b", "serveractiveconn": "i", "servertotalconn": "i",
+        "serverconnections": [{"thrdnum": "i", "art_name": "s", "nzf_name": "s", "nzo_name": "s"}],
+        "serverssl": "b", "serversslinfo": "s", "serveripaddress": "s|n", "servercanonname": "s|n",
+        "serverwarning": "s", "servererror": "s", "serverpriority": "i", "serveroptional": "b",
+        "serverbps": "s"
+    })
+}
+
+fn status_shape() -> Value {
+    merge(
+        &header_keys(),
+        &json!({
+            "logfile": "s", "weblogfile": "s", "webdir": "s", "loglevel": "s", "folders": ["s"],
+            "configfn": "s",
+            "warnings": [{"type": "s", "text": "s", "time": "i", "origin": "s"}],
+            "uptime": "s", "color_scheme": "s", "confighelpuri": "s", "pid": "i", "active_lang": "s",
+            "rtl": "b", "my_lcldata": "s", "my_home": "s", "url_base": "s", "windows": "b",
+            "macos": "b", "power_options": "b", "pp_pause_event": "b", "new_release": "s",
+            "new_rel_url": "s", "cache_buster": "s", "delayed_assembler": "i", "loadavg": "s",
+            "pystone": "i", "downloaddir": "s", "downloaddirspeed": "i", "completedir": "s",
+            "completedirspeed": "i", "internetbandwidth": "i", "active_socks5_proxy": "s",
+            "localipv4": "s", "publicipv4": "s", "ipv6": "s", "dnslookup": "s",
+            "servers": [server_row()]
+        }),
+    )
+}
+
+fn file_row() -> Value {
+    json!({"filename": "s", "set?": "s", "mbleft": "s", "mb": "s", "bytes": "s", "age": "s",
+           "nzf_id": "s", "status": "s"})
 }
 
 fn history_slot() -> Value {
@@ -235,243 +561,78 @@ fn history_slot() -> Value {
     })
 }
 
+#[rustfmt::skip]
 fn cases() -> Vec<Case> {
     let ok_status = json!({"status": "b"});
     let ids = json!({"status": "b", "nzo_ids": ["s"]});
     let value_obj = json!({"result": "b", "message": "s"});
     vec![
-        case(
-            "server_stats",
-            "",
-            "mode=server_stats",
-            json!({"total": "i", "month": "i", "week": "i", "day": "i", "servers": "o"}),
-            None,
-        ),
-        case(
-            "get_config",
-            "",
-            "mode=get_config",
-            json!({"config": "o"}),
-            Some("config"),
-        ),
-        case(
-            "set_config",
-            "",
-            "mode=set_config&section=misc&keyword=language&value=nl",
-            json!({"config": {"misc": {"language": "s"}}}),
-            Some("config"),
-        ),
-        okc(
-            "set_config_default",
-            "",
-            "mode=set_config_default&keyword=language",
-        ),
-        okc(
-            "del_config",
-            "",
-            "mode=del_config&section=categories&keyword=nope",
-        ),
-        case(
-            "translate",
-            "",
-            "mode=translate&value=abc",
-            json!({"value": "s"}),
-            Some("value"),
-        ),
-        case(
-            "addfile",
-            "",
-            "mode=addfile&name=x",
-            json!({"status": "b", "error": "s"}),
-            None,
-        ),
-        case(
-            "retry",
-            "",
-            "mode=retry&value=SABnzbd_nzo_failed01",
-            json!({"status": "b", "nzo_id": "s"}),
-            None,
-        ),
-        case(
-            "cancel_pp",
-            "",
-            "mode=cancel_pp&value=SABnzbd_nzo_pp000001",
-            ids.clone(),
-            None,
-        ),
-        case(
-            "addlocalfile",
-            "",
-            "mode=addlocalfile&name={NZB}",
-            ids.clone(),
-            None,
-        ),
-        case(
-            "switch",
-            "",
-            &format!("mode=switch&value={A}&value2=1"),
-            json!({"result": {"position": "i", "priority": "i"}}),
-            Some("result"),
-        ),
-        case(
-            "change_cat",
-            "",
-            &format!("mode=change_cat&value={A}&value2=movies"),
-            json!({"status": "b"}),
-            Some("status"),
-        ),
-        case(
-            "change_script",
-            "",
-            &format!("mode=change_script&value={A}&value2=notify.py"),
-            json!({"status": "b"}),
-            Some("status"),
-        ),
-        case(
-            "change_opts",
-            "",
-            &format!("mode=change_opts&value={A}&value2=2"),
-            json!({"status": "b"}),
-            Some("status"),
-        ),
-        case(
-            "fullstatus",
-            "",
-            "mode=fullstatus",
-            json!({"status": "o"}),
-            Some("status"),
-        ),
-        case(
-            "get_files",
-            "",
-            &format!("mode=get_files&value={A}"),
-            json!({"files": ["o"]}),
-            Some("files"),
-        ),
-        case(
-            "move_nzf_bulk",
-            "",
-            &format!("mode=move_nzf_bulk&name=top&value={A}&nzf_ids=x,y"),
-            json!({"status": "b", "nzf_ids": ["s"]}),
-            None,
-        ),
-        case(
-            "addurl",
-            "",
-            "mode=addurl&name=http://example.com/a.nzb",
-            ids.clone(),
-            None,
-        ),
+        case("server_stats", "", "mode=server_stats",
+            json!({"total": "i", "month": "i", "week": "i", "day": "i", "servers": {"*": {
+                "total": "i", "month": "i", "week": "i", "day": "i", "daily": {"*": "i"},
+                "articles_tried": {"*": "i"}, "articles_failed": {"*": "i"}}}}), None)
+            .prelude(prelude_server_stats),
+        case("get_config", "", "mode=get_config", json!({"config": "o"}), Some("config")),
+        case("set_config", "", "mode=set_config&section=misc&keyword=language&value=nl",
+            json!({"config": {"misc": {"language": "s"}}}), Some("config")),
+        okc("set_config_default", "", "mode=set_config_default&keyword=language"),
+        okc("del_config", "", "mode=del_config&section=categories&keyword=nope"),
+        case("translate", "", "mode=translate&value=abc", json!({"value": "s"}), Some("value")),
+        case("addfile", "", "mode=addfile&cat=tv", ids.clone(), None).upload("name", "a.nzb"),
+        case("retry", "", "mode=retry&value=SABnzbd_nzo_failed01",
+            json!({"status": "b", "nzo_id": "s"}), None),
+        case("cancel_pp", "", "mode=cancel_pp&value=SABnzbd_nzo_pp000001", ids.clone(), None),
+        case("addlocalfile", "", "mode=addlocalfile&name={NZB}", ids.clone(), None),
+        case("switch", "", &format!("mode=switch&value={A}&value2=1"),
+            json!({"result": {"position": "i", "priority": "i"}}), Some("result")),
+        case("change_cat", "", &format!("mode=change_cat&value={A}&value2=movies"),
+            json!({"status": "b"}), Some("status")),
+        case("change_script", "", &format!("mode=change_script&value={A}&value2=notify.py"),
+            json!({"status": "b"}), Some("status")),
+        case("change_opts", "", &format!("mode=change_opts&value={A}&value2=2"),
+            json!({"status": "b"}), Some("status")),
+        case("fullstatus", "", "mode=fullstatus", json!({"status": status_shape()}), Some("status")),
+        case("get_files", "", &format!("mode=get_files&value={A}"),
+            json!({"files": [file_row()]}), Some("files")),
+        case("move_nzf_bulk", "", &format!("mode=move_nzf_bulk&name=top&value={A}&nzf_ids=x,y"),
+            json!({"status": "b", "nzf_ids": ["s"]}), None),
+        case("addurl", "", "mode=addurl&name=http://example.com/a.nzb", ids.clone(), None),
         okc("pause", "", "mode=pause"),
         okc("resume", "", "mode=resume"),
         okc("shutdown", "", "mode=shutdown"),
-        case(
-            "warnings",
-            "",
-            "mode=warnings",
-            json!({"warnings": [{"type": "s", "text": "s", "time": "i", "origin": "s"}]}),
-            Some("warnings"),
-        ),
-        case("showlog", "", "mode=showlog", json!("?"), None),
-        case(
-            "scriptlog",
-            "",
-            "mode=scriptlog&value=SABnzbd_nzo_done0001",
-            json!("?"),
-            None,
-        ),
-        case(
-            "sessions",
-            "",
-            "mode=sessions",
-            json!({"sessions": ["o"]}),
-            Some("sessions"),
-        ),
-        case(
-            "sessions",
-            "delete",
-            "mode=sessions&name=delete&value=0123456789abcdef",
-            json!({"status": "b", "error": "s"}),
-            None,
-        ),
+        case("warnings", "", "mode=warnings",
+            json!({"warnings": [{"type": "s", "text": "s", "time": "i", "origin": "s"}]}), Some("warnings")),
+        case("showlog", "", "mode=showlog", json!("n"), None),
+        case("scriptlog", "", "mode=scriptlog&value=SABnzbd_nzo_done0001", json!("n"), None),
+        case("sessions", "", "mode=sessions",
+            json!({"sessions": [{"id": "s", "created": "i", "last_seen": "i", "expires": "i",
+                                 "ip": "s", "user_agent": "s"}]}), Some("sessions"))
+            .prelude(prelude_login),
+        case("sessions", "delete", "mode=sessions&name=delete&value=0123456789abcdef",
+            json!({"status": "b", "error": "s"}), None),
         okc("sessions", "delete_all", "mode=sessions&name=delete_all"),
-        case(
-            "get_cats",
-            "",
-            "mode=get_cats",
-            json!({"categories": ["s"]}),
-            Some("categories"),
-        ),
-        case(
-            "get_scripts",
-            "",
-            "mode=get_scripts",
-            json!({"scripts": ["s"]}),
-            Some("scripts"),
-        ),
-        case(
-            "version",
-            "",
-            "mode=version",
-            json!({"version": "s"}),
-            Some("version"),
-        ),
-        case(
-            "auth",
-            "",
-            "mode=auth&key=x",
-            json!({"auth": "s"}),
-            Some("auth"),
-        ),
+        case("get_cats", "", "mode=get_cats", json!({"categories": ["s"]}), Some("categories")),
+        case("get_scripts", "", "mode=get_scripts", json!({"scripts": ["s"]}), Some("scripts")),
+        case("version", "", "mode=version", json!({"version": "s"}), Some("version")),
+        case("auth", "", "mode=auth&key=x", json!({"auth": "s"}), Some("auth")),
         okc("restart", "", "mode=restart"),
         okc("restart_repair", "", "mode=restart_repair"),
         okc("disconnect", "", "mode=disconnect"),
-        case(
-            "gc_stats",
-            "",
-            "mode=gc_stats",
-            json!({"value": ["s"]}),
-            Some("value"),
-        ),
-        case(
-            "eval_sort",
-            "",
-            "mode=eval_sort&sort_string=%25t&job_name=Job",
-            json!({"result": "s"}),
-            Some("result"),
-        ),
+        case("gc_stats", "", "mode=gc_stats", json!({"value": ["s"]}), Some("value")),
+        case("eval_sort", "", "mode=eval_sort&sort_string=%25t&job_name=Job",
+            json!({"result": "s"}), Some("result")),
         okc("watched_now", "", "mode=watched_now"),
         okc("resume_pp", "", "mode=resume_pp"),
         okc("pause_pp", "", "mode=pause_pp"),
         okc("rss_now", "", "mode=rss_now"),
-        case(
-            "nzbsearch",
-            "",
-            "mode=nzbsearch&search=x",
-            json!({"nzbsearch": {"query": "s", "results": ["o"], "total": "i", "total_available": "i"}}),
-            Some("nzbsearch"),
-        ),
-        case(
-            "nzbsearch",
-            "caps",
-            "mode=nzbsearch&name=caps",
-            json!({"nzbsearch": {"categories": ["s"], "indexers": ["s"]}}),
-            Some("nzbsearch"),
-        ),
-        case(
-            "browse",
-            "",
-            "mode=browse&name={TMP}",
-            json!({"paths": [{"name": "s", "path": "s", "dir": "b"}]}),
-            Some("paths"),
-        ),
-        case(
-            "retry_all",
-            "",
-            "mode=retry_all",
-            json!({"status": ["s|n"]}),
-            Some("status"),
-        ),
+        case("nzbsearch", "", "mode=nzbsearch&search=x",
+            json!({"nzbsearch": {"query": "s", "results": [{"title": "s", "age": "s"}],
+                                 "total": "i", "total_available": "i"}}), Some("nzbsearch")),
+        case("nzbsearch", "caps", "mode=nzbsearch&name=caps",
+            json!({"nzbsearch": {"categories": ["s"], "indexers": ["s"]}}), Some("nzbsearch")),
+        case("browse", "", "mode=browse&name={TMP}",
+            json!({"paths": [{"name": "s", "path": "s", "dir": "b"}]}), Some("paths")),
+        case("retry_all", "", "mode=retry_all", json!({"status": ["s|n"]}), Some("status")),
         okc("reset_quota", "", "mode=reset_quota"),
         okc("test_email", "", "mode=test_email"),
         okc("test_windows", "", "mode=test_windows"),
@@ -480,185 +641,52 @@ fn cases() -> Vec<Case> {
         okc("test_pushover", "", "mode=test_pushover"),
         okc("test_pushbullet", "", "mode=test_pushbullet"),
         okc("test_apprise", "", "mode=test_apprise"),
-        case(
-            "test_prowl",
-            "",
-            "mode=test_prowl",
-            json!({"status": "b", "error": "s"}),
-            None,
-        ),
+        case("test_prowl", "", "mode=test_prowl", json!({"status": "b", "error": "s"}), None),
         okc("test_nscript", "", "mode=test_nscript"),
-        case(
-            "queue",
-            "",
-            "mode=queue",
-            json!({"queue": merge(header_keys(), json!({
+        case("queue", "", "mode=queue",
+            json!({"queue": merge(&header_keys(), &json!({
                 "kbpersec": "s", "speed": "s", "mbleft": "s", "mb": "s", "sizeleft": "s", "size": "s",
                 "noofslots_total": "i", "status": "s", "timeleft": "s", "noofslots": "i",
                 "start": "i", "limit": "i", "finish": "i", "slots": [queue_slot()]}))}),
-            Some("queue"),
-        ),
-        case(
-            "queue",
-            "delete",
-            &format!("mode=queue&name=delete&value={A}"),
-            ids.clone(),
-            None,
-        ),
-        case(
-            "queue",
-            "delete_nzf",
-            &format!("mode=queue&name=delete_nzf&value={A}&value2=x"),
-            json!({"status": "b", "nzf_ids": ["s"]}),
-            None,
-        ),
-        case(
-            "queue",
-            "rename",
-            &format!("mode=queue&name=rename&value={A}&value2=New"),
-            ok_status.clone(),
-            None,
-        ),
-        okc(
-            "queue",
-            "change_complete_action",
-            "mode=queue&name=change_complete_action&value=shutdown_pc",
-        ),
+            Some("queue")),
+        case("queue", "delete", &format!("mode=queue&name=delete&value={A}"), ids.clone(), None),
+        case("queue", "delete_nzf", &format!("mode=queue&name=delete_nzf&value={A}&value2=x"),
+            json!({"status": "b", "nzf_ids": ["s"]}), None),
+        case("queue", "rename", &format!("mode=queue&name=rename&value={A}&value2=New"), ok_status.clone(), None),
+        okc("queue", "change_complete_action", "mode=queue&name=change_complete_action&value=shutdown_pc"),
         case("queue", "purge", "mode=queue&name=purge", ids.clone(), None),
-        case(
-            "queue",
-            "pause",
-            &format!("mode=queue&name=pause&value={A}"),
-            ids.clone(),
-            None,
-        ),
-        case(
-            "queue",
-            "resume",
-            &format!("mode=queue&name=resume&value={A}"),
-            ids.clone(),
-            None,
-        ),
-        case(
-            "queue",
-            "priority",
-            &format!("mode=queue&name=priority&value={A}&value2=2"),
-            json!({"position": "i"}),
-            Some("position"),
-        ),
+        case("queue", "pause", &format!("mode=queue&name=pause&value={A}"), ids.clone(), None),
+        case("queue", "resume", &format!("mode=queue&name=resume&value={A}"), ids.clone(), None),
+        case("queue", "priority", &format!("mode=queue&name=priority&value={A}&value2=2"),
+            json!({"position": "i"}), Some("position")),
         okc("queue", "sort", "mode=queue&name=sort&sort=name&dir=asc"),
-        case(
-            "history",
-            "",
-            "mode=history",
+        case("history", "", "mode=history",
             json!({"history": {
                 "total_size": "s", "month_size": "s", "week_size": "s", "day_size": "s",
                 "slots": [history_slot()], "ppslots": "i", "noofslots": "i",
                 "last_history_update": "i", "version": "s"}}),
-            Some("history"),
-        ),
-        okc(
-            "history",
-            "delete",
-            "mode=history&name=delete&value=SABnzbd_nzo_done0001",
-        ),
-        okc(
-            "history",
-            "mark_as_completed",
-            "mode=history&name=mark_as_completed&value=SABnzbd_nzo_done0001",
-        ),
-        case(
-            "status",
-            "",
-            "mode=status",
-            json!({"status": "o"}),
-            Some("status"),
-        ),
-        okc(
-            "status",
-            "unblock_server",
-            "mode=status&name=unblock_server&value=s",
-        ),
-        okc(
-            "status",
-            "delete_orphan",
-            "mode=status&name=delete_orphan&value=orphan1",
-        ),
-        okc(
-            "status",
-            "delete_all_orphan",
-            "mode=status&name=delete_all_orphan",
-        ),
-        okc(
-            "status",
-            "add_orphan",
-            "mode=status&name=add_orphan&value=orphan1",
-        ),
-        okc(
-            "status",
-            "add_all_orphan",
-            "mode=status&name=add_all_orphan",
-        ),
-        case(
-            "config",
-            "",
-            "mode=config",
-            json!({"status": "b", "error": "s"}),
-            None,
-        ),
-        okc(
-            "config",
-            "speedlimit",
-            "mode=config&name=speedlimit&value=50",
-        ),
+            Some("history")),
+        okc("history", "delete", "mode=history&name=delete&value=SABnzbd_nzo_done0001"),
+        okc("history", "mark_as_completed", "mode=history&name=mark_as_completed&value=SABnzbd_nzo_done0001"),
+        case("status", "", "mode=status", json!({"status": status_shape()}), Some("status")),
+        okc("status", "unblock_server", "mode=status&name=unblock_server&value=s"),
+        okc("status", "delete_orphan", "mode=status&name=delete_orphan&value=orphan1"),
+        okc("status", "delete_all_orphan", "mode=status&name=delete_all_orphan"),
+        okc("status", "add_orphan", "mode=status&name=add_orphan&value=orphan1"),
+        okc("status", "add_all_orphan", "mode=status&name=add_all_orphan"),
+        case("config", "", "mode=config", json!({"status": "b", "error": "s"}), None),
+        okc("config", "speedlimit", "mode=config&name=speedlimit&value=50"),
         okc("config", "set_pause", "mode=config&name=set_pause&value=5"),
-        case(
-            "config",
-            "set_apikey",
-            "mode=config&name=set_apikey",
-            json!({"apikey": "s"}),
-            Some("apikey"),
-        ),
-        case(
-            "config",
-            "set_nzbkey",
-            "mode=config&name=set_nzbkey",
-            json!({"nzbkey": "s"}),
-            Some("nzbkey"),
-        ),
-        case(
-            "config",
-            "regenerate_certs",
-            "mode=config&name=regenerate_certs",
-            json!({"value": "b"}),
-            Some("value"),
-        ),
-        case(
-            "config",
-            "test_server",
-            "mode=config&name=test_server&host=h&connections=2",
-            json!({"value": value_obj.clone()}),
-            Some("value"),
-        ),
-        case(
-            "config",
-            "test_indexer",
-            "mode=config&name=test_indexer&host=h",
-            json!({"value": value_obj.clone()}),
-            Some("value"),
-        ),
-        case(
-            "config",
-            "create_backup",
-            "mode=config&name=create_backup",
-            json!({"value": value_obj}),
-            Some("value"),
-        ),
-        okc(
-            "config",
-            "purge_log_files",
-            "mode=config&name=purge_log_files",
-        ),
+        case("config", "set_apikey", "mode=config&name=set_apikey", json!({"apikey": "s"}), Some("apikey")),
+        case("config", "set_nzbkey", "mode=config&name=set_nzbkey", json!({"nzbkey": "s"}), Some("nzbkey")),
+        case("config", "regenerate_certs", "mode=config&name=regenerate_certs", json!({"value": "b"}), Some("value")),
+        case("config", "test_server", "mode=config&name=test_server&host=h&connections=2",
+            json!({"value": value_obj.clone()}), Some("value")),
+        case("config", "test_indexer", "mode=config&name=test_indexer&host=h",
+            json!({"value": value_obj.clone()}), Some("value")),
+        case("config", "create_backup", "mode=config&name=create_backup",
+            json!({"value": value_obj}), Some("value")),
+        okc("config", "purge_log_files", "mode=config&name=purge_log_files"),
     ]
 }
 
@@ -692,11 +720,11 @@ async fn every_call_has_a_contract_case() {
 #[tokio::test]
 async fn json_shapes_for_every_call() {
     for c in cases() {
-        let h = Harness::new();
         if is_raw(&c) {
             continue;
         }
-        let r = h.api(&format!("{}&output=json", c.query)).await;
+        let h = fresh(&c).await;
+        let r = run_case(&h, &c, "json").await;
         assert_eq!(
             r.status,
             StatusCode::OK,
@@ -723,7 +751,8 @@ async fn json_shapes_for_every_call() {
                 c.name
             );
         }
-        check_shape(&c.shape, &j, &format!("{}/{}", c.mode, c.name));
+        check_shape(&c.shape, &j, &format!("{}/{}", c.mode, c.name), c.open);
+        check_formats(c.mode, c.name, &j);
     }
 }
 
@@ -733,15 +762,18 @@ async fn xml_rendering_for_every_call() {
         if is_raw(&c) {
             continue;
         }
-        let h = Harness::new();
+        let h = fresh(&c).await;
         let jh = Harness::new();
         let (ak, nk) = (h.fake.api_key(), h.fake.nzb_key());
         jh.fake.configure(|c| {
             c.misc.api_key = fenzbd_config::Secret::new(ak);
             c.misc.nzb_key = fenzbd_config::Secret::new(nk);
         });
-        let json = jh.api(&format!("{}&output=json", c.query)).await.json();
-        let r = h.api(&format!("{}&output=xml", c.query)).await;
+        if let Some(p) = c.prelude {
+            p(&jh).await;
+        }
+        let json = run_case(&jh, &c, "json").await.json();
+        let r = run_case(&h, &c, "xml").await;
         assert_eq!(r.status, StatusCode::OK, "{}/{}", c.mode, c.name);
         assert!(
             r.header("content-type").starts_with("text/xml"),
@@ -755,7 +787,8 @@ async fn xml_rendering_for_every_call() {
         );
         let root = parse_xml(&r.body);
         let label = format!("{}/{}", c.mode, c.name);
-        let lenient = matches!(c.name, "set_apikey" | "set_nzbkey") || c.mode == "browse";
+        let lenient = matches!(c.name, "set_apikey" | "set_nzbkey")
+            || matches!(c.mode, "browse" | "sessions");
         match c.xml_root {
             Some(tag) => {
                 assert_eq!(root.name, tag, "{label}: root tag");
@@ -1287,12 +1320,12 @@ async fn config_roundtrip() {
     .await;
     let st = h.api_json("mode=server_stats").await;
     let srv = &st["servers"]["news.example.com"];
-    check_shape(
-        &json!({"total": "i", "month": "i", "week": "i", "day": "i", "daily": "o",
-                "articles_tried": "o", "articles_failed": "o"}),
-        srv,
-        "server",
-    );
+    for k in ["total", "month", "week", "day"] {
+        assert!(srv[k].is_u64(), "server.{k}");
+    }
+    for k in ["daily", "articles_tried", "articles_failed"] {
+        assert!(srv[k].is_object(), "server.{k}");
+    }
     // keys
     let old = h.fake.api_key();
     let j = h.api_json("mode=config&name=set_apikey").await;
@@ -1394,4 +1427,46 @@ async fn request_merging_and_uploads() {
     let mut req = Req::get("/api");
     req.method = axum::http::Method::OPTIONS;
     assert_eq!(h.send(req).await.status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[test]
+#[should_panic(expected = "open shape leaf")]
+fn open_leaves_are_rejected_without_allowlist() {
+    check_shape(&json!({"a": "o"}), &json!({"a": {}}), "t", false);
+}
+
+#[test]
+#[should_panic(expected = "non-empty array")]
+fn empty_arrays_are_rejected() {
+    check_shape(&json!(["s"]), &json!([]), "t", false);
+}
+
+#[test]
+fn open_allowlist_is_minimal() {
+    // Every allowlisted case really needs it, and nothing else uses an open leaf.
+    for c in cases() {
+        let text = c.shape.to_string();
+        let uses_open = text.contains("\"o\"") || text.contains("\"a\"") || text.contains("\"?\"");
+        assert_eq!(uses_open, c.open, "{}/{}", c.mode, c.name);
+    }
+}
+
+#[tokio::test]
+async fn get_config_sections() {
+    let h = Harness::new();
+    let cfg = h.api_json("mode=get_config").await["config"].clone();
+    for section in [
+        "misc",
+        "logging",
+        "servers",
+        "categories",
+        "rss",
+        "sorters",
+        "indexers",
+    ] {
+        assert!(cfg.get(section).is_some(), "missing section {section}");
+    }
+    assert!(cfg["servers"].is_array() && cfg["categories"].is_array());
+    assert!(cfg["misc"]["port"].is_i64());
+    assert_eq!(cfg["categories"][0]["name"], "*");
 }
