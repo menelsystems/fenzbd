@@ -36,7 +36,7 @@ ancillary). They describe sabnzbd's behaviour; where we diverge, DECISIONS.md wi
 - **Persistence**: SQLite (`fenzbd-store`) for queue, job/file/article state, history,
   RSS dedupe, bpsmeter stats. Writes batched in transactions. No pickles.
 - **Config**: one typed `Config` struct loaded from `sabnzbd.ini`, shared as
-  `Arc<ArcSwap<Config>>`; writes go through a single `ConfigStore` that round-trips unknown keys.
+  an `Arc<Config>` snapshot (`RwLock<Arc<Config>>` inside `ConfigStore`); writes go through a single `ConfigStore` that round-trips unknown keys.
 
 ## Crates and ownership
 
@@ -50,7 +50,10 @@ ancillary). They describe sabnzbd's behaviour; where we diverge, DECISIONS.md wi
 | fenzbd-config | sabnzbd.ini (configobj dialect) lossless parse/write + typed `Config` | — |
 | fenzbd-sorting | release name parsing (TV/movie/date), sort-string expansion, deobfuscation heuristics | regex |
 | fenzbd-store | SQLite schema + repositories: queue, history, rss, stats | rusqlite (bundled) |
-| fenzbd-core | Engine, queue, downloader, assembler, bpsmeter, postproc pipeline, scripts | all leaves |
+| fenzbd-core | shared vocabulary: ids, domain types, engine/downloader/postproc contracts (no IO) | — |
+| fenzbd-engine | Engine actor: queue, dispatch, ingest, persistence, bpsmeter | core, store, config |
+| fenzbd-downloader | NNTP connection pool, decoding, assembler | core, nntp, yenc |
+| fenzbd-postproc | verify, repair, unpack, deobfuscate, sort, scripts | core, par2, archive, sorting |
 | fenzbd-services | RSS, scheduler, URL grabber, watched folder, notifications (email/apprise/webhook/script) | reqwest, lettre |
 | fenzbd-api | axum router: `/api` (json/xml/text), auth, sessions, static UI | axum |
 | fenzbd-testkit | build test releases (files→rar/7z/zip→par2→yEnc articles→NZB), spin up mock servers, run engine | all |
@@ -58,18 +61,28 @@ ancillary). They describe sabnzbd's behaviour; where we diverge, DECISIONS.md wi
 
 ## Waves
 
-1. **Specs** (5 parallel agents) → `docs/spec/*.md`.
-2. **Leaf crates** (parallel, disjoint crates): yenc, nntp(+mock), nzb, par2, archive, config, sorting, store.
-3. **Core + services** (core split into downloader / queue+engine / postproc sub-tasks with
-   interfaces fixed first by the lead), services.
-4. **API + UI + bin**, contract tests from `docs/spec/api.md`.
-5. **testkit + E2E**, hardening, clippy/fmt clean, DECISIONS.md completion.
+All waves are done.
+
+1. **Specs** (done): `docs/spec/*.md`.
+2. **Leaf crates** (done): yenc, nntp (+mock), nzb, par2, archive, config, sorting, store.
+3. **Core + services** (done): core vocabulary, downloader, engine, postproc, services.
+4. **API + UI + bin** (done): contract tests from `docs/spec/api.md`.
+5. **testkit + E2E** (done): hardening, clippy/fmt clean, DECISIONS.md consolidated.
 
 Each wave ends with lead review: `cargo clippy --all-targets -- -D warnings`, `cargo test`,
 spot-read of public APIs for idiom + fit.
 
+## Status
+
+Feature-complete. The workspace builds, and fmt, clippy (`-D warnings`) and tests are green in CI.
+Covered by tests: API contract (JSON and XML for every mode), lossless ini round-trip, and an
+end-to-end pipeline over mock NNTP servers (failover, par2 repair, RAR/7z/zip, sorting, scripts,
+history) plus a Sonarr-style flow. Remaining gaps are intentional and listed in
+`docs/DECISIONS.md` (for example no direct unpack, `bind_ip` ignored, no split-zip extraction).
+Not migrated from SABnzbd: queue and history.
+
 ## Definition of done
-See the session goal (mirrors `README` checklist): build/clippy/fmt/test green; every API
+The checklist the project was built against: build/clippy/fmt/test green; every API
 mode implemented with JSON+XML contract tests; lossless ini round-trip test covering every
 option; E2E via mock NNTP (missing articles → par2 repair → rar/7z/zip → sort → script →
 history) plus Sonarr-style flow; RSS/scheduler/watch/urlgrab/notify/auth tested; minimal UI;
