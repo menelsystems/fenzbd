@@ -73,7 +73,9 @@ pub fn server_config(cert: &Path, key: &Path, chain: Option<&Path>) -> io::Resul
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map_err(io::Error::other)?;
-    cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    // HTTP/1.1 only: the API's host check reads the `Host` header, which HTTP/2 replaces
+    // with the `:authority` pseudo-header.
+    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(cfg)
 }
 

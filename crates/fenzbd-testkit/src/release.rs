@@ -180,7 +180,10 @@ impl Release {
         seed: u64,
         exclude: &HashSet<String>,
     ) -> HashSet<String> {
-        let mut pool: Vec<&String> = candidates.iter().filter(|c| !exclude.contains(*c)).collect();
+        let mut pool: Vec<&String> = candidates
+            .iter()
+            .filter(|c| !exclude.contains(*c))
+            .collect();
         let mut rng = Rng::new(seed);
         let mut out = HashSet::new();
         while out.len() < count && !pool.is_empty() {
@@ -373,9 +376,15 @@ impl ReleaseBuilder {
         let slice = self.article_size as u64;
         let total_slices: u64 = inputs
             .iter()
-            .map(|p| std::fs::metadata(p).map(|m| m.len().div_ceil(slice)).unwrap_or(0))
+            .map(|p| {
+                std::fs::metadata(p)
+                    .map(|m| m.len().div_ceil(slice))
+                    .unwrap_or(0)
+            })
             .sum();
-        let recovery = (total_slices * u64::from(self.par2_percent)).div_ceil(100).max(1);
+        let recovery = (total_slices * u64::from(self.par2_percent))
+            .div_ceil(100)
+            .max(1);
         let opts = CreateOptions {
             slices: SliceSpec::Size(slice),
             recovery_slices: u32::try_from(recovery).unwrap_or(u32::MAX),
@@ -426,7 +435,11 @@ mod tests {
             .article_size(16 * 1024)
             .build()
             .unwrap();
-        assert!(r.files.iter().any(|f| f.name.ends_with(".part1.rar") || f.name.ends_with(".part01.rar")));
+        assert!(
+            r.files
+                .iter()
+                .any(|f| f.name.ends_with(".part1.rar") || f.name.ends_with(".part01.rar"))
+        );
         assert!(r.files.iter().any(|f| f.name == "Test.Release.par2"));
         assert!(r.recovery_blocks() >= 1);
         let nzb = Nzb::parse(r.nzb().as_bytes()).unwrap();

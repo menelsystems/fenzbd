@@ -21,7 +21,7 @@ pub struct Options {
     #[arg(short = 'f', long = "config-file", value_name = "INI")]
     pub config_file: Option<PathBuf>,
 
-    /// Listen on host[:port] (IPv6 as `[::]:8080`); overrides the ini.
+    /// Listen on `host[:port]` (IPv6 as `[::]:8080`); overrides the ini.
     #[arg(short = 's', long = "server", value_name = "HOST:PORT")]
     pub server: Option<String>,
 

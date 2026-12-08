@@ -8,12 +8,12 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{Datelike, Duration as ChronoDuration, Local};
 use fenzbd_api::backend::run_store;
-use fenzbd_api::{ApiError, Backend};
 use fenzbd_api::backend::{
     AddRequest, AddSource, DiskSpace, Header, JobFile, JobSelector, MoveAction, NotifyKind,
     PostprocItem, QueueJob, QueueSnapshot, ServerStatus, SortField, SpeedLimit, StatusInfo,
     SwitchTarget, WarningEntry,
 };
+use fenzbd_api::{ApiError, Backend};
 use fenzbd_config::ConfigStore;
 use fenzbd_core::{NzoId, PostProcessing, Priority};
 use fenzbd_engine::{AddOptions, FileMove, RetryResult, SortDirection, SwitchWith};
@@ -672,7 +672,8 @@ impl Backend for ApiBackend {
         archive: bool,
     ) -> Result<(), ApiError> {
         let r = run_store(&self.core.store, move |s| {
-            s.history_purge(scope, search.as_deref(), archive).map(|_| ())
+            s.history_purge(scope, search.as_deref(), archive)
+                .map(|_| ())
         })
         .await;
         self.core.bump_history();
@@ -681,7 +682,10 @@ impl Backend for ApiBackend {
 
     async fn history_mark_completed(&self, id: &NzoId) -> Result<(), ApiError> {
         let id = id.clone();
-        let r = run_store(&self.core.store, move |s| s.history_mark_completed(&id).map(|_| ())).await;
+        let r = run_store(&self.core.store, move |s| {
+            s.history_mark_completed(&id).map(|_| ())
+        })
+        .await;
         self.core.bump_history();
         r
     }

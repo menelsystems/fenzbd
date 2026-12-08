@@ -121,7 +121,11 @@ pub async fn full_pipeline(packing: Packing, seed: u64) {
     assert_eq!(slot["status"], "Completed", "history slot: {slot:#}");
 
     // Sorted into complete/tv/Show Name/Season 1/.
-    let season = app.complete_dir().join("tv").join("Show Name").join("Season 1");
+    let season = app
+        .complete_dir()
+        .join("tv")
+        .join("Show Name")
+        .join("Season 1");
     assert_eq!(
         Path::new(slot["storage"].as_str().unwrap()),
         season,
@@ -136,10 +140,15 @@ pub async fn full_pipeline(packing: Packing, seed: u64) {
     let repair = stage_lines(&slot, "Repair");
     assert!(!repair.is_empty(), "no Repair stage in {slot:#}");
     if packing != Packing::None {
-        assert!(!stage_lines(&slot, "Unpack").is_empty(), "no Unpack stage in {slot:#}");
+        assert!(
+            !stage_lines(&slot, "Unpack").is_empty(),
+            "no Unpack stage in {slot:#}"
+        );
         // pp=3 removes the archives.
         assert!(
-            !ls(&season).iter().any(|n| n.ends_with(".rar") || n.ends_with(".7z") || n.ends_with(".zip")),
+            !ls(&season)
+                .iter()
+                .any(|n| n.ends_with(".rar") || n.ends_with(".7z") || n.ends_with(".zip")),
             "archives left: {:?}",
             ls(&season)
         );
@@ -151,21 +160,37 @@ pub async fn full_pipeline(packing: Packing, seed: u64) {
 
     // The script ran with sabnzbd's environment.
     let env = read_env(&season.join("sab_env.txt"));
-    assert_eq!(env.get("SAB_CAT").map(String::as_str), Some("tv"), "{env:?}");
+    assert_eq!(
+        env.get("SAB_CAT").map(String::as_str),
+        Some("tv"),
+        "{env:?}"
+    );
     assert_eq!(
         env.get("SAB_COMPLETE_DIR").map(Path::new),
         Some(season.as_path()),
         "{env:?}"
     );
-    assert_eq!(env.get("SAB_PP_STATUS").map(String::as_str), Some("0"), "{env:?}");
-    assert_eq!(env.get("SAB_FINAL_NAME").map(String::as_str), Some(SHOW), "{env:?}");
+    assert_eq!(
+        env.get("SAB_PP_STATUS").map(String::as_str),
+        Some("0"),
+        "{env:?}"
+    );
+    assert_eq!(
+        env.get("SAB_FINAL_NAME").map(String::as_str),
+        Some(SHOW),
+        "{env:?}"
+    );
     assert_eq!(
         env.get("SAB_FILENAME"),
         Some(&release.nzb_filename()),
         "{env:?}"
     );
     assert_eq!(env.get("SAB_PP").map(String::as_str), Some("3"), "{env:?}");
-    assert_eq!(env.get("SAB_PRIORITY").map(String::as_str), Some("1"), "{env:?}");
+    assert_eq!(
+        env.get("SAB_PRIORITY").map(String::as_str),
+        Some("1"),
+        "{env:?}"
+    );
     assert!(env.contains_key("SAB_NZO_ID"), "{env:?}");
     assert_eq!(slot["script"], "env.sh");
 }

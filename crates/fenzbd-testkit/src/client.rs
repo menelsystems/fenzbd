@@ -46,8 +46,16 @@ impl ApiClient {
         format!("{}/api", self.base)
     }
 
-    fn query<'a>(&'a self, mode: &'a str, params: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
-        let mut q = vec![("mode", mode), ("output", "json"), ("apikey", self.apikey.as_str())];
+    fn query<'a>(
+        &'a self,
+        mode: &'a str,
+        params: &[(&'a str, &'a str)],
+    ) -> Vec<(&'a str, &'a str)> {
+        let mut q = vec![
+            ("mode", mode),
+            ("output", "json"),
+            ("apikey", self.apikey.as_str()),
+        ];
         q.extend_from_slice(params);
         q
     }
@@ -118,7 +126,12 @@ impl ApiClient {
     ///
     /// # Errors
     /// When the API reports failure or no id.
-    pub async fn add_nzb(&self, filename: &str, nzb: Vec<u8>, params: &[(&str, &str)]) -> Result<String> {
+    pub async fn add_nzb(
+        &self,
+        filename: &str,
+        nzb: Vec<u8>,
+        params: &[(&str, &str)],
+    ) -> Result<String> {
         let v = self.addfile(filename, nzb, params).await?;
         if v["status"] != Value::Bool(true) {
             bail!("addfile failed: {v}");
@@ -144,7 +157,11 @@ impl ApiClient {
     ///
     /// # Errors
     /// HTTP errors.
-    pub async fn history_slot(&self, nzo_id: &str, params: &[(&str, &str)]) -> Result<Option<Value>> {
+    pub async fn history_slot(
+        &self,
+        nzo_id: &str,
+        params: &[(&str, &str)],
+    ) -> Result<Option<Value>> {
         let h = self.get("history", params).await?;
         Ok(h["history"]["slots"]
             .as_array()
