@@ -155,9 +155,16 @@ impl VerifyReport {
         self.files.iter().all(|f| !f.needs_repair())
     }
 
-    /// Repair can succeed (subject to the recovery matrix being solvable).
+    /// The recoverable files can all be repaired (subject to the recovery
+    /// matrix being solvable). Files outside the recoverable set are reported
+    /// by [`VerifyReport::unrecoverable`] and do not affect this.
     pub fn repair_possible(&self) -> bool {
-        self.blocks_needed <= self.blocks_available && self.unrecoverable().is_empty()
+        self.blocks_needed <= self.blocks_available
+    }
+
+    /// Repair would leave every file of the set complete.
+    pub fn fully_repairable(&self) -> bool {
+        self.repair_possible() && self.unrecoverable().is_empty()
     }
 
     /// Names of non-recoverable files that are missing or damaged (empty files
@@ -214,11 +221,7 @@ impl VerifyReport {
 /// List regular files in `dir` that may hold misnamed members of the set: not
 /// `.par2` files and not target paths of the set.
 pub fn candidate_extra_files(set: &RecoverySet, dir: &Path) -> Result<Vec<PathBuf>> {
-    let targets: HashSet<PathBuf> = set
-        .files
-        .iter()
-        .map(|f| dir.join(f.relative_path()))
-        .collect();
+    let targets: HashSet<PathBuf> = target_paths(set, dir).into_iter().collect();
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir).at(dir)? {
         let entry = entry.at(dir)?;
@@ -233,6 +236,35 @@ pub fn candidate_extra_files(set: &RecoverySet, dir: &Path) -> Result<Vec<PathBu
     }
     out.sort();
     Ok(out)
+}
+
+/// Target path of every file of the set under `dir`. Names that sanitise to
+/// the same path (or differ only in case) get `name.N.ext` so no two files
+/// share a target.
+pub(crate) fn target_paths(set: &RecoverySet, dir: &Path) -> Vec<PathBuf> {
+    let mut used: HashSet<String> = HashSet::new();
+    let key = |p: &Path| p.to_string_lossy().to_lowercase();
+    set.files
+        .iter()
+        .map(|f| {
+            let base = dir.join(f.relative_path());
+            let mut candidate = base.clone();
+            let mut n = 1;
+            while !used.insert(key(&candidate)) {
+                let stem = base
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let name = match base.extension() {
+                    Some(e) => format!("{stem}.{n}.{}", e.to_string_lossy()),
+                    None => format!("{stem}.{n}"),
+                };
+                candidate = base.with_file_name(name);
+                n += 1;
+            }
+            candidate
+        })
+        .collect()
 }
 
 /// A slice key: (file index, slice index).
@@ -808,11 +840,7 @@ pub fn verify(
 ) -> Result<VerifyReport> {
     let ctx = Ctx::new(set);
     let s = set.slice_size;
-    let targets: Vec<PathBuf> = set
-        .files
-        .iter()
-        .map(|f| dir.join(f.relative_path()))
-        .collect();
+    let targets = target_paths(set, dir);
 
     // Target sources (recoverable files with data); non-recoverable files are
     // checked by whole-file MD5 below.

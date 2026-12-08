@@ -61,13 +61,47 @@ pub(crate) fn sanitize_relative(name: &str) -> PathBuf {
             if s.len() == 2 && s.ends_with(':') {
                 continue;
             }
-            out.push(c);
+            if cfg!(windows) {
+                out.push(windows_safe(&s));
+            } else {
+                out.push(c);
+            }
         }
     }
     if out.as_os_str().is_empty() {
         out.push("unknown");
     }
     out
+}
+
+/// Make a path component valid on Windows: illegal characters become `_`,
+/// trailing dots/spaces are dropped and reserved device names get a `_` prefix.
+pub(crate) fn windows_safe(component: &str) -> String {
+    let mut s: String = component
+        .chars()
+        .map(|c| {
+            if c < ' ' || "<>:\"|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    while s.ends_with('.') || s.ends_with(' ') {
+        s.pop();
+    }
+    let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit());
+    if reserved {
+        s.insert(0, '_');
+    }
+    if s.is_empty() {
+        s.push_str("unknown");
+    }
+    s
 }
 
 /// Whole-file CRC32 from per-slice (zero-padded) CRCs.
@@ -553,6 +587,17 @@ mod tests {
         );
         assert_eq!(sanitize_relative(".."), PathBuf::from("unknown"));
         assert_eq!(sanitize_relative("./x/./y"), PathBuf::from("x").join("y"));
+    }
+
+    #[test]
+    fn windows_names() {
+        assert_eq!(windows_safe("CON"), "_CON");
+        assert_eq!(windows_safe("nul.txt"), "_nul.txt");
+        assert_eq!(windows_safe("com1.rar"), "_com1.rar");
+        assert_eq!(windows_safe("a<b>:c?.bin"), "a_b__c_.bin");
+        assert_eq!(windows_safe("trailing. "), "trailing");
+        assert_eq!(windows_safe("console.txt"), "console.txt");
+        assert_eq!(windows_safe("..."), "unknown");
     }
 
     #[test]
