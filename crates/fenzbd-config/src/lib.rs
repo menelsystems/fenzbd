@@ -50,19 +50,21 @@ mod store;
 mod types;
 pub mod units;
 
-pub use config::{Config, LoadReport, ITEM_SECTIONS};
+pub use config::{Config, ITEM_SECTIONS, LoadReport};
 pub use consts::{CONFIG_CONVERSION_VERSION, CONFIG_VERSION, DEF_INI_FILE};
 pub use error::{Error, Result};
-pub use items::{clean_section_name, unique_name, Category, Indexer, RssFeed, ServerConfig, Sorter};
+pub use items::{
+    Category, Indexer, RssFeed, ServerConfig, Sorter, clean_section_name, unique_name,
+};
 pub use kind::SetOutcome;
 pub use password::{decode_password, encode_password};
 pub use paths::{
-    default_config_path, default_roots, evaluate_ini_path, normalize as normalize_path,
-    profile_roots, real_path, Os, PathRoots, ResolvedPaths,
+    Os, PathRoots, ResolvedPaths, default_config_path, default_roots, evaluate_ini_path,
+    normalize as normalize_path, profile_roots, real_path,
 };
 pub use schema::{
     AcenterConfig, AppriseConfig, LoggingConfig, MiscConfig, NcenterConfig, NscriptConfig,
     NtfosdConfig, ProwlConfig, PushbulletConfig, PushoverConfig,
 };
-pub use store::{write_atomic, ConfigStore};
+pub use store::{ConfigStore, write_atomic};
 pub use types::{FilterType, PostProc, Priority, RssFilter, SortType, SslVerify};

@@ -19,8 +19,7 @@ pub fn quote_value(v: &Value) -> Result<String> {
             [] => Ok(",".to_owned()),
             [one] => Ok(format!("{},", quote_str(one, false)?)),
             many => {
-                let parts: Result<Vec<String>> =
-                    many.iter().map(|x| quote_str(x, false)).collect();
+                let parts: Result<Vec<String>> = many.iter().map(|x| quote_str(x, false)).collect();
                 Ok(parts?.join(", "))
             }
         },

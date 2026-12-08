@@ -54,7 +54,10 @@ pub struct PathRoots {
 pub fn profile_roots(os: Os, home: &Path, local_app_data: Option<&Path>) -> PathRoots {
     let lcldata = match os {
         Os::Unix => home.join(".sabnzbd"),
-        Os::MacOs => home.join("Library").join("Application Support").join("SABnzbd"),
+        Os::MacOs => home
+            .join("Library")
+            .join("Application Support")
+            .join("SABnzbd"),
         Os::Windows => local_app_data
             .map_or_else(|| home.join("AppData").join("Local"), Path::to_path_buf)
             .join("sabnzbd"),
@@ -137,11 +140,14 @@ pub fn normalize(path: &Path) -> PathBuf {
         match c {
             Component::CurDir => {}
             Component::ParentDir => {
-                let popped = matches!(
-                    out.components().next_back(),
-                    Some(Component::Normal(_))
-                ) && out.pop();
-                if !popped && !matches!(out.components().next_back(), Some(Component::RootDir | Component::Prefix(_))) {
+                let popped =
+                    matches!(out.components().next_back(), Some(Component::Normal(_))) && out.pop();
+                if !popped
+                    && !matches!(
+                        out.components().next_back(),
+                        Some(Component::RootDir | Component::Prefix(_))
+                    )
+                {
                     out.push("..");
                 }
             }
@@ -258,7 +264,11 @@ mod tests {
             profile_roots(Os::MacOs, home, None).ini,
             Path::new("/home/u/Library/Application Support/SABnzbd/sabnzbd.ini")
         );
-        let w = profile_roots(Os::Windows, Path::new("C:/Users/u"), Some(Path::new("C:/L")));
+        let w = profile_roots(
+            Os::Windows,
+            Path::new("C:/Users/u"),
+            Some(Path::new("C:/L")),
+        );
         assert_eq!(w.lcldata, Path::new("C:/L/sabnzbd"));
         assert_eq!(w.home, Path::new("C:/Users/u"));
     }
@@ -274,7 +284,10 @@ mod tests {
     #[test]
     fn real_path_rules() {
         let loc = Path::new("/data");
-        assert_eq!(real_path(loc, Path::new(" Downloads/complete ")), Path::new("/data/Downloads/complete"));
+        assert_eq!(
+            real_path(loc, Path::new(" Downloads/complete ")),
+            Path::new("/data/Downloads/complete")
+        );
         assert_eq!(real_path(loc, Path::new("/abs/../x")), Path::new("/x"));
         assert_eq!(real_path(loc, Path::new("")), Path::new("/data"));
         assert_eq!(real_path(loc, Path::new("../up")), Path::new("/up"));
@@ -288,9 +301,15 @@ mod tests {
         let f = d.join("my.ini");
         assert_eq!(evaluate_ini_path(&f), normalize(&f));
         let noext = d.join("cfgdir");
-        assert_eq!(evaluate_ini_path(&noext), normalize(&noext).join("sabnzbd.ini"));
+        assert_eq!(
+            evaluate_ini_path(&noext),
+            normalize(&noext).join("sabnzbd.ini")
+        );
         std::fs::write(d.join("plain"), "x").unwrap();
-        assert_eq!(evaluate_ini_path(&d.join("plain")), normalize(&d.join("plain")));
+        assert_eq!(
+            evaluate_ini_path(&d.join("plain")),
+            normalize(&d.join("plain"))
+        );
     }
 
     #[test]
@@ -309,6 +328,9 @@ mod tests {
         assert_eq!(r.https_cert, Path::new("/h/.sabnzbd/admin/server.cert"));
         assert_eq!(r.script_dir, None);
         assert_eq!(r.https_chain, None);
-        assert_eq!(cfg.category_path(&roots, "nonexistent"), Path::new("/h/Downloads/complete"));
+        assert_eq!(
+            cfg.category_path(&roots, "nonexistent"),
+            Path::new("/h/Downloads/complete")
+        );
     }
 }

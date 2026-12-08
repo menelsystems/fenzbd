@@ -446,9 +446,9 @@ impl RssFeed {
         for (n, f) in self.filters.iter().enumerate() {
             let key = Self::filter_key(n);
             let value = Value::List(f.to_fields());
-            let unchanged = sec
-                .get(&key)
-                .is_some_and(|ev| ev == &value || existing.as_ref().and_then(|e| e.get(n)) == Some(f));
+            let unchanged = sec.get(&key).is_some_and(|ev| {
+                ev == &value || existing.as_ref().and_then(|e| e.get(n)) == Some(f)
+            });
             if !unchanged {
                 sec.set(&key, value)?;
             }
@@ -497,7 +497,14 @@ impl Item for RssFeed {
         let mut filters = Vec::new();
         for n in 0..n_params {
             if let Some(v) = params.get(&Self::filter_key(n)) {
-                filters.push(RssFilter::from_fields(&crate::kind::split_list_string(v)));
+                // Filter strings use ini list syntax (quotes removed), unlike plain
+                // list options which keep quotes in sabnzbd's `RE_PARAMFINDER` path.
+                let fields = match crate::ini::parse_value(v) {
+                    Ok((Value::List(l), _)) => l,
+                    Ok((Value::Str(s), _)) => vec![s],
+                    Err(()) => Vec::new(),
+                };
+                filters.push(RssFilter::from_fields(&fields));
             }
         }
         if !filters.is_empty() {

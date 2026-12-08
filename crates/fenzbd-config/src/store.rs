@@ -76,10 +76,14 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
         // Single-generation backup before every save (copies permissions too).
         fs::copy(path, bak_path(path)).map_err(|e| io_err("backup", path, e))?;
     }
-    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let name = path
-        .file_name()
-        .map_or_else(|| "sabnzbd.ini".into(), |n| n.to_string_lossy().into_owned());
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = path.file_name().map_or_else(
+        || "sabnzbd.ini".into(),
+        |n| n.to_string_lossy().into_owned(),
+    );
     let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
     let result = (|| -> std::io::Result<()> {
         let mut opts = fs::OpenOptions::new();
@@ -303,7 +307,11 @@ impl ConfigStore {
             if is_item {
                 let n = name.ok_or(Error::UnknownItem)?;
                 cfg.set_item(section, n, params)?;
-                Ok(Some(if section == "categories" { n.to_lowercase() } else { n.to_owned() }))
+                Ok(Some(if section == "categories" {
+                    n.to_lowercase()
+                } else {
+                    n.to_owned()
+                }))
             } else {
                 let k = keyword.ok_or(Error::UnknownItem)?;
                 let v = params.get("value").ok_or(Error::UnknownItem)?;
@@ -320,7 +328,10 @@ impl ConfigStore {
     ///
     /// # Errors
     /// [`Error::Locked`], [`Error::UnknownItem`] or write errors.
-    pub fn set_config_default<'a>(&self, keywords: impl IntoIterator<Item = &'a str>) -> Result<()> {
+    pub fn set_config_default<'a>(
+        &self,
+        keywords: impl IntoIterator<Item = &'a str>,
+    ) -> Result<()> {
         let keywords: Vec<&str> = keywords.into_iter().collect();
         self.update(|cfg| keywords.iter().try_for_each(|k| cfg.reset_option(k)))?
     }

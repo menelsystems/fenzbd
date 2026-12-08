@@ -7,8 +7,10 @@ use serde_json::{Map, Value as Json};
 use crate::consts::{CONFIG_CONVERSION_VERSION, CONFIG_VERSION};
 use crate::error::{Error, Result};
 use crate::ini::{Document, Value};
-use crate::items::{clean_section_name, unique_name, Category, Indexer, Item, RssFeed, ServerConfig, Sorter};
-use crate::kind::{python_int, SetOutcome};
+use crate::items::{
+    Category, Indexer, Item, RssFeed, ServerConfig, Sorter, clean_section_name, unique_name,
+};
+use crate::kind::{SetOutcome, python_int};
 use crate::schema::{
     AcenterConfig, AppriseConfig, LoggingConfig, MiscConfig, NcenterConfig, NscriptConfig,
     NtfosdConfig, ProwlConfig, PushbulletConfig, PushoverConfig,
@@ -81,7 +83,6 @@ impl Default for Config {
         c
     }
 }
-
 
 fn new_key() -> String {
     uuid::Uuid::new_v4().simple().to_string()
@@ -163,9 +164,12 @@ impl Config {
         cfg.rss = read_items(doc);
         cfg.sorters = read_items(doc);
         cfg.indexers = read_items(doc);
-        let mut report = LoadReport::default();
-        report.repaired_categories = cfg.ensure_default_categories();
-        report.migrated = cfg.migrate(doc);
+        let mut report = LoadReport {
+            repaired_categories: cfg.ensure_default_categories(),
+            migrated: cfg.migrate(doc),
+            ..LoadReport::default()
+        };
+        cfg.normalize();
         if cfg.misc.api_key.is_empty() {
             cfg.misc.api_key = new_key();
             report.generated_keys = true;
@@ -187,16 +191,13 @@ impl Config {
     pub fn write_to(&self, doc: &mut Document, all: bool) -> Result<()> {
         {
             let root = doc.root_mut();
-            if all || !root.contains_key("__version__") {
-                root.set("__version__", Value::Str(CONFIG_VERSION.to_string()))?;
-            } else if root
+            let current = root
                 .get("__version__")
-                .and_then(|v| python_int(&v.to_joined()))
-                != Some(CONFIG_VERSION)
-            {
+                .and_then(|v| python_int(&v.to_joined()));
+            if all || current != Some(CONFIG_VERSION) {
                 root.set("__version__", Value::Str(CONFIG_VERSION.to_string()))?;
             }
-            if all || !root.contains_key("__encoding__") {
+            if all {
                 root.set("__encoding__", Value::Str("utf-8".to_owned()))?;
             }
         }
@@ -237,10 +238,7 @@ impl Config {
     /// [`Error::Invalid`] listing every problem.
     pub fn validate(&self) -> Result<()> {
         let mut problems = Vec::new();
-        fn names<'a, T: Item + 'a>(
-            items: &'a [T],
-            problems: &mut Vec<String>,
-        ) {
+        fn names<'a, T: Item + 'a>(items: &'a [T], problems: &mut Vec<String>) {
             let mut seen: Vec<&str> = Vec::new();
             for i in items {
                 let n = i.item_name();
@@ -259,7 +257,11 @@ impl Config {
         names(&self.rss, &mut problems);
         names(&self.sorters, &mut problems);
         names(&self.indexers, &mut problems);
-        if !self.categories.iter().any(|c| c.name == Category::DEFAULT_NAME) {
+        if !self
+            .categories
+            .iter()
+            .any(|c| c.name == Category::DEFAULT_NAME)
+        {
             problems.push("categories: the default `*` category is missing".to_owned());
         }
         if problems.is_empty() {
@@ -273,11 +275,18 @@ impl Config {
     /// `audio`, `software` when `*` had to be created). Returns true if it
     /// changed anything.
     pub fn ensure_default_categories(&mut self) -> bool {
-        if self.categories.iter().any(|c| c.name == Category::DEFAULT_NAME) {
+        if self
+            .categories
+            .iter()
+            .any(|c| c.name == Category::DEFAULT_NAME)
+        {
             return false;
         }
         let mut cats = vec![Category::default_star()];
         for (order, name) in ["movies", "tv", "audio", "software"].iter().enumerate() {
+            if self.categories.iter().any(|c| c.name == *name) {
+                continue;
+            }
             let mut c = Category::create(name, 0);
             c.order = i64::try_from(order).unwrap_or(0) + 1;
             cats.push(c);
@@ -293,7 +302,11 @@ impl Config {
         self.categories
             .iter()
             .find(|c| c.name == name)
-            .or_else(|| self.categories.iter().find(|c| c.name == Category::DEFAULT_NAME))
+            .or_else(|| {
+                self.categories
+                    .iter()
+                    .find(|c| c.name == Category::DEFAULT_NAME)
+            })
             .unwrap_or_else(|| {
                 // `*` is guaranteed by normalize/load; this is only reachable after
                 // direct mutation, so fall back to a static default.
@@ -356,7 +369,10 @@ impl Config {
             let par_option = doc
                 .section_mut("misc")
                 .and_then(|m| m.remove("par_option"))
-                .map(|v| v.to_joined())
+                .map(|v| match v {
+                    Value::List(l) => l.join(" "),
+                    Value::Str(s) => s,
+                })
                 .unwrap_or_default();
             if let Some(n) = find_par_threads(&par_option, 't') {
                 self.misc.par2_threads = n;
@@ -397,13 +413,40 @@ impl Config {
                 order += 1;
             };
             if m.enable_tv_sorting && !m.tv_sort_string.is_empty() && !m.tv_categories.is_empty() {
-                push("Series Sorting", &m.episode_rename_limit, "", &m.tv_sort_string, &m.tv_categories, SortType::Tv);
+                push(
+                    "Series Sorting",
+                    &m.episode_rename_limit,
+                    "",
+                    &m.tv_sort_string,
+                    &m.tv_categories,
+                    SortType::Tv,
+                );
             }
-            if m.enable_date_sorting && !m.date_sort_string.is_empty() && !m.date_categories.is_empty() {
-                push("Date Sorting", &m.episode_rename_limit, "", &m.date_sort_string, &m.date_categories, SortType::Date);
+            if m.enable_date_sorting
+                && !m.date_sort_string.is_empty()
+                && !m.date_categories.is_empty()
+            {
+                push(
+                    "Date Sorting",
+                    &m.episode_rename_limit,
+                    "",
+                    &m.date_sort_string,
+                    &m.date_categories,
+                    SortType::Date,
+                );
             }
-            if m.enable_movie_sorting && !m.movie_sort_string.is_empty() && !m.movie_categories.is_empty() {
-                push("Movie Sorting", &m.movie_rename_limit, &m.movie_sort_extra, &m.movie_sort_string, &m.movie_categories, SortType::Movie);
+            if m.enable_movie_sorting
+                && !m.movie_sort_string.is_empty()
+                && !m.movie_categories.is_empty()
+            {
+                push(
+                    "Movie Sorting",
+                    &m.movie_rename_limit,
+                    &m.movie_sort_extra,
+                    &m.movie_sort_string,
+                    &m.movie_categories,
+                    SortType::Movie,
+                );
             }
             m.sorters_converted = true;
             self.sorters.extend(converted);

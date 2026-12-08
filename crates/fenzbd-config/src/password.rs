@@ -36,7 +36,9 @@ pub fn decode_password(stored: &str) -> String {
 /// control/space character or a non-ASCII character are encoded.
 #[must_use]
 pub fn encode_password(plain: &str) -> String {
-    let needs = plain.chars().any(|c| c == '#' || (c as u32) < 33 || (c as u32) > 126);
+    let needs = plain
+        .chars()
+        .any(|c| c == '#' || (c as u32) < 33 || (c as u32) > 126);
     if !needs {
         return plain.to_owned();
     }

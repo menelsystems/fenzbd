@@ -198,7 +198,10 @@ pub(crate) fn python_int(s: &str) -> Option<i64> {
         b'+' => (false, &s[1..]),
         _ => (false, s),
     };
-    if digits.is_empty() || digits.starts_with('_') || digits.ends_with('_') || digits.contains("__")
+    if digits.is_empty()
+        || digits.starts_with('_')
+        || digits.ends_with('_')
+        || digits.contains("__")
     {
         return None;
     }
@@ -293,7 +296,11 @@ fn apply_str_norm(norm: Norm, s: String) -> Option<String> {
         Norm::UrlBase => Some(if s.is_empty() {
             s
         } else {
-            let s = if s.starts_with('/') { s } else { format!("/{s}") };
+            let s = if s.starts_with('/') {
+                s
+            } else {
+                format!("/{s}")
+            };
             s.trim_end_matches('/').to_owned()
         }),
         Norm::Permissions => {

@@ -308,8 +308,9 @@ impl RssFilter {
             priority: get(5)
                 .and_then(crate::kind::python_int)
                 .map_or(d.priority, Priority::from_i64),
-            enabled: get(6)
-                .map_or(d.enabled, |s| crate::kind::python_int(s).is_some_and(|n| n != 0)),
+            enabled: get(6).map_or(d.enabled, |s| {
+                crate::kind::python_int(s).is_some_and(|n| n != 0)
+            }),
         }
     }
 

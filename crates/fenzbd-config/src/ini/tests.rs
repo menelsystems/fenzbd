@@ -51,7 +51,10 @@ fn values_comments() {
         parse_value("a, b # c").unwrap(),
         (list(&["a", "b"]), Some("# c".into()))
     );
-    assert_eq!(parse_value(", # c").unwrap(), (list(&[]), Some("# c".into())));
+    assert_eq!(
+        parse_value(", # c").unwrap(),
+        (list(&[]), Some("# c".into()))
+    );
     assert_eq!(
         parse_value("# only comment").unwrap(),
         (Value::Str(String::new()), Some("# only comment".into()))
@@ -91,8 +94,22 @@ fn quoting_rules() {
 #[test]
 fn quote_then_parse_roundtrips() {
     for s in [
-        "", "a", "a,b", " x ", "#", "a # b", "q\"q", "q'q", "mixed'\"", "multi\nline", "tab\t",
-        "\"", "'", "''", "- -", "a=b",
+        "",
+        "a",
+        "a,b",
+        " x ",
+        "#",
+        "a # b",
+        "q\"q",
+        "q'q",
+        "mixed'\"",
+        "multi\nline",
+        "tab\t",
+        "\"",
+        "'",
+        "''",
+        "- -",
+        "a=b",
     ] {
         let v = Value::Str(s.to_owned());
         let text = quote_value(&v).unwrap();
@@ -117,7 +134,10 @@ fn quote_then_parse_roundtrips() {
 fn document_structure() {
     let text = "__version__ = 19\n__encoding__ = utf-8\n[misc]\nport = 8080\n[servers]\n[[news.example.com]]\nname = news.example.com\nhost = news.example.com\n[[other]]\nhost = x\n[logging]\nlog_level = 1\n";
     let doc = Document::parse(text).unwrap();
-    assert_eq!(doc.root().get("__version__"), Some(&Value::Str("19".into())));
+    assert_eq!(
+        doc.root().get("__version__"),
+        Some(&Value::Str("19".into()))
+    );
     let servers = doc.section("servers").unwrap();
     assert_eq!(servers.sections().count(), 2);
     assert_eq!(
@@ -135,7 +155,9 @@ fn roundtrip_preserves_everything() {
     roundtrip("# just a comment\n");
     roundtrip("__version__ = 19\n");
     roundtrip("a = 1");
-    roundtrip("# head\n\n[misc]   # trailing\n  key   =   value   # c\n\n\n# before\nk2=v2\n[[sub]]\n    deep = 1\n# end comment\n");
+    roundtrip(
+        "# head\n\n[misc]   # trailing\n  key   =   value   # c\n\n\n# before\nk2=v2\n[[sub]]\n    deep = 1\n# end comment\n",
+    );
     roundtrip("k = \"\"\"multi\nline # not comment\nend\"\"\" # real\nz = 1\n");
     roundtrip("\u{feff}a = 1\n");
     roundtrip("a = 1\r\n[s]\r\nb = 2\r\n");

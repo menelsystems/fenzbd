@@ -83,12 +83,12 @@ pub(super) fn parse_document(text: &str) -> Result<Document> {
         let start_line = i;
         let (value, comment) = if value_text.starts_with("\"\"\"") || value_text.starts_with("'''")
         {
-            let (v, c, last) = parse_multiline(value_text, &lines, i).map_err(|m| syntax(i + 1, m))?;
+            let (v, c, last) =
+                parse_multiline(value_text, &lines, i).map_err(|m| syntax(i + 1, m))?;
             i = last;
             (v, c)
         } else {
-            parse_value(value_text)
-                .map_err(|()| syntax(i + 1, "parse error in value"))?
+            parse_value(value_text).map_err(|()| syntax(i + 1, "parse error in value"))?
         };
         let Some(cur) = stack.last_mut() else {
             return Err(syntax(i + 1, "internal"));
@@ -112,9 +112,7 @@ pub(super) fn parse_document(text: &str) -> Result<Document> {
             parent.sections.push(done);
         }
     }
-    let mut root = stack
-        .pop()
-        .ok_or_else(|| syntax(lines.len(), "internal"))?;
+    let mut root = stack.pop().ok_or_else(|| syntax(lines.len(), "internal"))?;
     root.trailing = comments;
     doc.root = root;
     Ok(doc)
@@ -158,10 +156,8 @@ fn parse_header(rest: &str) -> Option<Header> {
                 }
                 search = end + 1;
             }
-            match found {
-                Some(end) => (rest[pos + 1..end].trim().to_owned(), end + 1),
-                None => return None,
-            }
+            let end = found?;
+            (rest[pos + 1..end].trim().to_owned(), end + 1)
         }
         _ => {
             // unquoted: lazily extend until the remainder is closers + comment
@@ -175,10 +171,8 @@ fn parse_header(rest: &str) -> Option<Header> {
                     }
                 }
             }
-            match end {
-                Some(e) => (rest[pos..e].to_owned(), e),
-                None => return None,
-            }
+            let e = end?;
+            (rest[pos..e].to_owned(), e)
         }
     };
     let (closes, comment) = closers_then_comment(&rest[after_name..])?;
@@ -325,9 +319,7 @@ pub fn parse_value(s: &str) -> std::result::Result<(Value, Option<String>), ()> 
             }
             // malformed quoting: fall through to unquoted handling
         }
-        let end = s[pos..]
-            .find([',', '#'])
-            .map_or(len, |off| pos + off);
+        let end = s[pos..].find([',', '#']).map_or(len, |off| pos + off);
         let item = s[pos..end].trim_end().to_owned();
         if end < len && s.as_bytes()[end] == b',' {
             items.push(item);

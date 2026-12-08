@@ -92,7 +92,10 @@ macro_rules! option_struct {
                         const C: $crate::kind::Constraint =
                             $crate::kind::Constraint::NONE $(.$cm($($ca),*))*;
                         let key = stringify!($f);
-                        let default = <$crate::kind::$K as $crate::kind::Kind>::make($def);
+                        let default = <$crate::kind::$K as $crate::kind::Kind>::normalize(
+                            &<$crate::kind::$K as $crate::kind::Kind>::make($def),
+                            &C,
+                        );
                         let changed = match sec.get(key) {
                             Some(ev) => {
                                 <$crate::kind::$K as $crate::kind::Kind>::parse(ev, &C)
