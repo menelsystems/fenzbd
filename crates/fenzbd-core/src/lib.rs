@@ -14,10 +14,12 @@ pub mod event;
 pub mod ids;
 pub mod model;
 pub mod post;
+pub mod secret;
 pub mod servers;
 pub mod work;
 
 pub use event::Event;
 pub use ids::{ArticleKey, JobKey, NzoId, ServerIdx};
 pub use model::{JobStatus, ParseEnumError, PostProcessing, Priority};
+pub use secret::Secret;
 pub use servers::ServerSet;

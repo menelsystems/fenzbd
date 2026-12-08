@@ -97,7 +97,7 @@ impl Priority {
             .unwrap_or(Self::Normal)
     }
 
-    /// Label shown in the queue (`priority` field of queue slots).
+    /// Human-readable name (UI, logs). Not the API slot value: see [`Self::queue_slot_label`].
     pub const fn label(self) -> &'static str {
         match self {
             Self::Force => "Force",
@@ -110,9 +110,13 @@ impl Priority {
         }
     }
 
-    /// Ordering key for queue placement: larger sorts earlier.
-    pub const fn rank(self) -> i8 {
-        self.as_i8()
+    /// Value of the `priority` field in API queue slots: the name for
+    /// Force/Repair/High/Normal/Default/Low, `None` for Paused/Stop (sabnzbd then emits `0`).
+    pub const fn queue_slot_label(self) -> Option<&'static str> {
+        match self {
+            Self::Paused | Self::Stop => None,
+            other => Some(other.label()),
+        }
     }
 }
 
@@ -176,6 +180,10 @@ impl PostProcessing {
 
     /// Parses an API `pp` argument the way `cat_pp_script_sanitizer` does:
     /// `""`, `"-1"`, `"none"` → `None` (use category), `0..=3` → that level, otherwise `None`.
+    ///
+    /// Convention across fenzbd: "use the category default" is `Option::<PostProcessing>::None`
+    /// (sabnzbd's `-1`), unlike [`Priority`], which has an explicit `Default` variant because
+    /// `-100` is persisted and shown by the API.
     pub fn from_api(s: &str) -> Option<Self> {
         match s.trim() {
             "0" => Some(Self::Nothing),

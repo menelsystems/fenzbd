@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::{ArticleKey, JobKey, ServerIdx};
+use crate::{ArticleKey, JobKey, Secret, ServerIdx};
 
 /// Where decoded article data goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,9 +118,44 @@ pub trait WorkSource: Send + Sync + 'static {
     /// Reports outcomes. Must not block (implementations use an unbounded or large channel).
     fn report(&self, outcomes: Vec<ArticleOutcome>);
 
+    /// Reports a server-level state change observed by the downloader (login failure,
+    /// unreachable, penalty, recovery). The engine uses it to maintain the set of *active*
+    /// servers that dispatch eligibility depends on. Must not block.
+    fn server_event(&self, server: ServerIdx, event: ServerEvent);
+
     /// Resolves when work availability may have changed (job added/resumed, pause lifted,
     /// articles returned to the pool, server table changed).
+    ///
+    /// Implementations must not lose wakeups: a change that happens after a `next_batch` call
+    /// started must make the next `wait_for_work` resolve immediately (e.g. a generation
+    /// counter in a `watch` channel, or `Notify` permit semantics).
     fn wait_for_work(&self) -> impl Future<Output = ()> + Send;
+}
+
+/// Server-level state changes reported by the downloader.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ServerEvent {
+    /// The server accepted a connection and login; it is usable.
+    Active,
+    /// The server is unusable until `retry_after` elapses (penalty per sabnzbd's
+    /// login-failure matrix: bad credentials, too many connections, DNS/connect failure, …).
+    /// Required servers are never reported inactive; the downloader pauses instead.
+    Inactive {
+        /// Human-readable reason (shown in `server_stats`/`status` `serverid` errors).
+        reason: String,
+        /// Penalty duration.
+        retry_after: Duration,
+    },
+    /// A required server failed: the engine should pause downloading for `resume_after`.
+    RequiredServerDown {
+        /// Human-readable reason.
+        reason: String,
+        /// Pause duration (sabnzbd: 5 minutes).
+        resume_after: Duration,
+    },
+    /// Informational warning (e.g. certificate problem, `STAT` unsupported).
+    Warning(String),
 }
 
 /// TLS verification level (`ssl_verify` in `sabnzbd.ini`).
@@ -155,9 +190,9 @@ pub struct ServerSpec {
     /// Certificate verification level.
     pub tls_verify: TlsVerify,
     /// Login.
-    pub username: Option<String>,
+    pub username: Option<Secret>,
     /// Password.
-    pub password: Option<String>,
+    pub password: Option<Secret>,
     /// Number of connections.
     pub connections: u16,
     /// Lower = preferred.
@@ -166,6 +201,11 @@ pub struct ServerSpec {
     pub timeout: Duration,
     /// Requests kept in flight per connection.
     pub pipelining: u8,
+    /// Retention: articles of jobs older than this are treated as not found on this server
+    /// without asking (applied by the engine's dispatcher). `None` = unlimited.
+    pub retention: Option<Duration>,
+    /// Custom TLS cipher list from the config (informational; rustls picks its own suites).
+    pub ssl_ciphers: Option<String>,
     /// Server is required: failures pause instead of skipping it.
     pub required: bool,
     /// Server is optional: deactivate on too many bad connections.
