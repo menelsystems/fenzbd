@@ -11,8 +11,8 @@ use std::sync::LazyLock;
 
 use chrono::DateTime;
 use fenzbd_config::units::from_units;
-use quick_xml::{Reader, XmlVersion};
 use quick_xml::events::{BytesStart, Event};
+use quick_xml::{Reader, XmlVersion};
 use regex::Regex;
 
 use crate::error::{Error, Result};
@@ -60,7 +60,8 @@ struct Raw {
     attrs: BTreeMap<String, String>,
 }
 
-static RE_SIZE1: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)Size:\s*(\d+\.\d+\s*[KMG]?)B\W*"));
+static RE_SIZE1: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"(?i)Size:\s*(\d+\.\d+\s*[KMG]?)B\W*"));
 static RE_SIZE2: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)\W*(\d+\.\d+\s*[KMG]?)B\W*"));
 static RE_BR: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)<br\s*/?>"));
 static RE_TAG: LazyLock<Regex> = LazyLock::new(|| compile(r"<[^>]+>"));
@@ -239,7 +240,7 @@ impl Parser {
             let raw = std::mem::take(&mut self.cur);
             self.entry_depth = None;
             self.raw_items += 1;
-            if let Some(e) = normalise(raw) {
+            if let Some(e) = normalise(&raw) {
                 self.out.push(e);
             }
         } else if self.path.len() == depth + 1 {
@@ -290,7 +291,7 @@ fn first_number(s: Option<&String>) -> Option<i64> {
     RE_DIGITS.find(s?).and_then(|m| m.as_str().parse().ok())
 }
 
-fn normalise(r: Raw) -> Option<FeedEntry> {
+fn normalise(r: &Raw) -> Option<FeedEntry> {
     let title = r.title.clone().filter(|t| !t.is_empty())?;
     let mut link = String::new();
     let mut size = 0u64;
@@ -308,10 +309,9 @@ fn normalise(r: Raw) -> Option<FeedEntry> {
         }
         if link.is_empty() {
             // Items that only carry a permalink guid.
-            if let Some(id) = r
-                .id
-                .as_ref()
-                .filter(|i| i.to_lowercase().starts_with("http"))
+            if let Some(id) =
+                r.id.as_ref()
+                    .filter(|i| i.to_lowercase().starts_with("http"))
             {
                 link.clone_from(id);
             }
@@ -331,11 +331,10 @@ fn normalise(r: Raw) -> Option<FeedEntry> {
             .unwrap_or(0);
     }
 
-    let infourl = r
-        .id
-        .as_ref()
-        .filter(|i| **i != link && i.to_lowercase().starts_with("http"))
-        .cloned();
+    let infourl =
+        r.id.as_ref()
+            .filter(|i| **i != link && i.to_lowercase().starts_with("http"))
+            .cloned();
 
     if size == 0 {
         size = r
@@ -415,8 +414,7 @@ mod tests {
 
     #[test]
     fn newznab_item() {
-        let xml = rss(
-            r#"<item>
+        let xml = rss(r#"<item>
 <title>FakeShow.S04E03.720p.WEB.H264-Obfuscated</title>
 <guid isPermaLink="true">https://example.com/download.php?guid=FakeKey</guid>
 <link>https://cdn.example.com/cdn?t=get&amp;id=FakeKey&amp;apikey=FakeKey</link>
@@ -426,8 +424,7 @@ mod tests {
 <newznab:attr name="season" value="S04" />
 <newznab:attr name="episode" value="E03" />
 <newznab:attr name="usenetdate" value="Fri, 13 Apr 2018 05:46:25 +0000" />
-</item>"#,
-        );
+</item>"#);
         let e = parse_feed(xml.as_bytes()).unwrap();
         assert_eq!(e.len(), 1);
         let e = &e[0];
@@ -475,26 +472,20 @@ mod tests {
 
     #[test]
     fn size_without_label() {
-        let xml = rss(
-            r"<item><title>T</title><link>http://L</link>
-<description>nice 12.5 MB release</description></item>",
-        );
+        let xml = rss(r"<item><title>T</title><link>http://L</link>
+<description>nice 12.5 MB release</description></item>");
         assert_eq!(parse_feed(xml.as_bytes()).unwrap()[0].size, 13_107_200);
     }
 
     #[test]
     fn enclosure_must_be_nzb() {
-        let xml = rss(
-            r#"<item><title>T</title><link>http://LINK</link>
-<enclosure url="http://img/x.jpg" length="10" type="image/jpeg"/></item>"#,
-        );
+        let xml = rss(r#"<item><title>T</title><link>http://LINK</link>
+<enclosure url="http://img/x.jpg" length="10" type="image/jpeg"/></item>"#);
         assert!(parse_feed(xml.as_bytes()).unwrap().is_empty());
 
-        let xml = rss(
-            r#"<item><title>T</title><link>http://LINK</link>
+        let xml = rss(r#"<item><title>T</title><link>http://LINK</link>
 <enclosure url="http://img/x.jpg" length="10" type="image/jpeg"/>
-<enclosure url="http://NZB_LINK" length="200" type="application/x-nzb"/></item>"#,
-        );
+<enclosure url="http://NZB_LINK" length="200" type="application/x-nzb"/></item>"#);
         let e = &parse_feed(xml.as_bytes()).unwrap()[0];
         assert_eq!((e.link.as_str(), e.size), ("http://NZB_LINK", 200));
     }
@@ -508,11 +499,9 @@ mod tests {
 
     #[test]
     fn spaces_quoted_and_non_http_dropped() {
-        let xml = rss(
-            r"<item><title>A</title><link>http://x/a b.nzb</link></item>
+        let xml = rss(r"<item><title>A</title><link>http://x/a b.nzb</link></item>
 <item><title>B</title><link>ftp://x/b.nzb</link></item>
-<item><title>C</title></item>",
-        );
+<item><title>C</title></item>");
         let e = parse_feed(xml.as_bytes()).unwrap();
         assert_eq!(e.len(), 1);
         assert_eq!(e[0].link, "http://x/a%20b.nzb");

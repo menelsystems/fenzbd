@@ -5,7 +5,7 @@
 //!   resolution, ported from sabnzbd's `rss.py`.
 //! * [`RssService`] ties them to the store: per `(feed, url)` it keeps the `G`ood / `B`ad /
 //!   `D`ownloaded / e`X`pired state ([`fenzbd_store::Store::rss_upsert`] and friends), starts
-//!   downloads through a [`UrlSubmit`](crate::urlgrab::UrlSubmit), and runs on an interval
+//!   downloads through a [`UrlSubmit`], and runs on an interval
 //!   (`rss_rate` minutes, 15 s between feeds) or on demand ([`RssService::run_now`]).
 //!
 //! The very first scan of a feed only *stars* matches (shown with `*`, never downloaded), so
@@ -207,11 +207,7 @@ impl RssService {
         let mut rx = self.inner.rx.lock().ok()?.take()?;
         let me = self.clone();
         Some(TaskHandle::spawn(|mut stop| async move {
-            let mut delay = me
-                .inner
-                .options
-                .initial_delay
-                .unwrap_or_else(|| me.rate());
+            let mut delay = me.inner.options.initial_delay.unwrap_or_else(|| me.rate());
             loop {
                 let interval_on = !crate::scheduler::has_rss_scan(&me.inner.config.get());
                 me.inner.next_run.store(

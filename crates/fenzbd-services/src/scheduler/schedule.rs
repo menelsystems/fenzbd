@@ -215,7 +215,12 @@ impl ScheduleEntry {
 }
 
 /// First time strictly after `after` that falls on one of `days` (Monday = 1) at `hour:minute`.
-pub fn next_fire(days: &[u32], hour: u32, minute: u32, after: NaiveDateTime) -> Option<NaiveDateTime> {
+pub fn next_fire(
+    days: &[u32],
+    hour: u32,
+    minute: u32,
+    after: NaiveDateTime,
+) -> Option<NaiveDateTime> {
     let time = NaiveTime::from_hms_opt(hour, minute, 0)?;
     (0..=7)
         .filter_map(|offset| {
@@ -315,7 +320,8 @@ pub fn analyse(lines: &[String], now: NaiveDateTime) -> ScheduleState {
             continue;
         }
         for &d in &entry.days {
-            let then = i64::from(d - 1) * DAY_MIN + i64::from(entry.hour) * 60 + i64::from(entry.minute);
+            let then =
+                i64::from(d - 1) * DAY_MIN + i64::from(entry.hour) * 60 + i64::from(entry.minute);
             let mut dif = then - now_min;
             if dif < 0 {
                 dif += WEEK_MIN;
@@ -479,30 +485,53 @@ mod tests {
         }
         // lines parsed leniently
         assert_eq!(
-            ScheduleEntry::parse("1 0 0 1 pause extra words ignored").unwrap().action,
+            ScheduleEntry::parse("1 0 0 1 pause extra words ignored")
+                .unwrap()
+                .action,
             Action::Pause
         );
-        assert!(ScheduleEntry::parse("1 0 0 0 pause").unwrap().days.is_empty());
+        assert!(
+            ScheduleEntry::parse("1 0 0 0 pause")
+                .unwrap()
+                .days
+                .is_empty()
+        );
     }
 
     #[test]
     fn next_fire_single_day() {
         let e = ScheduleEntry::parse("1 30 7 1 pause").unwrap(); // Mondays 07:30
         assert_eq!(e.next_after(mon(7, 0)), Some(mon(7, 30)));
-        assert_eq!(e.next_after(mon(7, 30)), Some(at(2025, 1, 13, 7, 30)), "strictly after");
+        assert_eq!(
+            e.next_after(mon(7, 30)),
+            Some(at(2025, 1, 13, 7, 30)),
+            "strictly after"
+        );
         assert_eq!(e.next_after(mon(8, 0)), Some(at(2025, 1, 13, 7, 30)));
-        assert_eq!(e.next_after(at(2025, 1, 8, 12, 0)), Some(at(2025, 1, 13, 7, 30)));
+        assert_eq!(
+            e.next_after(at(2025, 1, 8, 12, 0)),
+            Some(at(2025, 1, 13, 7, 30))
+        );
     }
 
     #[test]
     fn next_fire_multi_day_and_wrap() {
         let e = ScheduleEntry::parse("1 0 22 1357 resume").unwrap(); // Mon Wed Fri Sun 22:00
         assert_eq!(e.next_after(mon(23, 0)), Some(at(2025, 1, 8, 22, 0))); // Wed
-        assert_eq!(e.next_after(at(2025, 1, 10, 22, 1)), Some(at(2025, 1, 12, 22, 0))); // Sun
-        assert_eq!(e.next_after(at(2025, 1, 12, 22, 1)), Some(at(2025, 1, 13, 22, 0))); // Mon
+        assert_eq!(
+            e.next_after(at(2025, 1, 10, 22, 1)),
+            Some(at(2025, 1, 12, 22, 0))
+        ); // Sun
+        assert_eq!(
+            e.next_after(at(2025, 1, 12, 22, 1)),
+            Some(at(2025, 1, 13, 22, 0))
+        ); // Mon
         let daily = ScheduleEntry::parse("1 59 23 * pause").unwrap();
         assert_eq!(daily.next_after(mon(23, 59)), Some(at(2025, 1, 7, 23, 59)));
-        assert_eq!(daily.next_after(at(2025, 1, 31, 23, 59)), Some(at(2025, 2, 1, 23, 59)));
+        assert_eq!(
+            daily.next_after(at(2025, 1, 31, 23, 59)),
+            Some(at(2025, 2, 1, 23, 59))
+        );
         let never = ScheduleEntry::parse("1 0 0 0 pause").unwrap();
         assert_eq!(never.next_after(mon(0, 0)), None);
     }
@@ -515,7 +544,11 @@ mod tests {
     fn analyse_most_recent_event_wins() {
         // pause every day 08:00, resume every day 18:00
         let l = lines(&["1 0 8 * pause", "1 0 18 * resume"]);
-        assert_eq!(analyse(&l, mon(7, 0)).paused, Some(false), "before 08:00: last was yesterday's resume");
+        assert_eq!(
+            analyse(&l, mon(7, 0)).paused,
+            Some(false),
+            "before 08:00: last was yesterday's resume"
+        );
         assert_eq!(analyse(&l, mon(12, 0)).paused, Some(true));
         assert_eq!(analyse(&l, mon(19, 0)).paused, Some(false));
         assert!(analyse(&l, mon(12, 0)).downloader_paused());
@@ -540,7 +573,13 @@ mod tests {
         let l = lines(&["0 0 8 * pause"]);
         assert_eq!(analyse(&l, mon(12, 0)).paused, None);
         let st = analyse(&[], mon(12, 0));
-        assert_eq!(st, ScheduleState { quota: true, ..ScheduleState::default() });
+        assert_eq!(
+            st,
+            ScheduleState {
+                quota: true,
+                ..ScheduleState::default()
+            }
+        );
         assert!(!st.downloader_paused());
     }
 

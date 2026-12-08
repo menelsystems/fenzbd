@@ -136,10 +136,7 @@ pub fn guess_season_episode(title: &str) -> (i64, i64) {
     RE_GUESS
         .captures(title)
         .and_then(|c| {
-            let (s, e) = c
-                .get(1)
-                .zip(c.get(2))
-                .or_else(|| c.get(3).zip(c.get(4)))?;
+            let (s, e) = c.get(1).zip(c.get(2)).or_else(|| c.get(3).zip(c.get(4)))?;
             Some((s.as_str().parse().ok()?, e.as_str().parse().ok()?))
         })
         .unwrap_or((0, 0))
@@ -214,15 +211,13 @@ impl Rule {
                     return Some(false);
                 }
             }
-            FilterType::From => {
-                if !episode_matches(f.season, f.episode, &self.value, None) {
-                    return Some(false);
-                }
+            FilterType::From if !episode_matches(f.season, f.episode, &self.value, None) => {
+                return Some(false);
             }
-            FilterType::FromShow => {
-                if episode_matches(f.season, f.episode, &self.value, Some(f.title)) {
-                    return Some(true);
-                }
+            FilterType::FromShow
+                if episode_matches(f.season, f.episode, &self.value, Some(f.title)) =>
+            {
+                return Some(true);
             }
             _ => {}
         }
@@ -561,7 +556,10 @@ mod tests {
         assert!(m("re:^my\\.show\\.s\\d+", "My.Show.S01E01"));
         assert!(m("re:  foo|bar  ", "xbarx"));
         assert!(!m("re:(unclosed", "x"), "bad regex never matches");
-        assert!(!m("re:(?=x)x", "x"), "look-around is unsupported -> never matches");
+        assert!(
+            !m("re:(?=x)x", "x"),
+            "look-around is unsupported -> never matches"
+        );
     }
 
     #[test]
@@ -581,7 +579,11 @@ mod tests {
         assert_eq!(rule("<", "1K").matches(&facts(t), NOW), None);
         let mut nosize = facts(t);
         nosize.size = 0;
-        assert_eq!(rule(">", "2K").matches(&nosize, NOW), None, "unknown size passes");
+        assert_eq!(
+            rule(">", "2K").matches(&nosize, NOW),
+            None,
+            "unknown size passes"
+        );
         assert_eq!(rule("<", "1").matches(&nosize, NOW), None);
 
         // category
@@ -632,7 +634,10 @@ mod tests {
         // units
         assert!(age_matches(NOW - 13 * 3600, ">12h", NOW));
         assert!(!age_matches(NOW - 11 * 3600, ">12h", NOW));
-        assert!(age_matches(OLD, ">1y", NOW), "20 May 2025 is over a year before Nov 2026");
+        assert!(
+            age_matches(OLD, ">1y", NOW),
+            "20 May 2025 is over a year before Nov 2026"
+        );
         assert!(!age_matches(NOW - 300 * 86_400, ">1y", NOW));
         assert!(age_matches(NOW - 400 * 86_400, ">1y", NOW));
     }
@@ -723,7 +728,14 @@ mod tests {
         }
     }
 
-    fn eval(feed: RssFeed, title: &str, category: Option<&str>, size: u64, se: (i64, i64)) -> Evaluation {
+    #[allow(clippy::needless_pass_by_value)]
+    fn eval(
+        feed: RssFeed,
+        title: &str,
+        category: Option<&str>,
+        size: u64,
+        se: (i64, i64),
+    ) -> Evaluation {
         let cfg = config();
         let ff = FeedFilter::from_config(&feed, &cfg);
         ff.evaluate(
@@ -743,14 +755,23 @@ mod tests {
 
     #[test]
     fn evaluator_default_accept() {
-        let e = eval(feed("", "", "", -100, vec![RssFilter::default()]), "Title", None, 1000, (0, 0));
+        let e = eval(
+            feed("", "", "", -100, vec![RssFilter::default()]),
+            "Title",
+            None,
+            1000,
+            (0, 0),
+        );
         assert!(e.matched);
         assert_eq!((e.rule_index, e.season, e.episode), (0, 0, 0));
     }
 
     #[test]
     fn evaluator_size_rule_falls_through() {
-        let filters = vec![filt("", "", "", ">", "500", -100), filt("", "", "", "A", "*", -100)];
+        let filters = vec![
+            filt("", "", "", ">", "500", -100),
+            filt("", "", "", "A", "*", -100),
+        ];
         let e = eval(feed("", "", "", -100, filters), "Title", None, 1000, (0, 0));
         assert_eq!(e.rule_index, 1);
         assert!(e.matched);
@@ -759,7 +780,10 @@ mod tests {
     #[test]
     fn evaluator_age_rules() {
         let run = |v: &str| {
-            let filters = vec![filt("", "", "", "G", v, -100), filt("", "", "", "A", "*", -100)];
+            let filters = vec![
+                filt("", "", "", "G", v, -100),
+                filt("", "", "", "A", "*", -100),
+            ];
             eval(feed("", "", "", -100, filters), "Title", None, 1000, (0, 0))
         };
         for v in [">30d", ">12h", ">=1y"] {
@@ -783,11 +807,32 @@ mod tests {
 
     #[test]
     fn evaluator_from_rule_derives_season_episode_from_title() {
-        let filters = vec![filt("", "", "", "F", "S03E08", -100), filt("", "", "", "A", "*", -100)];
-        let e = eval(feed("", "", "", -100, filters.clone()), "Title S05E02", None, 1000, (0, 0));
-        assert_eq!((e.matched, e.rule_index, e.season, e.episode), (true, 1, 5, 2));
-        let e = eval(feed("", "", "", -100, filters), "Title S01E02", None, 1000, (0, 0));
-        assert_eq!((e.matched, e.rule_index, e.season, e.episode), (false, 0, 1, 2));
+        let filters = vec![
+            filt("", "", "", "F", "S03E08", -100),
+            filt("", "", "", "A", "*", -100),
+        ];
+        let e = eval(
+            feed("", "", "", -100, filters.clone()),
+            "Title S05E02",
+            None,
+            1000,
+            (0, 0),
+        );
+        assert_eq!(
+            (e.matched, e.rule_index, e.season, e.episode),
+            (true, 1, 5, 2)
+        );
+        let e = eval(
+            feed("", "", "", -100, filters),
+            "Title S01E02",
+            None,
+            1000,
+            (0, 0),
+        );
+        assert_eq!(
+            (e.matched, e.rule_index, e.season, e.episode),
+            (false, 0, 1, 2)
+        );
     }
 
     #[test]
@@ -795,17 +840,26 @@ mod tests {
         let low = -1;
         let e = eval(
             feed("", "", "", low, vec![filt("", "", "", "A", "*", -100)]),
-            "Title", None, 1000, (0, 0),
+            "Title",
+            None,
+            1000,
+            (0, 0),
         );
         assert_eq!(e.priority, Some(-1), "feed default priority");
         let e = eval(
             feed("", "", "", low, vec![filt("", "", "", "A", "*", 1)]),
-            "Title", None, 1000, (0, 0),
+            "Title",
+            None,
+            1000,
+            (0, 0),
         );
         assert_eq!(e.priority, Some(1), "rule priority wins");
         let e = eval(
             feed("", "", "", -2, vec![filt("", "", "", "A", "*", -100)]),
-            "Title", Some("TV > HD"), 1000, (0, 0),
+            "Title",
+            Some("TV > HD"),
+            1000,
+            (0, 0),
         );
         assert_eq!((e.cat.as_deref(), e.priority), (Some("tv"), Some(-2)));
     }
@@ -813,12 +867,21 @@ mod tests {
     #[test]
     fn evaluator_pp_resolution() {
         // feed pp=1 and no category anywhere: the category-derived pp (none) replaces it
-        let e = eval(feed("", "1", "", -100, vec![RssFilter::default()]), "Title", None, 1000, (0, 0));
+        let e = eval(
+            feed("", "1", "", -100, vec![RssFilter::default()]),
+            "Title",
+            None,
+            1000,
+            (0, 0),
+        );
         assert_eq!(e.pp, None);
         // a rule pp overrides
         let e = eval(
             feed("", "1", "", -100, vec![filt("", "3", "", "A", "*", -100)]),
-            "Title", None, 1000, (0, 0),
+            "Title",
+            None,
+            1000,
+            (0, 0),
         );
         assert_eq!(e.pp, Some(3));
     }
@@ -827,8 +890,17 @@ mod tests {
     fn evaluator_category_overrides() {
         // feed default category tv, rule category evaluator, rule has no pp/script
         let e = eval(
-            feed("tv", "1", "", -100, vec![filt("evaluator", "", "", "A", "*", -100)]),
-            "Title", None, 1000, (0, 0),
+            feed(
+                "tv",
+                "1",
+                "",
+                -100,
+                vec![filt("evaluator", "", "", "A", "*", -100)],
+            ),
+            "Title",
+            None,
+            1000,
+            (0, 0),
         );
         assert_eq!(e.cat.as_deref(), Some("evaluator"));
         assert_eq!(e.pp, Some(1), "rule has a category: feed default pp stays");
@@ -836,8 +908,17 @@ mod tests {
         assert_eq!(e.priority, None);
         // with rule overrides
         let e = eval(
-            feed("tv", "1", "", -100, vec![filt("evaluator", "2", "override.py", "A", "*", -100)]),
-            "Title", None, 1000, (0, 0),
+            feed(
+                "tv",
+                "1",
+                "",
+                -100,
+                vec![filt("evaluator", "2", "override.py", "A", "*", -100)],
+            ),
+            "Title",
+            None,
+            1000,
+            (0, 0),
         );
         assert_eq!((e.pp, e.script.as_deref()), (Some(2), Some("override.py")));
     }
@@ -846,14 +927,20 @@ mod tests {
     fn evaluator_indexer_category_conversion() {
         let e = eval(
             feed("", "", "", -2, vec![filt("", "", "", "A", "*", -100)]),
-            "Title", Some("TV > HD"), 1000, (0, 0),
+            "Title",
+            Some("TV > HD"),
+            1000,
+            (0, 0),
         );
         assert_eq!(e.cat.as_deref(), Some("tv"));
         assert_eq!(e.priority, Some(-2));
         // F rule with empty value passes; explicit season/episode are kept
         let e = eval(
             feed("", "", "", -2, vec![filt("", "", "", "F", "", -100)]),
-            "Title", Some("TV > HD"), 1000, (3, 5),
+            "Title",
+            Some("TV > HD"),
+            1000,
+            (3, 5),
         );
         assert_eq!((e.rule_index, e.season, e.episode), (0, 3, 5));
         assert_eq!(e.cat.as_deref(), Some("tv"));
@@ -865,7 +952,11 @@ mod tests {
         let t = CategoryTable::from_config(&cfg);
         assert_eq!(t.convert("TV > HD").as_deref(), Some("tv"));
         assert_eq!(t.convert("tv.groups.x").as_deref(), Some("tv"));
-        assert_eq!(t.convert("MOVIES").as_deref(), Some("movies"), "exact name, any case");
+        assert_eq!(
+            t.convert("MOVIES").as_deref(),
+            Some("movies"),
+            "exact name, any case"
+        );
         assert_eq!(t.convert("movies-hd").as_deref(), Some("movies"), "prefix");
         assert_eq!(t.convert("Books"), None);
         assert_eq!(t.convert(""), None);
@@ -884,7 +975,13 @@ mod tests {
     fn disabled_rules_are_skipped_and_nothing_decided_is_unmatched() {
         let mut off = filt("", "", "", "A", "*", -100);
         off.enabled = false;
-        let e = eval(feed("", "", "", -100, vec![off]), "Title", None, 1000, (0, 0));
+        let e = eval(
+            feed("", "", "", -100, vec![off]),
+            "Title",
+            None,
+            1000,
+            (0, 0),
+        );
         assert!(!e.matched);
         assert_eq!(e.rule_index, 0);
     }

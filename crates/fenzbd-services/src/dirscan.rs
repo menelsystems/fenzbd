@@ -85,7 +85,10 @@ impl Stat {
                 .ok()
                 .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
                 .map_or((0, 0), |d| {
-                    (i64::try_from(d.as_secs()).unwrap_or(0), i64::from(d.subsec_nanos()))
+                    (
+                        i64::try_from(d.as_secs()).unwrap_or(0),
+                        i64::from(d.subsec_nanos()),
+                    )
                 });
             Self {
                 ino: 0,
@@ -222,7 +225,11 @@ enum Outcome {
 
 impl DirScanner {
     /// Create the scanner (not yet running).
-    pub fn new(control: Arc<dyn QueueControl>, config: ConfigSource, options: DirScanOptions) -> Self {
+    pub fn new(
+        control: Arc<dyn QueueControl>,
+        config: ConfigSource,
+        options: DirScanOptions,
+    ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 control,
@@ -432,9 +439,9 @@ impl DirScanner {
                 }
                 (path, Outcome::Added(ids), stat)
             }
-            Err(ControlError::Retry(_) | ControlError::Failed(_) | ControlError::Unavailable(_)) => {
-                (path, Outcome::Suspect, stat)
-            }
+            Err(
+                ControlError::Retry(_) | ControlError::Failed(_) | ControlError::Unavailable(_),
+            ) => (path, Outcome::Suspect, stat),
             Err(_) => (path, Outcome::Ignore, stat),
         }
     }

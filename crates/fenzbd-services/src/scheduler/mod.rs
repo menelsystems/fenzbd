@@ -151,7 +151,11 @@ impl std::fmt::Debug for Scheduler {
 
 impl Scheduler {
     /// A scheduler with the built-in housekeeping tasks enabled.
-    pub fn new(control: Arc<dyn QueueControl>, config: ConfigSource, clock: Arc<dyn Clock>) -> Self {
+    pub fn new(
+        control: Arc<dyn QueueControl>,
+        config: ConfigSource,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
         Self::with_builtin(control, config, clock, true)
     }
 
@@ -256,10 +260,7 @@ impl Scheduler {
     // ---- timed pause -------------------------------------------------------------------
 
     fn pause_end(&self) -> Option<i64> {
-        self.inner
-            .pause_end
-            .lock()
-            .map_or(None, |g| *g)
+        self.inner.pause_end.lock().map_or(None, |g| *g)
     }
 
     fn set_pause_end(&self, v: Option<i64>) {
@@ -283,8 +284,11 @@ impl Scheduler {
         tracing::debug!("Schedule resume at {end}");
         self.inner.control.pause().await;
         let me = self.clone();
+        // Fix the deadline now: the spawned task may first run a little later.
+        let deadline =
+            tokio::time::Instant::now() + Duration::from_secs(u64::try_from(secs).unwrap_or(0));
         tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(u64::try_from(secs).unwrap_or(0))).await;
+            tokio::time::sleep_until(deadline).await;
             if me.inner.pause_gen.load(Ordering::SeqCst) == generation
                 && me.pause_end() == Some(end)
             {

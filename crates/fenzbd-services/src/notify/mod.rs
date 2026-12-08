@@ -256,7 +256,11 @@ impl Notifier {
     }
 
     /// Create a notifier with custom push-service URLs.
-    pub fn with_endpoints(config: ConfigSource, clock: Arc<dyn Clock>, endpoints: Endpoints) -> Self {
+    pub fn with_endpoints(
+        config: ConfigSource,
+        clock: Arc<dyn Clock>,
+        endpoints: Endpoints,
+    ) -> Self {
         Self {
             inner: Inner {
                 config,
@@ -303,7 +307,8 @@ impl Notifier {
         match event {
             Event::Startup => {
                 let msg = format!("SABnzbd {} started", util::SAB_VERSION);
-                self.notify(NotifyKind::Startup, "SABnzbd", &msg, None).await;
+                self.notify(NotifyKind::Startup, "SABnzbd", &msg, None)
+                    .await;
             }
             Event::Shutdown => {
                 self.notify(NotifyKind::Startup, "SABnzbd", "Shutting down", None)
@@ -385,11 +390,12 @@ impl Notifier {
         };
         recent.retain(|_, t| now - *t < 60);
         let key = format!("{}:{msg}", kind.key());
-        if recent.contains_key(&key) {
-            false
-        } else {
-            recent.insert(key, now);
-            true
+        match recent.entry(key) {
+            std::collections::hash_map::Entry::Occupied(_) => false,
+            std::collections::hash_map::Entry::Vacant(v) => {
+                v.insert(now);
+                true
+            }
         }
     }
 
@@ -399,7 +405,10 @@ impl Notifier {
     /// Failures are logged, never returned.
     pub async fn notify(&self, kind: NotifyKind, title: &str, msg: &str, cat: Option<&str>) {
         let cfg = self.inner.config.get();
-        tracing::info!("Sending notification: {title} - {msg} (type={}, job_cat={cat:?})", kind.key());
+        tracing::info!(
+            "Sending notification: {title} - {msg} (type={}, job_cat={cat:?})",
+            kind.key()
+        );
         for r in self.dispatch(&cfg, kind, title, msg, cat, false).await {
             if let Err(e) = r {
                 tracing::warn!("Notification failed: {e}");
@@ -514,7 +523,8 @@ impl Notifier {
         let ap = &cfg.apprise;
         if force || (ap.apprise_enable && check_cat(&ap.apprise_cats, cat)) {
             let enabled = force
-                || opt_int(cfg, "apprise", &format!("apprise_target_{key}_enable")).unwrap_or(0) != 0;
+                || opt_int(cfg, "apprise", &format!("apprise_target_{key}_enable")).unwrap_or(0)
+                    != 0;
             if enabled {
                 let target = if force {
                     String::new()
@@ -542,8 +552,7 @@ impl Notifier {
         let ns = &cfg.nscript;
         if (force || (ns.nscript_enable && check_cat(&ns.nscript_cats, cat)))
             && !ns.nscript_script.is_empty()
-            && (force
-                || opt_int(cfg, "nscript", &format!("nscript_prio_{key}")).unwrap_or(0) > 0)
+            && (force || opt_int(cfg, "nscript", &format!("nscript_prio_{key}")).unwrap_or(0) > 0)
         {
             let mut env = BTreeMap::new();
             env.insert("notification_type".to_owned(), key.to_owned());
@@ -582,7 +591,12 @@ impl Notifier {
         }
     }
 
-    async fn mail(&self, cfg: &Config, prefix: &str, vars: Vars) -> std::result::Result<String, String> {
+    async fn mail(
+        &self,
+        cfg: &Config,
+        prefix: &str,
+        vars: Vars,
+    ) -> std::result::Result<String, String> {
         let dir = cfg.misc.email_dir.as_path();
         let templates = if !dir.as_os_str().is_empty() && Path::new(dir).exists() {
             Templates::Dir(dir)
@@ -613,7 +627,11 @@ impl Notifier {
             .unwrap_or_default()
             .with_timezone(&chrono::Local);
         let res = self
-            .mail(&cfg, "email", endjob_vars(report, &local.format("%Y-%m-%d %H:%M:%S").to_string()))
+            .mail(
+                &cfg,
+                "email",
+                endjob_vars(report, &local.format("%Y-%m-%d %H:%M:%S").to_string()),
+            )
             .await;
         Some(res.unwrap_or_else(|e| {
             tracing::error!("{e}");
@@ -679,7 +697,11 @@ impl Notifier {
     ///
     /// # Errors
     /// [`Error::Notify`] with the user-facing reason.
-    pub async fn test(&self, kind: TestKind, overrides: &BTreeMap<String, String>) -> Result<String> {
+    pub async fn test(
+        &self,
+        kind: TestKind,
+        overrides: &BTreeMap<String, String>,
+    ) -> Result<String> {
         let stored = self.inner.config.get();
         let mut cfg = (*stored).clone();
         for (k, v) in overrides {
@@ -709,7 +731,10 @@ impl Notifier {
                     stages: vec![
                         ("Download".into(), vec!["Download all ok".into()]),
                         ("Repair".into(), vec!["All files correct".into()]),
-                        ("Unpack".into(), vec!["Unpacked 1 files/folders in 1 sec".into()]),
+                        (
+                            "Unpack".into(),
+                            vec!["Unpacked 1 files/folders in 1 sec".into()],
+                        ),
                     ],
                     script: "my_script".into(),
                     script_output: "Line 1\nLine 2\nLine 3\n".into(),
@@ -731,7 +756,9 @@ impl Notifier {
                 tracing::info!("Desktop notifications are not available on this build");
                 Ok(String::new())
             }
-            TestKind::Prowl if cfg.prowl.prowl_apikey.is_empty() => fail("Cannot send, missing required data"),
+            TestKind::Prowl if cfg.prowl.prowl_apikey.is_empty() => {
+                fail("Cannot send, missing required data")
+            }
             TestKind::Pushover
                 if cfg.pushover.pushover_token.is_empty()
                     || cfg.pushover.pushover_userkey.is_empty() =>
@@ -747,7 +774,10 @@ impl Notifier {
             TestKind::Nscript if cfg.nscript.nscript_script.is_empty() => {
                 fail("Cannot send, missing required data")
             }
-            TestKind::Prowl | TestKind::Pushover | TestKind::Pushbullet | TestKind::Apprise
+            TestKind::Prowl
+            | TestKind::Pushover
+            | TestKind::Pushbullet
+            | TestKind::Apprise
             | TestKind::Nscript => {
                 // Only the notifier under test must fire: build a config where the others
                 // have no credentials, then force-send.
@@ -807,7 +837,10 @@ fn endjob_vars(r: &EndJobReport, end_time: &str) -> Vars {
     v.insert("script_output".into(), r.script_output.clone().into());
     v.insert("script_ret".into(), Value::Int(r.script_ret));
     v.insert("cat".into(), r.cat.clone().unwrap_or_default().into());
-    v.insert("size".into(), format!("{}B", util::to_units(r.bytes)).into());
+    v.insert(
+        "size".into(),
+        format!("{}B", util::to_units(r.bytes)).into(),
+    );
     v.insert("end_time".into(), end_time.into());
     v
 }

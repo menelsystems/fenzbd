@@ -118,7 +118,8 @@ fn tokenize(src: &str) -> Vec<Tok> {
         let line_start = text.rfind('\n').map_or(0, |i| i + 1);
         let before_blank = text[line_start..].chars().all(|c| c == ' ' || c == '\t');
         let eol = tail.find('\n');
-        let after_blank = eol.map_or(tail, |i| &tail[..i])
+        let after_blank = eol
+            .map_or(tail, |i| &tail[..i])
             .chars()
             .all(|c| c == ' ' || c == '\t' || c == '\r');
         let is_slurp = body == "slurp";
@@ -161,7 +162,10 @@ fn find_then(body: &str) -> Option<usize> {
     None
 }
 
-fn parse(toks: &mut std::iter::Peekable<std::vec::IntoIter<Tok>>, until: &[&str]) -> (Vec<Node>, Option<String>) {
+fn parse(
+    toks: &mut std::iter::Peekable<std::vec::IntoIter<Tok>>,
+    until: &[&str],
+) -> (Vec<Node>, Option<String>) {
     let mut nodes = Vec::new();
     while let Some(t) = toks.next() {
         match t {
@@ -409,7 +413,9 @@ fn substitute(text: &str, vars: &Vars, locals: &Vars, out: &mut String) {
         } else {
             let n = rest
                 .char_indices()
-                .take_while(|(j, c)| c.is_alphabetic() || *c == '_' || (*j > 0 && c.is_ascii_digit()))
+                .take_while(|(j, c)| {
+                    c.is_alphabetic() || *c == '_' || (*j > 0 && c.is_ascii_digit())
+                })
                 .last()
                 .map_or(0, |(j, c)| j + c.len_utf8());
             (&rest[..n], n)
@@ -493,7 +499,10 @@ mod tests {
     #[test]
     fn substitution_and_comments() {
         let v = vars(&[("name", "Foo".into()), ("n", 3.into())]);
-        assert_eq!(render("## c\nHello $name!\nCost $5 ${n}x\n", &v), "Hello Foo!\nCost $5 3x\n");
+        assert_eq!(
+            render("## c\nHello $name!\nCost $5 ${n}x\n", &v),
+            "Hello Foo!\nCost $5 3x\n"
+        );
         assert_eq!(render("$missing|", &v), "|");
     }
 
@@ -511,7 +520,10 @@ mod tests {
         assert_eq!(render(t, &v), "job completed X");
         let t = "(<!--#if $msgid==\"\" then \"\" else \"(newzbin #\" + $msgid + \")\"#-->)";
         assert_eq!(render(t, &vars(&[("msgid", "".into())])), "()");
-        assert_eq!(render(t, &vars(&[("msgid", "12".into())])), "((newzbin #12))");
+        assert_eq!(
+            render(t, &vars(&[("msgid", "12".into())])),
+            "((newzbin #12))"
+        );
     }
 
     #[test]
@@ -553,7 +565,9 @@ mod tests {
         ]);
         let out = render(t, &v);
         assert!(out.starts_with("To: me@x\nFrom: sab@x\nDate: Mon, 6 Jan 2025 10:00:00 +0000\nSubject: SABnzbd failed to fetch an NZB\nX-priority: 5\nX-MS-priority: 5\n\nHi,\n"));
-        assert!(out.contains("retrieve the NZB from http://u/x.nzb.\nThe error message was: File not on server\n"));
+        assert!(out.contains(
+            "retrieve the NZB from http://u/x.nzb.\nThe error message was: File not on server\n"
+        ));
         assert!(out.ends_with("Bye\n"));
     }
 }

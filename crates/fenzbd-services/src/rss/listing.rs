@@ -142,7 +142,11 @@ fn make_item(cfg: &Config, it: &RssItem, now: i64) -> RssListItem {
         size: it.size,
         infourl: it.infourl.clone(),
         baselink: util::base_url(&it.url),
-        nzbname: if special { String::new() } else { it.title.clone() },
+        nzbname: if special {
+            String::new()
+        } else {
+            it.title.clone()
+        },
         size_units: if it.size > 0 {
             util::to_units(it.size)
         } else {

@@ -5,9 +5,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use base64::Engine as _;
+use lettre::address::Envelope;
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParametersBuilder};
-use lettre::address::Envelope;
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 
 use super::template::{self, Vars};
@@ -27,7 +27,10 @@ pub(crate) fn split_host(s: &str) -> (String, u16) {
     if let Some(rest) = s.strip_prefix('[')
         && let Some((host, tail)) = rest.split_once(']')
     {
-        let port = tail.strip_prefix(':').and_then(|p| p.parse().ok()).unwrap_or(25);
+        let port = tail
+            .strip_prefix(':')
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(25);
         return (host.to_owned(), port);
     }
     match s.rsplit_once(':') {
@@ -95,7 +98,11 @@ pub(crate) fn prepare_message(text: &str) -> Vec<u8> {
 }
 
 /// Send one prepared message to `recipient`. `Ok` carries sabnzbd's "Email succeeded".
-pub(crate) async fn send_email(smtp: &Smtp, recipient: &str, message: &str) -> Result<String, String> {
+pub(crate) async fn send_email(
+    smtp: &Smtp,
+    recipient: &str,
+    message: &str,
+) -> Result<String, String> {
     if message.trim_matches(['\n', '\r', '\t', ' ']).is_empty() {
         return Ok("Skipped empty message".to_owned());
     }
@@ -192,7 +199,10 @@ pub(crate) async fn send_with_template(
     vars.insert("from".into(), smtp.from.clone().into());
     vars.insert(
         "date".into(),
-        now_utc.format("%a, %-d %b %Y %H:%M:%S +0000").to_string().into(),
+        now_utc
+            .format("%a, %-d %b %Y %H:%M:%S +0000")
+            .to_string()
+            .into(),
     );
 
     let mut sources: Vec<String> = Vec::new();
@@ -204,9 +214,9 @@ pub(crate) async fn send_with_template(
                 .flatten()
                 .map(|e| e.path())
                 .filter(|p| {
-                    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                        n.starts_with(&pattern_prefix) && n.ends_with(".tmpl")
-                    })
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.starts_with(&pattern_prefix) && n.ends_with(".tmpl"))
                 })
                 .collect();
             files.sort();
@@ -240,8 +250,14 @@ mod tests {
 
     #[test]
     fn host_split() {
-        assert_eq!(split_host("mail.example.com"), ("mail.example.com".into(), 25));
-        assert_eq!(split_host("mail.example.com:587"), ("mail.example.com".into(), 587));
+        assert_eq!(
+            split_host("mail.example.com"),
+            ("mail.example.com".into(), 25)
+        );
+        assert_eq!(
+            split_host("mail.example.com:587"),
+            ("mail.example.com".into(), 587)
+        );
         assert_eq!(split_host(" [::1]:2525 "), ("::1".into(), 2525));
         assert_eq!(split_host("::1"), ("::1".into(), 25));
         assert_eq!(split_host("host:bad"), ("host".into(), 25));

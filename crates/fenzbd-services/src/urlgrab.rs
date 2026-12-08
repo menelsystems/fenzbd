@@ -168,8 +168,9 @@ impl UrlGrabber {
 
     fn requeue(&self, job: Job, after: Duration) {
         let tx = self.inner.tx.clone();
+        let deadline = tokio::time::Instant::now() + after;
         tokio::spawn(async move {
-            tokio::time::sleep(after).await;
+            tokio::time::sleep_until(deadline).await;
             let _ = tx.send(job);
         });
     }
@@ -330,11 +331,7 @@ fn unquote(s: &str) -> String {
 }
 
 fn looks_like_html(data: &[u8]) -> bool {
-    let head: Vec<u8> = data
-        .iter()
-        .take(2048)
-        .map(u8::to_ascii_lowercase)
-        .collect();
+    let head: Vec<u8> = data.iter().take(2048).map(u8::to_ascii_lowercase).collect();
     let has = |needle: &[u8]| head.windows(needle.len()).any(|w| w == needle);
     !has(b"<nzb") && (has(b"<html") || has(b"<!doctype html") || has(b"<body"))
 }
@@ -355,7 +352,9 @@ pub fn filename_from_content_disposition(value: &str) -> Option<String> {
             let enc = v.splitn(3, '\'').nth(2).unwrap_or(v);
             extended = Some(unquote(enc));
         } else if k == "filename" {
-            let v = v.strip_prefix('"').map_or(v, |s| s.strip_suffix('"').unwrap_or(s));
+            let v = v
+                .strip_prefix('"')
+                .map_or(v, |s| s.strip_suffix('"').unwrap_or(s));
             plain = Some(v.replace("\\\"", "\"").replace("\\\\", "\\"));
         }
     }
@@ -536,7 +535,9 @@ pub(crate) async fn fetch(
     }
     // Content-Disposition only names the file when X-DNZB-Name did not.
     if filename.is_none() {
-        filename = disposition.as_deref().and_then(filename_from_content_disposition);
+        filename = disposition
+            .as_deref()
+            .and_then(filename_from_content_disposition);
     }
     let final_url = resp.url().to_string();
 
@@ -599,8 +600,14 @@ mod tests {
             f("attachment; filename=jakub-httpie-0.4.1.tar.gz").as_deref(),
             Some("jakub-httpie-0.4.1.tar.gz")
         );
-        assert_eq!(f("attachment; filename=\"a b.nzb\"").as_deref(), Some("a b.nzb"));
-        assert_eq!(f("filename=\"semi;colon.nzb\"").as_deref(), Some("semi;colon.nzb"));
+        assert_eq!(
+            f("attachment; filename=\"a b.nzb\"").as_deref(),
+            Some("a b.nzb")
+        );
+        assert_eq!(
+            f("filename=\"semi;colon.nzb\"").as_deref(),
+            Some("semi;colon.nzb")
+        );
         assert_eq!(
             f("attachment; filename*=UTF-8''caf%C3%A9.nzb").as_deref(),
             Some("caf\u{e9}.nzb")
@@ -609,7 +616,10 @@ mod tests {
             f("attachment; filename=\"../../etc/passwd\"").as_deref(),
             Some("passwd")
         );
-        assert_eq!(f("attachment; filename=\".hidden.nzb\"").as_deref(), Some("hidden.nzb"));
+        assert_eq!(
+            f("attachment; filename=\".hidden.nzb\"").as_deref(),
+            Some("hidden.nzb")
+        );
         assert_eq!(f("attachment"), None);
         assert_eq!(f("attachment; filename=\"\""), None);
     }
@@ -636,7 +646,9 @@ mod tests {
 
     #[test]
     fn html_detection() {
-        assert!(looks_like_html(b"<!DOCTYPE html><html><body>login</body></html>"));
+        assert!(looks_like_html(
+            b"<!DOCTYPE html><html><body>login</body></html>"
+        ));
         assert!(!looks_like_html(b"<?xml version=\"1.0\"?><nzb></nzb>"));
         assert!(!looks_like_html(b"\x00\x01binary"));
     }

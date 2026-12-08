@@ -2,8 +2,6 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
-
 /// Program version used in `User-Agent` headers (`SABnzbd/<version>` keeps indexers that
 /// whitelist the string working).
 pub const SAB_VERSION: &str = "5.2.0";

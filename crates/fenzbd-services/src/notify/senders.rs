@@ -103,7 +103,10 @@ pub(crate) async fn pushover(
     }
     let res = http
         .post(endpoint)
-        .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(
+            reqwest::header::CONTENT_TYPE,
+            "application/x-www-form-urlencoded",
+        )
         .body(form(&fields))
         .send()
         .await;
@@ -196,7 +199,12 @@ pub(crate) fn parse_target(raw: &str) -> Result<Target, String> {
         s @ ("apprise" | "apprises") => {
             let http = if s == "apprises" { "https" } else { "http" };
             let u = url::Url::parse(&format!("{http}://{rest}")).map_err(|_| bad())?;
-            let segs: Vec<&str> = u.path().trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();
+            let segs: Vec<&str> = u
+                .path()
+                .trim_matches('/')
+                .split('/')
+                .filter(|s| !s.is_empty())
+                .collect();
             let (token, prefix) = segs.split_last().ok_or_else(bad)?;
             let mut base = u.clone();
             let mut path = prefix.join("/");
@@ -215,15 +223,15 @@ pub(crate) fn parse_target(raw: &str) -> Result<Target, String> {
     }
 }
 
-async fn post_json(http: &reqwest::Client, url: &str, body: &serde_json::Value) -> Result<(), String> {
+async fn post_json(
+    http: &reqwest::Client,
+    url: &str,
+    body: &serde_json::Value,
+) -> Result<(), String> {
     // Basic credentials in the URL are sent as an Authorization header.
     let (clean, auth) = match url::Url::parse(url) {
         Ok(mut u) if !u.username().is_empty() => {
-            let a = format!(
-                "{}:{}",
-                u.username(),
-                u.password().unwrap_or_default()
-            );
+            let a = format!("{}:{}", u.username(), u.password().unwrap_or_default());
             let _ = u.set_username("");
             let _ = u.set_password(None);
             (u.to_string(), Some(a))
@@ -238,7 +246,10 @@ async fn post_json(http: &reqwest::Client, url: &str, body: &serde_json::Value) 
         use base64::Engine as _;
         req = req.header(
             reqwest::header::AUTHORIZATION,
-            format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(a)),
+            format!(
+                "Basic {}",
+                base64::engine::general_purpose::STANDARD.encode(a)
+            ),
         );
     }
     match req.send().await {
@@ -335,7 +346,10 @@ pub(crate) async fn nscript(
     };
     match tokio::time::timeout(Duration::from_secs(300), run).await {
         Ok(Ok((0, output))) => {
-            tracing::info!("Successfully executed notification script {}", path.display());
+            tracing::info!(
+                "Successfully executed notification script {}",
+                path.display()
+            );
             tracing::debug!("Script output: {output}");
             Ok(())
         }
