@@ -2,7 +2,12 @@
 //! JSON shape (field names and value types) and the XML rendering, run against `FakeBackend`.
 //! `every_call_has_a_contract_case` fails when a mode lacks a case, and
 //! `call_table_matches_spec` cross-checks the call table against the spec text.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::redundant_clone,
+    clippy::needless_pass_by_value
+)]
 
 mod common;
 
@@ -67,7 +72,9 @@ struct Node {
 }
 
 fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
 }
 
 fn parse_xml(doc: &str) -> Node {
@@ -95,7 +102,11 @@ fn parse_xml(doc: &str) -> Node {
             let end = rest.find('<').unwrap_or(rest.len());
             let text = &rest[..end];
             if !text.trim_matches('\n').is_empty() || stack.last().unwrap().children.is_empty() {
-                stack.last_mut().unwrap().text.push_str(&unescape(text.trim_matches('\n')));
+                stack
+                    .last_mut()
+                    .unwrap()
+                    .text
+                    .push_str(&unescape(text.trim_matches('\n')));
             }
             rest = &rest[end..];
         }
@@ -167,7 +178,13 @@ struct Case {
     xml_root: Option<&'static str>,
 }
 
-fn case(mode: &'static str, name: &'static str, query: &str, shape: Value, root: Option<&'static str>) -> Case {
+fn case(
+    mode: &'static str,
+    name: &'static str,
+    query: &str,
+    shape: Value,
+    root: Option<&'static str>,
+) -> Case {
     Case {
         mode,
         name,
@@ -223,65 +240,238 @@ fn cases() -> Vec<Case> {
     let ids = json!({"status": "b", "nzo_ids": ["s"]});
     let value_obj = json!({"result": "b", "message": "s"});
     vec![
-        case("server_stats", "", "mode=server_stats",
-            json!({"total": "i", "month": "i", "week": "i", "day": "i", "servers": "o"}), None),
-        case("get_config", "", "mode=get_config", json!({"config": "o"}), Some("config")),
-        case("set_config", "", "mode=set_config&section=misc&keyword=language&value=nl",
-            json!({"config": {"misc": {"language": "s"}}}), Some("config")),
-        okc("set_config_default", "", "mode=set_config_default&keyword=language"),
-        okc("del_config", "", "mode=del_config&section=categories&keyword=nope"),
-        case("translate", "", "mode=translate&value=abc", json!({"value": "s"}), Some("value")),
-        case("addfile", "", "mode=addfile&name=x", json!({"status": "b", "error": "s"}), None),
-        case("retry", "", "mode=retry&value=SABnzbd_nzo_failed01",
-            json!({"status": "b", "nzo_id": "s"}), None),
-        case("cancel_pp", "", "mode=cancel_pp&value=SABnzbd_nzo_pp000001", ids.clone(), None),
-        case("addlocalfile", "", "mode=addlocalfile&name={NZB}", ids.clone(), None),
-        case("switch", "", &format!("mode=switch&value={A}&value2=1"),
-            json!({"result": {"position": "i", "priority": "i"}}), Some("result")),
-        case("change_cat", "", &format!("mode=change_cat&value={A}&value2=movies"),
-            json!({"status": "b"}), Some("status")),
-        case("change_script", "", &format!("mode=change_script&value={A}&value2=notify.py"),
-            json!({"status": "b"}), Some("status")),
-        case("change_opts", "", &format!("mode=change_opts&value={A}&value2=2"),
-            json!({"status": "b"}), Some("status")),
-        case("fullstatus", "", "mode=fullstatus", json!({"status": "o"}), Some("status")),
-        case("get_files", "", &format!("mode=get_files&value={A}"), json!({"files": ["o"]}), Some("files")),
-        case("move_nzf_bulk", "", &format!("mode=move_nzf_bulk&name=top&value={A}&nzf_ids=x,y"),
-            json!({"status": "b", "nzf_ids": ["s"]}), None),
-        case("addurl", "", "mode=addurl&name=http://example.com/a.nzb", ids.clone(), None),
+        case(
+            "server_stats",
+            "",
+            "mode=server_stats",
+            json!({"total": "i", "month": "i", "week": "i", "day": "i", "servers": "o"}),
+            None,
+        ),
+        case(
+            "get_config",
+            "",
+            "mode=get_config",
+            json!({"config": "o"}),
+            Some("config"),
+        ),
+        case(
+            "set_config",
+            "",
+            "mode=set_config&section=misc&keyword=language&value=nl",
+            json!({"config": {"misc": {"language": "s"}}}),
+            Some("config"),
+        ),
+        okc(
+            "set_config_default",
+            "",
+            "mode=set_config_default&keyword=language",
+        ),
+        okc(
+            "del_config",
+            "",
+            "mode=del_config&section=categories&keyword=nope",
+        ),
+        case(
+            "translate",
+            "",
+            "mode=translate&value=abc",
+            json!({"value": "s"}),
+            Some("value"),
+        ),
+        case(
+            "addfile",
+            "",
+            "mode=addfile&name=x",
+            json!({"status": "b", "error": "s"}),
+            None,
+        ),
+        case(
+            "retry",
+            "",
+            "mode=retry&value=SABnzbd_nzo_failed01",
+            json!({"status": "b", "nzo_id": "s"}),
+            None,
+        ),
+        case(
+            "cancel_pp",
+            "",
+            "mode=cancel_pp&value=SABnzbd_nzo_pp000001",
+            ids.clone(),
+            None,
+        ),
+        case(
+            "addlocalfile",
+            "",
+            "mode=addlocalfile&name={NZB}",
+            ids.clone(),
+            None,
+        ),
+        case(
+            "switch",
+            "",
+            &format!("mode=switch&value={A}&value2=1"),
+            json!({"result": {"position": "i", "priority": "i"}}),
+            Some("result"),
+        ),
+        case(
+            "change_cat",
+            "",
+            &format!("mode=change_cat&value={A}&value2=movies"),
+            json!({"status": "b"}),
+            Some("status"),
+        ),
+        case(
+            "change_script",
+            "",
+            &format!("mode=change_script&value={A}&value2=notify.py"),
+            json!({"status": "b"}),
+            Some("status"),
+        ),
+        case(
+            "change_opts",
+            "",
+            &format!("mode=change_opts&value={A}&value2=2"),
+            json!({"status": "b"}),
+            Some("status"),
+        ),
+        case(
+            "fullstatus",
+            "",
+            "mode=fullstatus",
+            json!({"status": "o"}),
+            Some("status"),
+        ),
+        case(
+            "get_files",
+            "",
+            &format!("mode=get_files&value={A}"),
+            json!({"files": ["o"]}),
+            Some("files"),
+        ),
+        case(
+            "move_nzf_bulk",
+            "",
+            &format!("mode=move_nzf_bulk&name=top&value={A}&nzf_ids=x,y"),
+            json!({"status": "b", "nzf_ids": ["s"]}),
+            None,
+        ),
+        case(
+            "addurl",
+            "",
+            "mode=addurl&name=http://example.com/a.nzb",
+            ids.clone(),
+            None,
+        ),
         okc("pause", "", "mode=pause"),
         okc("resume", "", "mode=resume"),
         okc("shutdown", "", "mode=shutdown"),
-        case("warnings", "", "mode=warnings",
-            json!({"warnings": [{"type": "s", "text": "s", "time": "i", "origin": "s"}]}), Some("warnings")),
+        case(
+            "warnings",
+            "",
+            "mode=warnings",
+            json!({"warnings": [{"type": "s", "text": "s", "time": "i", "origin": "s"}]}),
+            Some("warnings"),
+        ),
         case("showlog", "", "mode=showlog", json!("?"), None),
-        case("scriptlog", "", "mode=scriptlog&value=SABnzbd_nzo_done0001", json!("?"), None),
-        case("sessions", "", "mode=sessions", json!({"sessions": ["o"]}), Some("sessions")),
-        case("sessions", "delete", "mode=sessions&name=delete&value=0123456789abcdef",
-            json!({"status": "b", "error": "s"}), None),
+        case(
+            "scriptlog",
+            "",
+            "mode=scriptlog&value=SABnzbd_nzo_done0001",
+            json!("?"),
+            None,
+        ),
+        case(
+            "sessions",
+            "",
+            "mode=sessions",
+            json!({"sessions": ["o"]}),
+            Some("sessions"),
+        ),
+        case(
+            "sessions",
+            "delete",
+            "mode=sessions&name=delete&value=0123456789abcdef",
+            json!({"status": "b", "error": "s"}),
+            None,
+        ),
         okc("sessions", "delete_all", "mode=sessions&name=delete_all"),
-        case("get_cats", "", "mode=get_cats", json!({"categories": ["s"]}), Some("categories")),
-        case("get_scripts", "", "mode=get_scripts", json!({"scripts": ["s"]}), Some("scripts")),
-        case("version", "", "mode=version", json!({"version": "s"}), Some("version")),
-        case("auth", "", "mode=auth&key=x", json!({"auth": "s"}), Some("auth")),
+        case(
+            "get_cats",
+            "",
+            "mode=get_cats",
+            json!({"categories": ["s"]}),
+            Some("categories"),
+        ),
+        case(
+            "get_scripts",
+            "",
+            "mode=get_scripts",
+            json!({"scripts": ["s"]}),
+            Some("scripts"),
+        ),
+        case(
+            "version",
+            "",
+            "mode=version",
+            json!({"version": "s"}),
+            Some("version"),
+        ),
+        case(
+            "auth",
+            "",
+            "mode=auth&key=x",
+            json!({"auth": "s"}),
+            Some("auth"),
+        ),
         okc("restart", "", "mode=restart"),
         okc("restart_repair", "", "mode=restart_repair"),
         okc("disconnect", "", "mode=disconnect"),
-        case("gc_stats", "", "mode=gc_stats", json!({"value": ["s"]}), Some("value")),
-        case("eval_sort", "", "mode=eval_sort&sort_string=%25t&job_name=Job",
-            json!({"result": "s"}), Some("result")),
+        case(
+            "gc_stats",
+            "",
+            "mode=gc_stats",
+            json!({"value": ["s"]}),
+            Some("value"),
+        ),
+        case(
+            "eval_sort",
+            "",
+            "mode=eval_sort&sort_string=%25t&job_name=Job",
+            json!({"result": "s"}),
+            Some("result"),
+        ),
         okc("watched_now", "", "mode=watched_now"),
         okc("resume_pp", "", "mode=resume_pp"),
         okc("pause_pp", "", "mode=pause_pp"),
         okc("rss_now", "", "mode=rss_now"),
-        case("nzbsearch", "", "mode=nzbsearch&search=x",
+        case(
+            "nzbsearch",
+            "",
+            "mode=nzbsearch&search=x",
             json!({"nzbsearch": {"query": "s", "results": ["o"], "total": "i", "total_available": "i"}}),
-            Some("nzbsearch")),
-        case("nzbsearch", "caps", "mode=nzbsearch&name=caps",
-            json!({"nzbsearch": {"categories": ["s"], "indexers": ["s"]}}), Some("nzbsearch")),
-        case("browse", "", "mode=browse&name={TMP}",
-            json!({"paths": [{"name": "s", "path": "s", "dir": "b"}]}), Some("paths")),
-        case("retry_all", "", "mode=retry_all", json!({"status": ["s|n"]}), Some("status")),
+            Some("nzbsearch"),
+        ),
+        case(
+            "nzbsearch",
+            "caps",
+            "mode=nzbsearch&name=caps",
+            json!({"nzbsearch": {"categories": ["s"], "indexers": ["s"]}}),
+            Some("nzbsearch"),
+        ),
+        case(
+            "browse",
+            "",
+            "mode=browse&name={TMP}",
+            json!({"paths": [{"name": "s", "path": "s", "dir": "b"}]}),
+            Some("paths"),
+        ),
+        case(
+            "retry_all",
+            "",
+            "mode=retry_all",
+            json!({"status": ["s|n"]}),
+            Some("status"),
+        ),
         okc("reset_quota", "", "mode=reset_quota"),
         okc("test_email", "", "mode=test_email"),
         okc("test_windows", "", "mode=test_windows"),
@@ -290,52 +480,185 @@ fn cases() -> Vec<Case> {
         okc("test_pushover", "", "mode=test_pushover"),
         okc("test_pushbullet", "", "mode=test_pushbullet"),
         okc("test_apprise", "", "mode=test_apprise"),
-        case("test_prowl", "", "mode=test_prowl", json!({"status": "b", "error": "s"}), None),
+        case(
+            "test_prowl",
+            "",
+            "mode=test_prowl",
+            json!({"status": "b", "error": "s"}),
+            None,
+        ),
         okc("test_nscript", "", "mode=test_nscript"),
-        case("queue", "", "mode=queue",
+        case(
+            "queue",
+            "",
+            "mode=queue",
             json!({"queue": merge(header_keys(), json!({
                 "kbpersec": "s", "speed": "s", "mbleft": "s", "mb": "s", "sizeleft": "s", "size": "s",
                 "noofslots_total": "i", "status": "s", "timeleft": "s", "noofslots": "i",
                 "start": "i", "limit": "i", "finish": "i", "slots": [queue_slot()]}))}),
-            Some("queue")),
-        case("queue", "delete", &format!("mode=queue&name=delete&value={A}"), ids.clone(), None),
-        case("queue", "delete_nzf", &format!("mode=queue&name=delete_nzf&value={A}&value2=x"),
-            json!({"status": "b", "nzf_ids": ["s"]}), None),
-        case("queue", "rename", &format!("mode=queue&name=rename&value={A}&value2=New"), ok_status.clone(), None),
-        okc("queue", "change_complete_action", "mode=queue&name=change_complete_action&value=shutdown_pc"),
+            Some("queue"),
+        ),
+        case(
+            "queue",
+            "delete",
+            &format!("mode=queue&name=delete&value={A}"),
+            ids.clone(),
+            None,
+        ),
+        case(
+            "queue",
+            "delete_nzf",
+            &format!("mode=queue&name=delete_nzf&value={A}&value2=x"),
+            json!({"status": "b", "nzf_ids": ["s"]}),
+            None,
+        ),
+        case(
+            "queue",
+            "rename",
+            &format!("mode=queue&name=rename&value={A}&value2=New"),
+            ok_status.clone(),
+            None,
+        ),
+        okc(
+            "queue",
+            "change_complete_action",
+            "mode=queue&name=change_complete_action&value=shutdown_pc",
+        ),
         case("queue", "purge", "mode=queue&name=purge", ids.clone(), None),
-        case("queue", "pause", &format!("mode=queue&name=pause&value={A}"), ids.clone(), None),
-        case("queue", "resume", &format!("mode=queue&name=resume&value={A}"), ids.clone(), None),
-        case("queue", "priority", &format!("mode=queue&name=priority&value={A}&value2=2"),
-            json!({"position": "i"}), Some("position")),
+        case(
+            "queue",
+            "pause",
+            &format!("mode=queue&name=pause&value={A}"),
+            ids.clone(),
+            None,
+        ),
+        case(
+            "queue",
+            "resume",
+            &format!("mode=queue&name=resume&value={A}"),
+            ids.clone(),
+            None,
+        ),
+        case(
+            "queue",
+            "priority",
+            &format!("mode=queue&name=priority&value={A}&value2=2"),
+            json!({"position": "i"}),
+            Some("position"),
+        ),
         okc("queue", "sort", "mode=queue&name=sort&sort=name&dir=asc"),
-        case("history", "", "mode=history",
+        case(
+            "history",
+            "",
+            "mode=history",
             json!({"history": {
                 "total_size": "s", "month_size": "s", "week_size": "s", "day_size": "s",
                 "slots": [history_slot()], "ppslots": "i", "noofslots": "i",
                 "last_history_update": "i", "version": "s"}}),
-            Some("history")),
-        okc("history", "delete", "mode=history&name=delete&value=SABnzbd_nzo_done0001"),
-        okc("history", "mark_as_completed", "mode=history&name=mark_as_completed&value=SABnzbd_nzo_done0001"),
-        case("status", "", "mode=status", json!({"status": "o"}), Some("status")),
-        okc("status", "unblock_server", "mode=status&name=unblock_server&value=s"),
-        okc("status", "delete_orphan", "mode=status&name=delete_orphan&value=orphan1"),
-        okc("status", "delete_all_orphan", "mode=status&name=delete_all_orphan"),
-        okc("status", "add_orphan", "mode=status&name=add_orphan&value=orphan1"),
-        okc("status", "add_all_orphan", "mode=status&name=add_all_orphan"),
-        case("config", "", "mode=config", json!({"status": "b", "error": "s"}), None),
-        okc("config", "speedlimit", "mode=config&name=speedlimit&value=50"),
+            Some("history"),
+        ),
+        okc(
+            "history",
+            "delete",
+            "mode=history&name=delete&value=SABnzbd_nzo_done0001",
+        ),
+        okc(
+            "history",
+            "mark_as_completed",
+            "mode=history&name=mark_as_completed&value=SABnzbd_nzo_done0001",
+        ),
+        case(
+            "status",
+            "",
+            "mode=status",
+            json!({"status": "o"}),
+            Some("status"),
+        ),
+        okc(
+            "status",
+            "unblock_server",
+            "mode=status&name=unblock_server&value=s",
+        ),
+        okc(
+            "status",
+            "delete_orphan",
+            "mode=status&name=delete_orphan&value=orphan1",
+        ),
+        okc(
+            "status",
+            "delete_all_orphan",
+            "mode=status&name=delete_all_orphan",
+        ),
+        okc(
+            "status",
+            "add_orphan",
+            "mode=status&name=add_orphan&value=orphan1",
+        ),
+        okc(
+            "status",
+            "add_all_orphan",
+            "mode=status&name=add_all_orphan",
+        ),
+        case(
+            "config",
+            "",
+            "mode=config",
+            json!({"status": "b", "error": "s"}),
+            None,
+        ),
+        okc(
+            "config",
+            "speedlimit",
+            "mode=config&name=speedlimit&value=50",
+        ),
         okc("config", "set_pause", "mode=config&name=set_pause&value=5"),
-        case("config", "set_apikey", "mode=config&name=set_apikey", json!({"apikey": "s"}), Some("apikey")),
-        case("config", "set_nzbkey", "mode=config&name=set_nzbkey", json!({"nzbkey": "s"}), Some("nzbkey")),
-        case("config", "regenerate_certs", "mode=config&name=regenerate_certs", json!({"value": "b"}), Some("value")),
-        case("config", "test_server", "mode=config&name=test_server&host=h&connections=2",
-            json!({"value": value_obj.clone()}), Some("value")),
-        case("config", "test_indexer", "mode=config&name=test_indexer&host=h",
-            json!({"value": value_obj.clone()}), Some("value")),
-        case("config", "create_backup", "mode=config&name=create_backup",
-            json!({"value": value_obj}), Some("value")),
-        okc("config", "purge_log_files", "mode=config&name=purge_log_files"),
+        case(
+            "config",
+            "set_apikey",
+            "mode=config&name=set_apikey",
+            json!({"apikey": "s"}),
+            Some("apikey"),
+        ),
+        case(
+            "config",
+            "set_nzbkey",
+            "mode=config&name=set_nzbkey",
+            json!({"nzbkey": "s"}),
+            Some("nzbkey"),
+        ),
+        case(
+            "config",
+            "regenerate_certs",
+            "mode=config&name=regenerate_certs",
+            json!({"value": "b"}),
+            Some("value"),
+        ),
+        case(
+            "config",
+            "test_server",
+            "mode=config&name=test_server&host=h&connections=2",
+            json!({"value": value_obj.clone()}),
+            Some("value"),
+        ),
+        case(
+            "config",
+            "test_indexer",
+            "mode=config&name=test_indexer&host=h",
+            json!({"value": value_obj.clone()}),
+            Some("value"),
+        ),
+        case(
+            "config",
+            "create_backup",
+            "mode=config&name=create_backup",
+            json!({"value": value_obj}),
+            Some("value"),
+        ),
+        okc(
+            "config",
+            "purge_log_files",
+            "mode=config&name=purge_log_files",
+        ),
     ]
 }
 
@@ -349,7 +672,8 @@ async fn every_call_has_a_contract_case() {
     let cs = cases();
     for spec in CALLS {
         assert!(
-            cs.iter().any(|c| c.mode == spec.mode && c.name == spec.name),
+            cs.iter()
+                .any(|c| c.mode == spec.mode && c.name == spec.name),
             "no contract case for mode={} name={}",
             spec.mode,
             spec.name
@@ -373,8 +697,19 @@ async fn json_shapes_for_every_call() {
             continue;
         }
         let r = h.api(&format!("{}&output=json", c.query)).await;
-        assert_eq!(r.status, StatusCode::OK, "{}/{}: {}", c.mode, c.name, r.body);
-        assert!(r.header("content-type").starts_with("application/json"), "{}", c.mode);
+        assert_eq!(
+            r.status,
+            StatusCode::OK,
+            "{}/{}: {}",
+            c.mode,
+            c.name,
+            r.body
+        );
+        assert!(
+            r.header("content-type").starts_with("application/json"),
+            "{}",
+            c.mode
+        );
         assert_eq!(r.header("cache-control"), "no-store");
         assert_eq!(r.header("pragma"), "no-cache");
         assert_eq!(r.header("access-control-allow-origin"), "*");
@@ -408,8 +743,16 @@ async fn xml_rendering_for_every_call() {
         let json = jh.api(&format!("{}&output=json", c.query)).await.json();
         let r = h.api(&format!("{}&output=xml", c.query)).await;
         assert_eq!(r.status, StatusCode::OK, "{}/{}", c.mode, c.name);
-        assert!(r.header("content-type").starts_with("text/xml"), "{}", c.mode);
-        assert!(r.body.ends_with("\n\n") || r.body.ends_with("</result>\n\n") || r.body.ends_with(">\n\n"));
+        assert!(
+            r.header("content-type").starts_with("text/xml"),
+            "{}",
+            c.mode
+        );
+        assert!(
+            r.body.ends_with("\n\n")
+                || r.body.ends_with("</result>\n\n")
+                || r.body.ends_with(">\n\n")
+        );
         let root = parse_xml(&r.body);
         let label = format!("{}/{}", c.mode, c.name);
         let lenient = matches!(c.name, "set_apikey" | "set_nzbkey") || c.mode == "browse";
@@ -431,7 +774,10 @@ async fn raw_modes() {
     let h = Harness::new();
     let r = h.api("mode=showlog").await;
     assert_eq!(r.status, StatusCode::OK);
-    assert!(r.header("content-type").starts_with("application/x-download"));
+    assert!(
+        r.header("content-type")
+            .starts_with("application/x-download")
+    );
     assert_eq!(
         r.header("content-disposition"),
         "attachment;filename=\"sabnzbd.log\""
@@ -440,13 +786,19 @@ async fn raw_modes() {
     let r = h.api("mode=scriptlog&value=SABnzbd_nzo_done0001").await;
     assert!(r.header("content-type").starts_with("text/plain"));
     let j = h.api_json("mode=scriptlog").await;
-    assert_eq!(j, json!({"status": false, "error": "expects one parameter"}));
+    assert_eq!(
+        j,
+        json!({"status": false, "error": "expects one parameter"})
+    );
 }
 
 #[tokio::test]
 async fn call_table_matches_spec() {
-    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/spec/api.md"))
-        .expect("spec");
+    let spec = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/spec/api.md"
+    ))
+    .expect("spec");
     let mut tokens = std::collections::BTreeSet::new();
     let mut in_table = false;
     for line in spec.lines() {
@@ -470,23 +822,37 @@ async fn call_table_matches_spec() {
     let known: std::collections::BTreeSet<String> = CALLS
         .iter()
         .flat_map(|s| [s.mode.to_owned(), s.name.to_owned()])
-        .chain(
-            ["all", "names", "no", "name", "empty"]
-                .map(str::to_owned),
-        )
+        .chain(["all", "names", "no", "name", "empty"].map(str::to_owned))
         .collect();
     for t in tokens.iter().filter(|t| *t != "delete") {
-        assert!(known.contains(t), "spec mentions `{t}` which is not in the call table");
+        assert!(
+            known.contains(t),
+            "spec mentions `{t}` which is not in the call table"
+        );
     }
     // ... and every mode in the table is in the spec.
     for s in CALLS {
-        assert!(tokens.contains(s.mode), "{} missing from spec table", s.mode);
+        assert!(
+            tokens.contains(s.mode),
+            "{} missing from spec table",
+            s.mode
+        );
         if !s.name.is_empty() && matches!(s.mode, "config" | "nzbsearch") {
-            assert!(tokens.contains(s.name), "{} missing from spec table", s.name);
+            assert!(
+                tokens.contains(s.name),
+                "{} missing from spec table",
+                s.name
+            );
         }
     }
     // levels
-    for (mode, name, level) in [("addurl", "", 1), ("queue", "", 2), ("get_config", "", 3), ("config", "set_apikey", 3), ("nzbsearch", "caps", 2)] {
+    for (mode, name, level) in [
+        ("addurl", "", 1),
+        ("queue", "", 2),
+        ("get_config", "", 3),
+        ("config", "set_apikey", 3),
+        ("nzbsearch", "caps", 2),
+    ] {
         assert_eq!(fenzbd_api::modes::resolve(mode, name).level, level);
     }
 }
@@ -553,7 +919,10 @@ async fn queue_xml_matches_spec_example() {
     assert!(r.body.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<queue><version>4.5.0</version>\n<paused>False</paused>\n"));
     assert!(r.body.contains("<status>Idle</status>\n<timeleft>0:00:00</timeleft>\n<noofslots>0</noofslots>\n<start>0</start>\n<limit>0</limit>\n<finish>0</finish>\n<slots></slots>\n</queue>\n\n"));
     assert!(r.body.contains("<finishaction></finishaction>"));
-    assert!(r.body.contains("<sizeleft>0 B</sizeleft>\n<size>0 B</size>\n"));
+    assert!(
+        r.body
+            .contains("<sizeleft>0 B</sizeleft>\n<size>0 B</size>\n")
+    );
 }
 
 #[tokio::test]
@@ -585,16 +954,21 @@ async fn history_values() {
     let j = h.api_json("mode=history&search=Finished&limit=5").await;
     assert_eq!(j["history"]["slots"].as_array().unwrap().len(), 1);
     // delete archives by default, archive=0 deletes
-    h.api_json("mode=history&name=delete&value=SABnzbd_nzo_done0001").await;
+    h.api_json("mode=history&name=delete&value=SABnzbd_nzo_done0001")
+        .await;
     let j = h.api_json("mode=history").await;
     assert_eq!(j["history"]["slots"].as_array().unwrap().len(), 1);
     let j = h.api_json("mode=history&archive=1").await;
     assert_eq!(j["history"]["slots"].as_array().unwrap().len(), 1);
-    h.api_json("mode=history&name=delete&value=SABnzbd_nzo_done0001&archive=0").await;
+    h.api_json("mode=history&name=delete&value=SABnzbd_nzo_done0001&archive=0")
+        .await;
     let j = h.api_json("mode=history&archive=1").await;
     assert_eq!(j["history"]["slots"].as_array().unwrap().len(), 0);
     let j = h.api_json("mode=history&name=delete").await;
-    assert_eq!(j, json!({"status": false, "error": "expects one parameter"}));
+    assert_eq!(
+        j,
+        json!({"status": false, "error": "expects one parameter"})
+    );
 }
 
 #[tokio::test]
@@ -603,25 +977,88 @@ async fn status_has_every_spec_field() {
     let s = &h.api_json("mode=fullstatus").await["status"];
     let keys: Vec<&str> = s.as_object().unwrap().keys().map(String::as_str).collect();
     for k in [
-        "version", "paused", "pause_int", "paused_all", "diskspace1", "diskspace2",
-        "diskspacetotal1", "diskspacetotal2", "speedlimit", "speedlimit_abs", "have_warnings",
-        "finishaction", "quota", "have_quota", "left_quota", "cache_art", "cache_size", "logfile",
-        "weblogfile", "webdir", "loglevel", "folders", "configfn", "warnings", "uptime",
-        "color_scheme", "confighelpuri", "pid", "active_lang", "rtl", "my_lcldata", "my_home",
-        "url_base", "windows", "macos", "power_options", "pp_pause_event", "new_release",
-        "new_rel_url", "cache_buster", "delayed_assembler", "loadavg", "pystone", "downloaddir",
-        "downloaddirspeed", "completedir", "completedirspeed", "internetbandwidth",
-        "active_socks5_proxy", "localipv4", "publicipv4", "ipv6", "dnslookup", "servers",
+        "version",
+        "paused",
+        "pause_int",
+        "paused_all",
+        "diskspace1",
+        "diskspace2",
+        "diskspacetotal1",
+        "diskspacetotal2",
+        "speedlimit",
+        "speedlimit_abs",
+        "have_warnings",
+        "finishaction",
+        "quota",
+        "have_quota",
+        "left_quota",
+        "cache_art",
+        "cache_size",
+        "logfile",
+        "weblogfile",
+        "webdir",
+        "loglevel",
+        "folders",
+        "configfn",
+        "warnings",
+        "uptime",
+        "color_scheme",
+        "confighelpuri",
+        "pid",
+        "active_lang",
+        "rtl",
+        "my_lcldata",
+        "my_home",
+        "url_base",
+        "windows",
+        "macos",
+        "power_options",
+        "pp_pause_event",
+        "new_release",
+        "new_rel_url",
+        "cache_buster",
+        "delayed_assembler",
+        "loadavg",
+        "pystone",
+        "downloaddir",
+        "downloaddirspeed",
+        "completedir",
+        "completedirspeed",
+        "internetbandwidth",
+        "active_socks5_proxy",
+        "localipv4",
+        "publicipv4",
+        "ipv6",
+        "dnslookup",
+        "servers",
     ] {
         assert!(keys.contains(&k), "status lacks {k}");
     }
     let srv = &s["servers"][0];
-    let skeys: Vec<&str> = srv.as_object().unwrap().keys().map(String::as_str).collect();
+    let skeys: Vec<&str> = srv
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     assert_eq!(
         skeys,
-        ["servername", "serveractive", "serveractiveconn", "servertotalconn", "serverconnections",
-         "serverssl", "serversslinfo", "serveripaddress", "servercanonname", "serverwarning",
-         "servererror", "serverpriority", "serveroptional", "serverbps"]
+        [
+            "servername",
+            "serveractive",
+            "serveractiveconn",
+            "servertotalconn",
+            "serverconnections",
+            "serverssl",
+            "serversslinfo",
+            "serveripaddress",
+            "servercanonname",
+            "serverwarning",
+            "servererror",
+            "serverpriority",
+            "serveroptional",
+            "serverbps"
+        ]
     );
     assert_eq!(srv["servercanonname"], Value::Null);
     assert_eq!(srv["serverbps"], "1.0 M");
@@ -639,58 +1076,143 @@ async fn files_and_misc_values() {
     assert_eq!(f0["age"], "2h");
     assert_eq!(f0["mb"], "1.00");
     assert_eq!(f["files"][1]["set"], "b");
-    assert_eq!(h.api_json("mode=get_files&value=nope").await, json!({"files": []}));
+    assert_eq!(
+        h.api_json("mode=get_files&value=nope").await,
+        json!({"files": []})
+    );
     assert_eq!(
         h.api_json("mode=get_files").await,
         json!({"status": false, "error": "expects one parameter"})
     );
-    assert_eq!(h.api_json("mode=get_scripts").await, json!({"scripts": ["None", "Another.sh", "notify.py"]}));
-    assert_eq!(h.api_json("mode=get_cats").await, json!({"categories": ["*", "movies", "tv", "audio", "software"]}));
-    assert_eq!(h.api_json("mode=version").await, json!({"version": "4.5.0"}));
-    assert_eq!(h.api_json("mode=warnings&name=clear").await, json!({"status": true}));
+    assert_eq!(
+        h.api_json("mode=get_scripts").await,
+        json!({"scripts": ["None", "Another.sh", "notify.py"]})
+    );
+    assert_eq!(
+        h.api_json("mode=get_cats").await,
+        json!({"categories": ["*", "movies", "tv", "audio", "software"]})
+    );
+    assert_eq!(
+        h.api_json("mode=version").await,
+        json!({"version": "4.5.0"})
+    );
+    assert_eq!(
+        h.api_json("mode=warnings&name=clear").await,
+        json!({"status": true})
+    );
     assert_eq!(h.api_json("mode=warnings").await, json!({"warnings": []}));
-    assert_eq!(h.api_json("mode=warnings&name=bogus").await["error"], "not implemented");
-    assert_eq!(h.api_json("mode=nosuchmode").await, json!({"status": false, "error": "not implemented"}));
+    assert_eq!(
+        h.api_json("mode=warnings&name=bogus").await["error"],
+        "not implemented"
+    );
+    assert_eq!(
+        h.api_json("mode=nosuchmode").await,
+        json!({"status": false, "error": "not implemented"})
+    );
     assert_eq!(h.api_json("mode=").await["error"], "not implemented");
-    assert_eq!(h.api_json("mode=config&name=bogus").await["error"], "not implemented");
+    assert_eq!(
+        h.api_json("mode=config&name=bogus").await["error"],
+        "not implemented"
+    );
 }
 
 #[tokio::test]
 async fn error_messages() {
     let h = Harness::new();
     let e = |v: Value| v["error"].as_str().unwrap_or("").to_owned();
-    assert_eq!(e(h.api_json("mode=queue&name=delete").await), "expects one parameter");
-    assert_eq!(e(h.api_json("mode=queue&name=delete_nzf&value=a").await), "expects two parameters");
-    assert_eq!(e(h.api_json("mode=queue&name=rename&value=a").await), "expects two parameters");
-    assert_eq!(e(h.api_json("mode=queue&name=priority&value=a&value2=x").await), "expects integer value");
-    assert_eq!(e(h.api_json("mode=queue&name=priority&value=a").await), "expects two parameters");
-    assert_eq!(e(h.api_json("mode=queue&name=sort").await), "expects two parameters");
-    assert_eq!(e(h.api_json("mode=switch&value=a").await), "expects two parameters");
-    assert_eq!(e(h.api_json("mode=change_cat&value=a").await), "expects one parameter");
-    assert_eq!(e(h.api_json("mode=change_opts&value=a&value2=-1").await), "item does not exist");
-    assert_eq!(e(h.api_json("mode=retry&value=nope").await), "item does not exist");
-    assert_eq!(e(h.api_json("mode=cancel_pp&value=nope").await), "item does not exist");
+    assert_eq!(
+        e(h.api_json("mode=queue&name=delete").await),
+        "expects one parameter"
+    );
+    assert_eq!(
+        e(h.api_json("mode=queue&name=delete_nzf&value=a").await),
+        "expects two parameters"
+    );
+    assert_eq!(
+        e(h.api_json("mode=queue&name=rename&value=a").await),
+        "expects two parameters"
+    );
+    assert_eq!(
+        e(h.api_json("mode=queue&name=priority&value=a&value2=x")
+            .await),
+        "expects integer value"
+    );
+    assert_eq!(
+        e(h.api_json("mode=queue&name=priority&value=a").await),
+        "expects two parameters"
+    );
+    assert_eq!(
+        e(h.api_json("mode=queue&name=sort").await),
+        "expects two parameters"
+    );
+    assert_eq!(
+        e(h.api_json("mode=switch&value=a").await),
+        "expects two parameters"
+    );
+    assert_eq!(
+        e(h.api_json("mode=change_cat&value=a").await),
+        "expects one parameter"
+    );
+    assert_eq!(
+        e(h.api_json("mode=change_opts&value=a&value2=-1").await),
+        "item does not exist"
+    );
+    assert_eq!(
+        e(h.api_json("mode=retry&value=nope").await),
+        "item does not exist"
+    );
+    assert_eq!(
+        e(h.api_json("mode=cancel_pp&value=nope").await),
+        "item does not exist"
+    );
     assert_eq!(e(h.api_json("mode=addurl").await), "expects one parameter");
     assert_eq!(e(h.api_json("mode=addfile").await), "expects one parameter");
-    assert_eq!(e(h.api_json("mode=addlocalfile").await), "expects one parameter");
-    assert_eq!(e(h.api_json("mode=addlocalfile&name=/definitely/missing.nzb").await), "file does not exist");
-    assert_eq!(e(h.api_json("mode=addlocalfile&name={TMP}").await), "no file given");
+    assert_eq!(
+        e(h.api_json("mode=addlocalfile").await),
+        "expects one parameter"
+    );
+    assert_eq!(
+        e(h.api_json("mode=addlocalfile&name=/definitely/missing.nzb")
+            .await),
+        "file does not exist"
+    );
+    assert_eq!(
+        e(h.api_json("mode=addlocalfile&name={TMP}").await),
+        "no file given"
+    );
     assert_eq!(e(h.api_json("mode=eval_sort").await), "not implemented");
     assert_eq!(e(h.api_json("mode=get_config&section=misc").await), "");
-    assert_eq!(e(h.api_json("mode=set_config&section=nope&keyword=x&value=1").await), "Config item does not exist");
-    assert_eq!(e(h.api_json("mode=del_config&section=misc&keyword=x").await), "not implemented");
-    assert_eq!(e(h.api_json("mode=sessions&name=delete").await), "expects one parameter");
-    assert_eq!(e(h.api_json("mode=status&name=delete_orphan&value=../etc").await), "item does not exist");
     assert_eq!(
-        h.api_json("mode=config&name=test_server&host=&connections=1").await["value"]["message"],
+        e(h.api_json("mode=set_config&section=nope&keyword=x&value=1")
+            .await),
+        "Config item does not exist"
+    );
+    assert_eq!(
+        e(h.api_json("mode=del_config&section=misc&keyword=x").await),
+        "not implemented"
+    );
+    assert_eq!(
+        e(h.api_json("mode=sessions&name=delete").await),
+        "expects one parameter"
+    );
+    assert_eq!(
+        e(h.api_json("mode=status&name=delete_orphan&value=../etc")
+            .await),
+        "item does not exist"
+    );
+    assert_eq!(
+        h.api_json("mode=config&name=test_server&host=&connections=1")
+            .await["value"]["message"],
         "The hostname is not set."
     );
     assert_eq!(
-        h.api_json("mode=config&name=test_server&host=h&connections=0").await["value"]["message"],
+        h.api_json("mode=config&name=test_server&host=h&connections=0")
+            .await["value"]["message"],
         "There are no connections set. Please set at least one connection."
     );
     assert_eq!(
-        h.api_json("mode=config&name=test_server&host=h&connections=1&password=*****").await["value"]["message"],
+        h.api_json("mode=config&name=test_server&host=h&connections=1&password=*****")
+            .await["value"]["message"],
         "Password masked in ******, please re-enter"
     );
 }
@@ -698,16 +1220,27 @@ async fn error_messages() {
 #[tokio::test]
 async fn job_operations_reach_the_backend() {
     let h = Harness::new();
-    h.api_json(&format!("mode=queue&name=delete&value={A}&del_files=1")).await;
+    h.api_json(&format!("mode=queue&name=delete&value={A}&del_files=1"))
+        .await;
     h.api_json("mode=config&name=speedlimit&value=2M").await;
     h.api_json("mode=config&name=set_pause&value=5").await;
-    h.api_json(&format!("mode=queue&name=priority&value={A}&value2=-100")).await;
-    h.api_json("mode=queue&name=sort&sort=avg_age&dir=desc").await;
-    h.api_json(&format!("mode=switch&value={A}&value2=SABnzbd_nzo_bbbb0002")).await;
-    h.api_json("mode=history&name=delete&value=failed&del_files=1").await;
-    h.api_json("mode=addurl&name=http://x/y.nzb&cat=tv&pp=2&priority=1&nzbname=N&script=default").await;
+    h.api_json(&format!("mode=queue&name=priority&value={A}&value2=-100"))
+        .await;
+    h.api_json("mode=queue&name=sort&sort=avg_age&dir=desc")
+        .await;
+    h.api_json(&format!(
+        "mode=switch&value={A}&value2=SABnzbd_nzo_bbbb0002"
+    ))
+    .await;
+    h.api_json("mode=history&name=delete&value=failed&del_files=1")
+        .await;
+    h.api_json("mode=addurl&name=http://x/y.nzb&cat=tv&pp=2&priority=1&nzbname=N&script=default")
+        .await;
     let calls = h.fake.calls().join("\n");
-    assert!(calls.contains(&format!("queue_delete({A},files=true)")), "{calls}");
+    assert!(
+        calls.contains(&format!("queue_delete({A},files=true)")),
+        "{calls}"
+    );
     assert!(calls.contains("set_speed_limit(Bytes(2097152))"));
     assert!(calls.contains("pause_for(5)"));
     assert!(calls.contains(&format!("queue_priority({A},-100)")));
@@ -716,27 +1249,42 @@ async fn job_operations_reach_the_backend() {
     assert!(calls.contains("add(url:http://x/y.nzb,nzbname=Some(\"N\"),cat=Some(\"tv\"),script=None,pp=Some(Unpack),prio=1)"), "{calls}");
     let j = h.api_json("mode=addurl&name=ftp://x/y").await;
     assert_eq!(j, json!({"status": false, "nzo_ids": []}));
-    let j = h.api_json(&format!("mode=queue&name=priority&value={A}&value2=-4")).await;
+    let j = h
+        .api_json(&format!("mode=queue&name=priority&value={A}&value2=-4"))
+        .await;
     assert_eq!(j, json!({"status": true}));
 }
 
 #[tokio::test]
 async fn config_roundtrip() {
     let h = Harness::new();
-    let j = h.api_json("mode=get_config&section=misc&keyword=language").await;
+    let j = h
+        .api_json("mode=get_config&section=misc&keyword=language")
+        .await;
     assert_eq!(j, json!({"config": {"misc": {"language": "en"}}}));
-    h.api_json("mode=set_config&section=misc&keyword=language&value=nl").await;
-    let j = h.api_json("mode=get_config&section=misc&keyword=language").await;
+    h.api_json("mode=set_config&section=misc&keyword=language&value=nl")
+        .await;
+    let j = h
+        .api_json("mode=get_config&section=misc&keyword=language")
+        .await;
     assert_eq!(j["config"]["misc"]["language"], "nl");
     let j = h.api_json("mode=get_config&section=nonexistent").await;
     assert_eq!(j, json!({"config": {}}));
     // category (special section): name lowercased, shown as a list
-    let j = h.api_json("mode=set_config&section=categories&name=Movies&dir=m").await;
+    let j = h
+        .api_json("mode=set_config&section=categories&name=Movies&dir=m")
+        .await;
     assert_eq!(j["config"]["categories"][0]["name"], "movies");
     let cats = h.api_json("mode=get_cats").await;
-    assert_eq!(cats["categories"], json!(["*", "movies", "tv", "audio", "software"]));
+    assert_eq!(
+        cats["categories"],
+        json!(["*", "movies", "tv", "audio", "software"])
+    );
     // server stats lists configured servers
-    h.api_json("mode=set_config&section=servers&name=news.example.com&host=news.example.com&connections=4").await;
+    h.api_json(
+        "mode=set_config&section=servers&name=news.example.com&host=news.example.com&connections=4",
+    )
+    .await;
     let st = h.api_json("mode=server_stats").await;
     let srv = &st["servers"]["news.example.com"];
     check_shape(
@@ -752,9 +1300,13 @@ async fn config_roundtrip() {
     assert_eq!(new.len(), 32);
     assert_ne!(new, old);
     // the old key no longer works
-    let r = h.send(Req::get(format!("/api?mode=queue&apikey={old}"))).await;
+    let r = h
+        .send(Req::get(format!("/api?mode=queue&apikey={old}")))
+        .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
-    let r = h.send(Req::get(format!("/api?mode=queue&apikey={new}"))).await;
+    let r = h
+        .send(Req::get(format!("/api?mode=queue&apikey={new}")))
+        .await;
     assert_eq!(r.status, StatusCode::OK);
 }
 
@@ -772,24 +1324,41 @@ async fn request_merging_and_uploads() {
     assert_eq!(r.json(), json!({"auth": "badkey"}));
     // query fills keys the body lacks
     let r = h
-        .send(Req::post_form(format!("/api?mode=auth&apikey={key}"), "key="))
+        .send(Req::post_form(
+            format!("/api?mode=auth&apikey={key}"),
+            "key=",
+        ))
         .await;
     assert_eq!(r.json(), json!({"auth": "apikey"}));
     // repeated mode collapses to the first
-    let r = h.send(Req::get(format!("/api?mode=version&mode=auth&apikey={key}"))).await;
+    let r = h
+        .send(Req::get(format!(
+            "/api?mode=version&mode=auth&apikey={key}"
+        )))
+        .await;
     assert_eq!(r.json(), json!({"version": "4.5.0"}));
     // multipart addfile via `name` and via `nzbfile`
     for field in ["name", "nzbfile"] {
-        let (ct, body) = common::multipart(&[("mode", "addfile"), ("cat", "tv")], &[(field, "a.nzb", b"<nzb/>")]);
+        let (ct, body) = common::multipart(
+            &[("mode", "addfile"), ("cat", "tv")],
+            &[(field, "a.nzb", b"<nzb/>")],
+        );
         let mut req = Req::get(format!("/api?apikey={key}&output=json"));
         req.method = axum::http::Method::POST;
         req.headers.push(("content-type".into(), ct));
         req.body = body;
         let r = h.send(req).await;
-        assert_eq!(r.json(), json!({"status": true, "nzo_ids": ["SABnzbd_nzo_new00001"]}), "{field}");
+        assert_eq!(
+            r.json(),
+            json!({"status": true, "nzo_ids": ["SABnzbd_nzo_new00001"]}),
+            "{field}"
+        );
     }
     let calls = h.fake.calls().join("\n");
-    assert!(calls.contains("add(file:a.nzb:6,nzbname=None,cat=Some(\"tv\")"), "{calls}");
+    assert!(
+        calls.contains("add(file:a.nzb:6,nzbname=None,cat=Some(\"tv\")"),
+        "{calls}"
+    );
     // multipart without a file
     let (ct, body) = common::multipart(&[("mode", "addfile")], &[]);
     let mut req = Req::get(format!("/api?apikey={key}"));
@@ -797,16 +1366,30 @@ async fn request_merging_and_uploads() {
     req.headers.push(("content-type".into(), ct));
     req.body = body;
     let r = h.send(req).await;
-    assert_eq!(r.json(), json!({"status": false, "error": "expects one parameter"}));
+    assert_eq!(
+        r.json(),
+        json!({"status": false, "error": "expects one parameter"})
+    );
     // retry with an uploaded nzb
-    let (ct, body) = common::multipart(&[("mode", "retry"), ("value", "SABnzbd_nzo_failed01")], &[("nzbfile", "r.nzb", b"x")]);
+    let (ct, body) = common::multipart(
+        &[("mode", "retry"), ("value", "SABnzbd_nzo_failed01")],
+        &[("nzbfile", "r.nzb", b"x")],
+    );
     let mut req = Req::get(format!("/api?apikey={key}"));
     req.method = axum::http::Method::POST;
     req.headers.push(("content-type".into(), ct));
     req.body = body;
     let r = h.send(req).await;
-    assert_eq!(r.json(), json!({"status": true, "nzo_id": "SABnzbd_nzo_retry001"}));
-    assert!(h.fake.calls().iter().any(|c| c == "retry(SABnzbd_nzo_failed01,upload=true)"));
+    assert_eq!(
+        r.json(),
+        json!({"status": true, "nzo_id": "SABnzbd_nzo_retry001"})
+    );
+    assert!(
+        h.fake
+            .calls()
+            .iter()
+            .any(|c| c == "retry(SABnzbd_nzo_failed01,upload=true)")
+    );
     // OPTIONS is not routed
     let mut req = Req::get("/api");
     req.method = axum::http::Method::OPTIONS;

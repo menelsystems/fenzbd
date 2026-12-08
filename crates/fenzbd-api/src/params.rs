@@ -73,7 +73,10 @@ impl Params {
 
     /// Adds a plain value.
     pub fn add(&mut self, key: impl Into<String>, value: impl Into<String>) {
-        self.values.entry(key.into()).or_default().push(value.into());
+        self.values
+            .entry(key.into())
+            .or_default()
+            .push(value.into());
     }
 
     /// Sets a key to a single value.

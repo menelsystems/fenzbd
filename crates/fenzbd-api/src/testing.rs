@@ -2,6 +2,8 @@
 //! developing the UI without an engine. Every mutating call is recorded in
 //! [`FakeBackend::calls`].
 
+#![allow(clippy::expect_used)]
+
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -355,7 +357,11 @@ impl Backend for FakeBackend {
     }
     async fn queue_delete_files(&self, id: &NzoId, nzf_ids: &[String]) -> Vec<String> {
         self.rec(format!("queue_delete_files({id},{})", nzf_ids.join(",")));
-        if self.known(id) { nzf_ids.to_vec() } else { Vec::new() }
+        if self.known(id) {
+            nzf_ids.to_vec()
+        } else {
+            Vec::new()
+        }
     }
     async fn queue_rename(&self, id: &NzoId, name: &str, password: Option<&str>) -> bool {
         self.rec(format!("queue_rename({id},{name},{password:?})"));
@@ -538,7 +544,11 @@ impl Backend for FakeBackend {
     async fn purge_log_files(&self) {
         self.rec("purge_log_files");
     }
-    async fn nzb_search(&self, search: &str, _c: &str) -> Result<NzbSearchResults, crate::ApiError> {
+    async fn nzb_search(
+        &self,
+        search: &str,
+        _c: &str,
+    ) -> Result<NzbSearchResults, crate::ApiError> {
         Ok(NzbSearchResults {
             query: search.to_owned(),
             results: vec![serde_json::json!({"title": "Hit", "age": "2d"})],

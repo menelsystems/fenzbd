@@ -92,7 +92,12 @@ pub(crate) fn list(path: &str, show_hidden: bool, show_files: bool) -> Vec<Entry
 }
 
 /// The `paths` value for the response.
-pub(crate) fn browse_value(name: &str, compact: bool, show_hidden: bool, show_files: bool) -> Value {
+pub(crate) fn browse_value(
+    name: &str,
+    compact: bool,
+    show_hidden: bool,
+    show_files: bool,
+) -> Value {
     if compact {
         // Typeahead: entries of the dirname of `name`, paths only.
         let parent = Path::new(name)

@@ -2,9 +2,9 @@
 //!
 //! # Layout
 //! - [`backend::Backend`]: the async seam to the engine. The binary implements it; tests and UI
-//!   development use [`testing::FakeBackend`] (feature `testing`).
+//!   development use `testing::FakeBackend` (feature `testing`).
 //! - [`value`]: an ordered value tree rendering to JSON and to sabnzbd's XML dialect.
-//! - [`format`]: exact formatting helpers (`to_units`, time left, ages, ...).
+//! - [`mod@format`]: exact formatting helpers (`to_units`, time left, ages, ...).
 //! - [`auth`]: access levels, local networks, proxies, host check, sessions, CSRF, throttling.
 //! - [`modes`]: the call table ([`modes::CALLS`]) and handlers for every `mode`/`name`.
 //! - [`router`] / [`serve`]: the axum application (`/api`, UI, `/login`, `/logout`).

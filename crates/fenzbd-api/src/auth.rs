@@ -400,7 +400,10 @@ impl SessionStore {
     /// Deletes by public id; false if unknown.
     pub fn delete(&self, id: &str) -> bool {
         let mut map = self.lock();
-        let key = map.iter().find(|(_, s)| s.info.id == id).map(|(k, _)| k.clone());
+        let key = map
+            .iter()
+            .find(|(_, s)| s.info.id == id)
+            .map(|(k, _)| k.clone());
         key.is_some_and(|k| map.remove(&k).is_some())
     }
 
@@ -427,7 +430,11 @@ pub fn hmac_sha256_hex(key: &[u8], msg: &[u8]) -> String {
     let mut outer = Sha256::new();
     outer.update(k.map(|b| b ^ 0x5c));
     outer.update(inner.finalize());
-    outer.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    outer
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 // ---- login throttling ---------------------------------------------------------------------------
@@ -485,11 +492,31 @@ mod tests {
 
     #[test]
     fn net_parsing() {
-        assert!(Net::parse("192.168.1.0/24").unwrap().contains(ip("192.168.1.77")));
-        assert!(!Net::parse("192.168.1.0/24").unwrap().contains(ip("192.168.2.1")));
-        assert!(Net::parse("10.0.0.0/255.0.0.0").unwrap().contains(ip("10.9.9.9")));
-        assert!(Net::parse("203.0.113.5").unwrap().contains(ip("203.0.113.5")));
-        assert!(Net::parse("192.168.1.").unwrap().contains(ip("192.168.1.200")));
+        assert!(
+            Net::parse("192.168.1.0/24")
+                .unwrap()
+                .contains(ip("192.168.1.77"))
+        );
+        assert!(
+            !Net::parse("192.168.1.0/24")
+                .unwrap()
+                .contains(ip("192.168.2.1"))
+        );
+        assert!(
+            Net::parse("10.0.0.0/255.0.0.0")
+                .unwrap()
+                .contains(ip("10.9.9.9"))
+        );
+        assert!(
+            Net::parse("203.0.113.5")
+                .unwrap()
+                .contains(ip("203.0.113.5"))
+        );
+        assert!(
+            Net::parse("192.168.1.")
+                .unwrap()
+                .contains(ip("192.168.1.200"))
+        );
         assert!(Net::parse("fd00:1:").unwrap().contains(ip("fd00:1::9")));
         assert!(Net::parse("junk").is_none());
         assert!(Net::parse("1.2.3.4/40").is_none());
@@ -512,7 +539,10 @@ mod tests {
         let ext = Client::Known(ip("8.8.8.8"));
         let loc = Client::Known(ip("192.168.0.2"));
         assert!(check_access(2, 0, &loc, &n).is_ok());
-        assert_eq!(check_access(2, 0, &ext, &n).unwrap_err(), msg::EXTERNAL_DENIED);
+        assert_eq!(
+            check_access(2, 0, &ext, &n).unwrap_err(),
+            msg::EXTERNAL_DENIED
+        );
         assert!(check_access(1, 1, &ext, &n).is_ok());
         assert!(check_access(2, 1, &ext, &n).is_err());
         assert!(check_access(3, 3, &ext, &n).is_ok());

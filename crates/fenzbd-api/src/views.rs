@@ -94,8 +94,10 @@ fn matches_filter(job: &QueueJob, f: &QueueFilter) -> bool {
             .statuses
             .iter()
             .any(|s| s.eq_ignore_ascii_case(job.status.as_str()));
-        let by_propagating =
-            job.propagating && f.statuses.iter().any(|s| s.eq_ignore_ascii_case("Propagating"));
+        let by_propagating = job.propagating
+            && f.statuses
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case("Propagating"));
         if !by_status && !by_propagating {
             return false;
         }
@@ -204,14 +206,20 @@ fn queue_slot(
         *running += job.bytes_left;
         calc_timeleft(*running as f64, bps as f64)
     };
-    let priority: Value = job.priority.queue_slot_label().map_or(Value::Int(0), Into::into);
+    let priority: Value = job
+        .priority
+        .queue_slot_label()
+        .map_or(Value::Int(0), Into::into);
     Value::Map(
         Map::new()
             .with("index", index)
             .with("nzo_id", job.nzo_id.as_str())
             .with("unpackopts", job.pp.as_u8().to_string())
             .with("priority", priority)
-            .with("script", job.script.clone().unwrap_or_else(|| "None".into()))
+            .with(
+                "script",
+                job.script.clone().unwrap_or_else(|| "None".into()),
+            )
             .with("filename", job.name.as_str())
             .with("labels", job.labels.clone())
             .with("password", job.password.clone().unwrap_or_default())
@@ -231,19 +239,17 @@ fn queue_slot(
 }
 
 /// One history slot (`database.py` fetch + `unpack_history_info`).
-pub(crate) fn history_slot(r: &HistoryRecord, pp: Option<&PostprocItem>, retry_possible: bool) -> Value {
+pub(crate) fn history_slot(
+    r: &HistoryRecord,
+    pp: Option<&PostprocItem>,
+    retry_possible: bool,
+) -> Value {
     let status = r.status.as_str();
     let retry = (r.status == JobStatus::Failed && retry_possible) || r.report == "future";
     let stage_log: Vec<Value> = r
         .sorted_stage_log()
         .into_iter()
-        .map(|s| {
-            Value::Map(
-                Map::new()
-                    .with("name", s.name)
-                    .with("actions", s.actions),
-            )
-        })
+        .map(|s| Value::Map(Map::new().with("name", s.name).with("actions", s.actions)))
         .collect();
     Value::Map(
         Map::new()
@@ -455,13 +461,16 @@ mod tests {
         assert_eq!(q.get("finish"), Some(&Value::Int(2)));
         let slots = q.get("slots").and_then(Value::as_list).unwrap();
         assert_eq!(slots.len(), 1);
-        assert_eq!(
-            slots[0].get("nzo_id").and_then(Value::as_str),
-            Some("b")
-        );
+        assert_eq!(slots[0].get("nzo_id").and_then(Value::as_str), Some("b"));
         // paused job: raw status kept, no time left
-        assert_eq!(slots[0].get("status").and_then(Value::as_str), Some("Paused"));
-        assert_eq!(slots[0].get("timeleft").and_then(Value::as_str), Some("0:00:00"));
+        assert_eq!(
+            slots[0].get("status").and_then(Value::as_str),
+            Some("Paused")
+        );
+        assert_eq!(
+            slots[0].get("timeleft").and_then(Value::as_str),
+            Some("0:00:00")
+        );
     }
 
     #[test]

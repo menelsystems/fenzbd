@@ -211,11 +211,9 @@ fn is_none(v: &str) -> bool {
 }
 
 fn status_ids(ok: bool, ids: &[NzoId]) -> Reply {
-    top(
-        Map::new()
-            .with("status", ok)
-            .with("nzo_ids", id_strings(ids)),
-    )
+    top(Map::new()
+        .with("status", ok)
+        .with("nzo_ids", id_strings(ids)))
 }
 
 fn store_err(e: impl std::fmt::Display) -> Reply {
@@ -278,11 +276,9 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
                 return err(NO_VALUE2);
             }
             let removed = b.queue_delete_files(&NzoId::new(value), &nzf_ids).await;
-            top(
-                Map::new()
-                    .with("status", !removed.is_empty())
-                    .with("nzf_ids", removed),
-            )
+            top(Map::new()
+                .with("status", !removed.is_empty())
+                .with("nzf_ids", removed))
         }
         ("queue", "rename") => {
             let (Some(new), true) = (p.get_nonempty("value2"), !value.is_empty()) else {
@@ -477,11 +473,7 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
                 .map(|u| (u.filename.clone(), u.data.clone()));
             let pw = p.get_nonempty("password").map(str::to_owned);
             match b.retry(&NzoId::new(value), upload, pw).await {
-                Some(id) => top(
-                    Map::new()
-                        .with("status", true)
-                        .with("nzo_id", id.as_str()),
-                ),
+                Some(id) => top(Map::new().with("status", true).with("nzo_id", id.as_str())),
                 None => err(NO_ITEM),
             }
         }
@@ -507,10 +499,9 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
             let (false, Some(v2)) = (value.is_empty(), v2) else {
                 return err(NO_VALUE2);
             };
-            let target = v2.parse::<usize>().map_or_else(
-                |_| SwitchTarget::Job(NzoId::new(v2)),
-                SwitchTarget::Index,
-            );
+            let target = v2
+                .parse::<usize>()
+                .map_or_else(|_| SwitchTarget::Job(NzoId::new(v2)), SwitchTarget::Index);
             let (pos, prio) = b
                 .queue_switch(&NzoId::new(value), target)
                 .await
@@ -551,7 +542,9 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
                     let level = pp.parse::<i64>().unwrap_or(3);
                     kw(
                         "status",
-                        b.change_opts(&list, PostProcessing::from_level(level)).await > 0,
+                        b.change_opts(&list, PostProcessing::from_level(level))
+                            .await
+                            > 0,
                     )
                 }
                 _ => err(NO_ITEM),
@@ -584,7 +577,8 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
                 "down" if size.is_some() => MoveAction::Down,
                 _ => return err(NO_VALUE),
             };
-            b.move_files(action, &NzoId::new(value), &nzf_ids, size).await;
+            b.move_files(action, &NzoId::new(value), &nzf_ids, size)
+                .await;
             top(Map::new().with("status", true).with("nzf_ids", nzf_ids))
         }
 
@@ -650,9 +644,7 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
         ("auth", _) => {
             let cfg = b.config().get();
             let key = p.get("key").unwrap_or("");
-            let auth = if key.is_empty() {
-                "apikey"
-            } else if crate::auth::ct_eq(key, cfg.misc.api_key.expose()) {
+            let auth = if key.is_empty() || crate::auth::ct_eq(key, cfg.misc.api_key.expose()) {
                 "apikey"
             } else if crate::auth::ct_eq(key, cfg.misc.nzb_key.expose()) {
                 "nzbkey"
@@ -737,7 +729,11 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
             let Some(v) = p.get_nonempty("value") else {
                 return err(NO_VALUE);
             };
-            if s.sessions.delete(v) { ok() } else { err(NO_ITEM) }
+            if s.sessions.delete(v) {
+                ok()
+            } else {
+                err(NO_ITEM)
+            }
         }
         ("sessions", "delete_all") => {
             s.sessions.delete_all();
@@ -769,8 +765,11 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
                     .with("indexers", indexers),
             )
         }
-        ("test_email" | "test_windows" | "test_notif" | "test_osd" | "test_pushover"
-        | "test_pushbullet" | "test_apprise" | "test_prowl" | "test_nscript", _) => {
+        (
+            "test_email" | "test_windows" | "test_notif" | "test_osd" | "test_pushover"
+            | "test_pushbullet" | "test_apprise" | "test_prowl" | "test_nscript",
+            _,
+        ) => {
             let kind = [
                 NotifyKind::Email,
                 NotifyKind::Windows,
@@ -850,7 +849,14 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
                 Ok(())
             });
             match res {
-                Ok(()) => kw(if op == "set_apikey" { "apikey" } else { "nzbkey" }, key),
+                Ok(()) => kw(
+                    if op == "set_apikey" {
+                        "apikey"
+                    } else {
+                        "nzbkey"
+                    },
+                    key,
+                ),
                 Err(e) => cfg_err(&e),
             }
         }
@@ -889,7 +895,9 @@ pub(crate) async fn dispatch(s: &ApiState, spec: CallSpec, p: &Params) -> Reply 
                     .map(|sv| sv.password.expose().to_owned());
                 match stored {
                     Some(real) => params.set("password", real),
-                    None => return test_result(false, "Password masked in ******, please re-enter"),
+                    None => {
+                        return test_result(false, "Password masked in ******, please re-enter");
+                    }
                 }
             }
             let r = b.test_server(&params).await;
@@ -956,16 +964,13 @@ pub(crate) fn parse_speed(v: &str) -> SpeedLimit {
         return SpeedLimit::Unlimited;
     }
     if let Some(n) = v.strip_suffix('%') {
-        return n
-            .trim()
-            .parse::<u32>()
-            .map_or(SpeedLimit::Unlimited, |n| {
-                if n == 0 {
-                    SpeedLimit::Unlimited
-                } else {
-                    SpeedLimit::Percent(n.min(100))
-                }
-            });
+        return n.trim().parse::<u32>().map_or(SpeedLimit::Unlimited, |n| {
+            if n == 0 {
+                SpeedLimit::Unlimited
+            } else {
+                SpeedLimit::Percent(n.min(100))
+            }
+        });
     }
     if let Ok(n) = v.parse::<u64>() {
         return if n <= 100 {
@@ -980,14 +985,16 @@ pub(crate) fn parse_speed(v: &str) -> SpeedLimit {
         Some('G') => (&v[..v.len() - 1], 1024.0 * 1024.0 * 1024.0),
         _ => return SpeedLimit::Unlimited,
     };
-    num.trim().parse::<f64>().map_or(SpeedLimit::Unlimited, |n| {
-        let bytes = (n * mult) as u64;
-        if bytes == 0 {
-            SpeedLimit::Unlimited
-        } else {
-            SpeedLimit::Bytes(bytes)
-        }
-    })
+    num.trim()
+        .parse::<f64>()
+        .map_or(SpeedLimit::Unlimited, |n| {
+            let bytes = (n * mult) as u64;
+            if bytes == 0 {
+                SpeedLimit::Unlimited
+            } else {
+                SpeedLimit::Bytes(bytes)
+            }
+        })
 }
 
 async fn queue_default(s: &ApiState, p: &Params) -> Reply {
@@ -1019,7 +1026,10 @@ async fn server_stats(s: &ApiState) -> Reply {
     for sv in &cfg.servers {
         let st = summary.servers.get(&sv.name).cloned().unwrap_or_default();
         let dayvals = |m: &BTreeMap<String, u64>| {
-            Value::Map(Map(m.iter().map(|(k, v)| (k.clone(), Value::from(*v))).collect()))
+            Value::Map(Map(m
+                .iter()
+                .map(|(k, v)| (k.clone(), Value::from(*v)))
+                .collect()))
         };
         servers.insert(
             sv.name.clone(),
@@ -1033,14 +1043,12 @@ async fn server_stats(s: &ApiState) -> Reply {
                 .with("articles_failed", dayvals(&st.articles_failed)),
         );
     }
-    top(
-        Map::new()
-            .with("total", summary.total)
-            .with("month", summary.month)
-            .with("week", summary.week)
-            .with("day", summary.day)
-            .with("servers", servers),
-    )
+    top(Map::new()
+        .with("total", summary.total)
+        .with("month", summary.month)
+        .with("week", summary.week)
+        .with("day", summary.day)
+        .with("servers", servers))
 }
 
 async fn history_default(s: &ApiState, p: &Params) -> Reply {
@@ -1079,7 +1087,9 @@ async fn history_default(s: &ApiState, p: &Params) -> Reply {
                     .as_ref()
                     .is_none_or(|q| r.name.to_lowercase().contains(&q.to_lowercase()))
                     && (categories.is_empty()
-                        || categories.iter().any(|c| *c == cat || (c == "Default" && cat == "*")))
+                        || categories
+                            .iter()
+                            .any(|c| *c == cat || (c == "Default" && cat == "*")))
                     && (failed_only && r.status == JobStatus::Failed
                         || !failed_only && (statuses.is_empty() || statuses.contains(&r.status)))
                     && (nzo_ids.is_empty() || nzo_ids.contains(&r.nzo_id))
@@ -1233,18 +1243,24 @@ pub(crate) fn render(reply: &Reply, xml: bool) -> (&'static str, String) {
         ),
         Reply::Data { keyword, data } => {
             if xml {
-                (if keyword.is_empty() { "result" } else { keyword }, data.clone())
+                (
+                    if keyword.is_empty() {
+                        "result"
+                    } else {
+                        keyword
+                    },
+                    data.clone(),
+                )
             } else if keyword.is_empty() && data.is_container() {
                 ("", data.clone())
             } else {
-                (
-                    keyword,
-                    Value::Map(Map::new().with(*keyword, data.clone())),
-                )
+                (keyword, Value::Map(Map::new().with(*keyword, data.clone())))
             }
         }
         // Raw replies never go through `render`; the server handles them directly.
-        Reply::Plain(_) | Reply::Download(_) => return ("text/plain; charset=utf-8", String::new()),
+        Reply::Plain(_) | Reply::Download(_) => {
+            return ("text/plain; charset=utf-8", String::new());
+        }
     };
     if xml {
         ("text/xml; charset=utf-8", value.to_xml(keyword))

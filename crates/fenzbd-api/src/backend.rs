@@ -1,7 +1,7 @@
 //! The seam between the HTTP layer and the engine.
 //!
 //! [`Backend`] is everything the `/api` modes need from the running application. The binary
-//! implements it over the engine handle; [`crate::testing::FakeBackend`] implements it with
+//! implements it over the engine handle; `testing::FakeBackend` implements it with
 //! canned data for contract tests and UI development.
 //!
 //! The trait is `async` and used as `Arc<dyn Backend>`, so it uses `async-trait`: the boxed
@@ -45,7 +45,7 @@ pub struct DiskSpace {
 }
 
 /// State shared by the `queue` and `status` responses (sabnzbd's `build_header`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Header {
     /// Downloader paused (user pause or paused for post-processing).
     pub paused: bool,
@@ -73,26 +73,6 @@ pub struct Header {
     pub cache_articles: u64,
     /// Bytes held in the write cache.
     pub cache_bytes: u64,
-}
-
-impl Default for Header {
-    fn default() -> Self {
-        Self {
-            paused: false,
-            pause_remaining_secs: None,
-            paused_all: false,
-            download_disk: DiskSpace::default(),
-            complete_disk: DiskSpace::default(),
-            speedlimit_pct: 0,
-            speedlimit_abs: 0,
-            have_warnings: 0,
-            finish_action: None,
-            quota: 0,
-            quota_left: 0,
-            cache_articles: 0,
-            cache_bytes: 0,
-        }
-    }
 }
 
 /// One job in the download queue.
@@ -635,7 +615,11 @@ pub trait Backend: Send + Sync + 'static {
     /// `config&name=purge_log_files`.
     async fn purge_log_files(&self) {}
     /// `mode=nzbsearch`.
-    async fn nzb_search(&self, _search: &str, _category: &str) -> Result<NzbSearchResults, ApiError> {
+    async fn nzb_search(
+        &self,
+        _search: &str,
+        _category: &str,
+    ) -> Result<NzbSearchResults, ApiError> {
         Err(ApiError::new("not implemented"))
     }
     /// `mode=nzbsearch&name=caps`: `(categories, indexers)`.

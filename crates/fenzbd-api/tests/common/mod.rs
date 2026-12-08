@@ -20,11 +20,13 @@ pub struct Resp {
 
 impl Resp {
     pub fn json(&self) -> serde_json::Value {
-        serde_json::from_str(&self.body)
-            .unwrap_or_else(|e| panic!("not json ({e}): {}", self.body))
+        serde_json::from_str(&self.body).unwrap_or_else(|e| panic!("not json ({e}): {}", self.body))
     }
     pub fn header(&self, k: &str) -> &str {
-        self.headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or("")
+        self.headers
+            .get(k)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
     }
 }
 
@@ -49,8 +51,10 @@ impl Req {
     pub fn post_form(uri: impl Into<String>, form: &str) -> Self {
         let mut r = Self::get(uri);
         r.method = Method::POST;
-        r.headers
-            .push(("content-type".into(), "application/x-www-form-urlencoded".into()));
+        r.headers.push((
+            "content-type".into(),
+            "application/x-www-form-urlencoded".into(),
+        ));
         r.body = form.as_bytes().to_vec();
         r
     }
@@ -135,11 +139,8 @@ impl Harness {
         let q = query
             .replace("{TMP}", &self.tmp.path().to_string_lossy())
             .replace("{NZB}", &self.tmp.path().join("job.nzb").to_string_lossy());
-        self.send(Req::get(format!(
-            "/api?{q}&apikey={}",
-            self.fake.api_key()
-        )))
-        .await
+        self.send(Req::get(format!("/api?{q}&apikey={}", self.fake.api_key())))
+            .await
     }
 
     pub async fn api_json(&self, query: &str) -> serde_json::Value {

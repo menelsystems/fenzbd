@@ -14,8 +14,8 @@ use axum::routing::{get, post};
 use rust_embed::RustEmbed;
 
 use crate::auth::{
-    Client, LocalNets, LoginLimiter, SessionStore, check_access, credential_fingerprint,
-    ct_eq, hmac_sha256_hex, host_allowed, msg, random_key, resolve_client,
+    Client, LocalNets, LoginLimiter, SessionStore, check_access, credential_fingerprint, ct_eq,
+    hmac_sha256_hex, host_allowed, msg, random_key, resolve_client,
 };
 use crate::backend::Backend;
 use crate::modes::{self, CONFIG_LOCKED, Reply};
@@ -141,7 +141,7 @@ impl Ctx {
             client,
             ip_text,
             nets,
-            inet_exposure: i64::from(cfg.misc.inet_exposure),
+            inet_exposure: cfg.misc.inet_exposure,
             api_warnings: cfg.misc.api_warnings,
             username: cfg.misc.username.clone(),
             password: cfg.misc.password.expose().to_owned(),
@@ -158,8 +158,7 @@ impl Ctx {
     /// `login_bypassed`: nothing configured, or exposure 5 and the client is local.
     fn login_bypassed(&self) -> bool {
         !self.login_configured()
-            || (self.inet_exposure == 5
-                && check_access(6, 0, &self.client, &self.nets).is_ok())
+            || (self.inet_exposure == 5 && check_access(6, 0, &self.client, &self.nets).is_ok())
     }
 
     fn fingerprint(&self) -> String {
@@ -200,7 +199,11 @@ fn csrf_token(st: &ApiState, identity: &str) -> String {
 }
 
 fn deny(status: StatusCode, message: &str, ctx_warnings: bool) -> Response {
-    let body = if ctx_warnings { message.to_owned() } else { String::new() };
+    let body = if ctx_warnings {
+        message.to_owned()
+    } else {
+        String::new()
+    };
     (
         status,
         [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
@@ -223,7 +226,10 @@ async fn global_layer(State(st): State<Shared>, req: Request, next: Next) -> Res
     let cfg = st.backend.config().get();
     let login = !cfg.misc.username.is_empty() && !cfg.misc.password.is_empty();
     if !login {
-        let host = req.headers().get(header::HOST).and_then(|h| h.to_str().ok());
+        let host = req
+            .headers()
+            .get(header::HOST)
+            .and_then(|h| h.to_str().ok());
         if !host_allowed(host, &cfg.misc.host_whitelist) {
             tracing::warn!("Refused connection with hostname {host:?}; add it to host_whitelist");
             return deny(StatusCode::FORBIDDEN, msg::HOSTNAME, cfg.misc.api_warnings);
@@ -344,21 +350,37 @@ fn check_key(
             "API Key Incorrect, Use the api key from Config->General in your 3rd party program: {}",
             ctx.ip_text
         );
-        return Err(deny(StatusCode::FORBIDDEN, msg::KEY_INCORRECT, ctx.api_warnings));
+        return Err(deny(
+            StatusCode::FORBIDDEN,
+            msg::KEY_INCORRECT,
+            ctx.api_warnings,
+        ));
     }
     // 5. stale session / token
     if csrf_hdr.is_some() || have_cookie.is_some() {
         return Err(if session || ctx.login_bypassed() {
-            deny(StatusCode::FORBIDDEN, msg::SESSION_INVALID, ctx.api_warnings)
+            deny(
+                StatusCode::FORBIDDEN,
+                msg::SESSION_INVALID,
+                ctx.api_warnings,
+            )
         } else {
-            deny(StatusCode::UNAUTHORIZED, msg::SESSION_EXPIRED, ctx.api_warnings)
+            deny(
+                StatusCode::UNAUTHORIZED,
+                msg::SESSION_EXPIRED,
+                ctx.api_warnings,
+            )
         });
     }
     tracing::warn!(
         "API Key missing, please enter the api key from Config->General into your 3rd party program: {}",
         ctx.ip_text
     );
-    Err(deny(StatusCode::FORBIDDEN, msg::KEY_REQUIRED, ctx.api_warnings))
+    Err(deny(
+        StatusCode::FORBIDDEN,
+        msg::KEY_REQUIRED,
+        ctx.api_warnings,
+    ))
 }
 
 fn render_reply(st: &ApiState, params: &Params, reply: &Reply) -> Response {
@@ -377,7 +399,10 @@ fn render_reply(st: &ApiState, params: &Params, reply: &Reply) -> Response {
             return (
                 [
                     (header::CONTENT_TYPE, "application/x-download;charset=utf-8"),
-                    (header::CONTENT_DISPOSITION, "attachment;filename=\"sabnzbd.log\""),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        "attachment;filename=\"sabnzbd.log\"",
+                    ),
                     (header::CACHE_CONTROL, "no-store"),
                 ],
                 bytes.clone(),
@@ -449,9 +474,8 @@ async fn login_post(State(st): State<Shared>, req: Request) -> Response {
     if let Err(m) = ctx.access(4) {
         return deny(StatusCode::FORBIDDEN, &m, ctx.api_warnings);
     }
-    let bytes = match axum::body::to_bytes(req.into_body(), 64 * 1024).await {
-        Ok(b) => b,
-        Err(_) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+    let Ok(bytes) = axum::body::to_bytes(req.into_body(), 64 * 1024).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
     let form = Params::from_urlencoded(&String::from_utf8_lossy(&bytes));
     let now = Instant::now();
@@ -513,7 +537,11 @@ async fn logout(State(st): State<Shared>, req: Request) -> Response {
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
         if !ct_eq(supplied, &csrf_token(&st, t)) {
-            return deny(StatusCode::FORBIDDEN, msg::SESSION_INVALID, ctx.api_warnings);
+            return deny(
+                StatusCode::FORBIDDEN,
+                msg::SESSION_INVALID,
+                ctx.api_warnings,
+            );
         }
         st.sessions.remove_token(t);
     }
@@ -526,7 +554,11 @@ async fn logout(State(st): State<Shared>, req: Request) -> Response {
 }
 
 async fn robots() -> Response {
-    ([(header::CONTENT_TYPE, "text/plain")], "User-agent: *\nDisallow: /\n").into_response()
+    (
+        [(header::CONTENT_TYPE, "text/plain")],
+        "User-agent: *\nDisallow: /\n",
+    )
+        .into_response()
 }
 
 const PLACEHOLDER: &str = "<!doctype html><html><head><meta charset=\"utf-8\"><title>fenzbd</title></head>\
