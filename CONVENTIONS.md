@@ -1,8 +1,16 @@
 # Conventions (read before writing code)
 
-These apply to every crate. Agents working in parallel own **only their crate directory**
-(plus adding deps to `[workspace.dependencies]` in the root `Cargo.toml` — append, never
-reorder or remove other entries).
+These apply to every crate. Agents working in parallel own **only their crate directory**.
+Do NOT edit the root `Cargo.toml` (parallel PRs would conflict): declare external deps
+directly in your crate's `Cargo.toml` (`cargo add -p <crate> <dep>`); use `{ workspace = true }`
+for deps already listed in the root. The lead consolidates later.
+
+## Git workflow
+- Work on a branch named `wave2/<crate>` (or as instructed). Commit early and often with
+  descriptive messages ending with the two trailer lines given in your task prompt.
+- When done: `git push -u origin <branch>` and `gh pr create --base main` with a body that
+  summarises the public API, design choices, deviations, and test coverage.
+  Do not merge — the lead reviews and merges.
 
 ## Rust style
 - Edition 2024, stable toolchain. `cargo fmt` formatting. Code must pass
