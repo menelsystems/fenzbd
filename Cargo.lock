@@ -734,6 +734,7 @@ dependencies = [
  "fenzbd-core",
  "fenzbd-downloader",
  "fenzbd-engine",
+ "fenzbd-nntp",
  "fenzbd-postproc",
  "fenzbd-services",
  "fenzbd-sorting",

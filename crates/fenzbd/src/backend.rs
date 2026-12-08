@@ -7,7 +7,8 @@ use std::sync::{Arc, PoisonError};
 use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{Datelike, Duration as ChronoDuration, Local};
-use fenzbd_api::Backend;
+use fenzbd_api::backend::run_store;
+use fenzbd_api::{ApiError, Backend};
 use fenzbd_api::backend::{
     AddRequest, AddSource, DiskSpace, Header, JobFile, JobSelector, MoveAction, NotifyKind,
     PostprocItem, QueueJob, QueueSnapshot, ServerStatus, SortField, SpeedLimit, StatusInfo,
@@ -18,7 +19,7 @@ use fenzbd_core::{NzoId, PostProcessing, Priority};
 use fenzbd_engine::{AddOptions, FileMove, RetryResult, SortDirection, SwitchWith};
 use fenzbd_services::JobOptions;
 use fenzbd_services::urlgrab::UrlSubmit;
-use fenzbd_store::{HistoryRecord, Periods, Store};
+use fenzbd_store::{HistoryRecord, Periods, PurgeScope, Store};
 
 use crate::app::{Core, ExitReason, write_repair_marker};
 
@@ -181,8 +182,8 @@ impl Backend for ApiBackend {
         &self.core.store
     }
 
-    fn config(&self) -> &ConfigStore {
-        &self.core.config
+    fn config(&self) -> Arc<ConfigStore> {
+        Arc::clone(&self.core.config)
     }
 
     fn now(&self) -> i64 {
@@ -551,6 +552,15 @@ impl Backend for ApiBackend {
     async fn add(&self, request: AddRequest) -> Vec<NzoId> {
         let (data, filename) = match &request.source {
             AddSource::File { filename, data } => (data.to_vec(), filename.clone()),
+            AddSource::Spooled { filename, file } => {
+                match tokio::fs::read(file.to_path_buf()).await {
+                    Ok(d) => (d, filename.clone()),
+                    Err(e) => {
+                        tracing::warn!("Cannot read upload {filename}: {e}");
+                        return Vec::new();
+                    }
+                }
+            }
             AddSource::LocalFile(path) => match tokio::fs::read(path).await {
                 Ok(d) => (
                     d,
@@ -639,6 +649,41 @@ impl Backend for ApiBackend {
             }
         }
         self.core.bump_history();
+    }
+
+    async fn history_remove(&self, ids: &[NzoId], archive: bool) -> Result<(), ApiError> {
+        let ids = ids.to_vec();
+        let r = run_store(&self.core.store, move |s| {
+            if archive {
+                s.history_archive(&ids).map(|_| ())
+            } else {
+                s.history_delete(&ids).map(|_| ())
+            }
+        })
+        .await;
+        self.core.bump_history();
+        r
+    }
+
+    async fn history_purge(
+        &self,
+        scope: PurgeScope,
+        search: Option<String>,
+        archive: bool,
+    ) -> Result<(), ApiError> {
+        let r = run_store(&self.core.store, move |s| {
+            s.history_purge(scope, search.as_deref(), archive).map(|_| ())
+        })
+        .await;
+        self.core.bump_history();
+        r
+    }
+
+    async fn history_mark_completed(&self, id: &NzoId) -> Result<(), ApiError> {
+        let id = id.clone();
+        let r = run_store(&self.core.store, move |s| s.history_mark_completed(&id).map(|_| ())).await;
+        self.core.bump_history();
+        r
     }
 
     async fn eval_sort(

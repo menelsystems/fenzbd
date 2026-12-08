@@ -1,0 +1,32 @@
+//! End-to-end: addfile → two servers with missing articles → par2 repair → unpack (RAR, 7z,
+//! zip) → TV sorting → user script → history.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use fenzbd_testkit::{Packing, skip_unrar_tests};
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pipeline_rar() {
+    if skip_unrar_tests() {
+        return;
+    }
+    common::full_pipeline(
+        Packing::Rar {
+            volume_size: Some(1_000_000),
+        },
+        1,
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pipeline_7z() {
+    common::full_pipeline(Packing::SevenZip, 2).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pipeline_zip() {
+    common::full_pipeline(Packing::Zip, 3).await;
+}
