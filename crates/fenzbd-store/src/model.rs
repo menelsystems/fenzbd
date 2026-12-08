@@ -1,291 +1,44 @@
 //! Shared domain types.
 //!
-//! **This crate owns the enums the HTTP API exposes** ([`Priority`], [`PostProcLevel`],
-//! [`JobStatus`]) so that `fenzbd-core` and `fenzbd-api` reuse one definition. Their numeric
-//! and string forms match sabnzbd's API values exactly.
+//! The API-visible enums ([`Priority`], [`PostProcessing`], [`JobStatus`]) and [`NzoId`] are
+//! owned by `fenzbd-core` and re-exported here; this module adds store-specific records and
+//! enums ([`ArticleState`], [`FileState`], [`RssState`]).
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::path::PathBuf;
-use std::str::FromStr;
 
+use fenzbd_core::{JobStatus, NzoId, PostProcessing, Priority};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
-/// A job identifier, `SABnzbd_nzo_<random>` (the prefix is part of the external API contract).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct NzoId(String);
-
-impl NzoId {
-    /// The prefix every generated id carries.
-    pub const PREFIX: &'static str = "SABnzbd_nzo_";
-
-    /// Generate a fresh random id (8 lowercase base-36 style characters, like sabnzbd).
-    pub fn generate() -> Self {
-        const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-        let mut raw = [0u8; 8];
-        if getrandom::fill(&mut raw).is_err() {
-            // Extremely unlikely; fall back to time-derived bytes rather than panic.
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.subsec_nanos());
-            for (i, b) in raw.iter_mut().enumerate() {
-                *b = nanos.to_le_bytes()[i % 4].wrapping_add(i as u8 * 31);
-            }
+/// Generate a fresh random [`NzoId`] (`SABnzbd_nzo_` + 8 random alphanumerics).
+pub fn new_nzo_id() -> NzoId {
+    let mut raw = [0u8; 8];
+    if getrandom::fill(&mut raw).is_err() {
+        // Extremely unlikely; fall back to time-derived bytes rather than panic.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        for (i, b) in raw.iter_mut().enumerate() {
+            *b = nanos.to_le_bytes()[i % 4].wrapping_add((i as u8).wrapping_mul(31));
         }
-        let mut s = String::from(Self::PREFIX);
-        for b in raw {
-            s.push(ALPHABET[usize::from(b) % ALPHABET.len()] as char);
-        }
-        Self(s)
     }
-
-    /// Wrap an existing id string without validation (ids from clients may be arbitrary).
-    pub fn new(s: impl Into<String>) -> Self {
-        Self(s.into())
-    }
-
-    /// The id as a string slice.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for NzoId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl From<&str> for NzoId {
-    fn from(s: &str) -> Self {
-        Self(s.to_owned())
-    }
+    NzoId::from_random(raw)
 }
 
 /// Store-assigned identifier of a job file row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FileId(pub i64);
 
-/// Address of one article: its file and 1-based part number.
+/// Address of one article row: its file and part number. (Distinct from the engine-side
+/// `fenzbd_core::ArticleKey`, which addresses by in-memory indexes.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ArticleKey {
+pub struct ArticleRef {
     /// Owning file.
     pub file: FileId,
     /// Part number inside the file (as in the NZB `number` attribute).
     pub number: u32,
-}
-
-/// Job priority with sabnzbd's API numbers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[repr(i8)]
-pub enum Priority {
-    /// "Use the category's priority" (-100); normally resolved before queueing.
-    Default = -100,
-    /// Send straight to post-processing (-4); an action, never stored on a live job.
-    Stop = -4,
-    /// Paused priority (-2).
-    Paused = -2,
-    /// Low (-1).
-    Low = -1,
-    /// Normal (0).
-    Normal = 0,
-    /// High (1).
-    High = 1,
-    /// Force: downloads even while paused (2).
-    Force = 2,
-    /// Repair: highest queue priority (3).
-    Repair = 3,
-}
-
-impl Priority {
-    /// The API number.
-    pub fn as_i8(self) -> i8 {
-        self as i8
-    }
-
-    /// Parse an API number; anything that is not one of the eight values is `None`.
-    pub fn from_i8(v: i8) -> Option<Self> {
-        Some(match v {
-            -100 => Self::Default,
-            -4 => Self::Stop,
-            -2 => Self::Paused,
-            -1 => Self::Low,
-            0 => Self::Normal,
-            1 => Self::High,
-            2 => Self::Force,
-            3 => Self::Repair,
-            _ => return None,
-        })
-    }
-
-    /// sabnzbd's `set_priority`: unknown values become [`Priority::Normal`].
-    pub fn from_i32_lossy(v: i32) -> Self {
-        i8::try_from(v)
-            .ok()
-            .and_then(Self::from_i8)
-            .unwrap_or(Self::Normal)
-    }
-
-    /// Name shown in queue slots. `None` for priorities sabnzbd renders as the integer `0`
-    /// (Paused, Stop).
-    pub fn interface_name(self) -> Option<&'static str> {
-        match self {
-            Self::Force => Some("Force"),
-            Self::Repair => Some("Repair"),
-            Self::High => Some("High"),
-            Self::Normal | Self::Default => Some("Normal"),
-            Self::Low => Some("Low"),
-            Self::Paused | Self::Stop => None,
-        }
-    }
-}
-
-/// Post-processing level (`pp`): 0 none, 1 repair, 2 repair+unpack, 3 repair+unpack+delete.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[repr(i8)]
-pub enum PostProcLevel {
-    /// Download only.
-    None = 0,
-    /// Repair (`R`).
-    Repair = 1,
-    /// Repair and unpack (`U`).
-    Unpack = 2,
-    /// Repair, unpack and delete archives (`D`).
-    Delete = 3,
-}
-
-impl PostProcLevel {
-    /// The API number `0..=3`.
-    pub fn as_i8(self) -> i8 {
-        self as i8
-    }
-
-    /// Parse an API number; out-of-range values are `None`.
-    pub fn from_i8(v: i8) -> Option<Self> {
-        Some(match v {
-            0 => Self::None,
-            1 => Self::Repair,
-            2 => Self::Unpack,
-            3 => Self::Delete,
-            _ => return None,
-        })
-    }
-
-    /// History letter: `""`, `"R"`, `"U"`, `"D"`.
-    pub fn letter(self) -> &'static str {
-        match self {
-            Self::None => "",
-            Self::Repair => "R",
-            Self::Unpack => "U",
-            Self::Delete => "D",
-        }
-    }
-
-    /// `(repair, unpack, delete)` flags, sabnzbd's `pp_to_opts`.
-    pub fn opts(self) -> (bool, bool, bool) {
-        (self >= Self::Repair, self >= Self::Unpack, self >= Self::Delete)
-    }
-}
-
-/// Job status. Queue and post-processing statuses share one enum because history rows and
-/// API slots show both. The string form is the exact sabnzbd status text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum JobStatus {
-    /// Waiting in the queue.
-    Queued,
-    /// Pre-check running.
-    Checking,
-    /// Downloading (display status).
-    Downloading,
-    /// Fetching an NZB by URL.
-    Fetching,
-    /// Grabbing an NZB.
-    Grabbing,
-    /// Paused.
-    Paused,
-    /// Waiting for propagation delay (display status).
-    Propagating,
-    /// Being deleted.
-    Deleted,
-    /// Post-processing finished OK.
-    Completed,
-    /// Failed.
-    Failed,
-    /// Extracting archives.
-    Extracting,
-    /// Moving to the completed folder.
-    Moving,
-    /// Quick-checking par2.
-    QuickCheck,
-    /// Repairing.
-    Repairing,
-    /// Running a user script.
-    Running,
-    /// Verifying par2.
-    Verifying,
-}
-
-impl JobStatus {
-    /// Every variant, for iteration in tests and lookups.
-    pub const ALL: [Self; 16] = [
-        Self::Queued,
-        Self::Checking,
-        Self::Downloading,
-        Self::Fetching,
-        Self::Grabbing,
-        Self::Paused,
-        Self::Propagating,
-        Self::Deleted,
-        Self::Completed,
-        Self::Failed,
-        Self::Extracting,
-        Self::Moving,
-        Self::QuickCheck,
-        Self::Repairing,
-        Self::Running,
-        Self::Verifying,
-    ];
-
-    /// The sabnzbd status string.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Queued => "Queued",
-            Self::Checking => "Checking",
-            Self::Downloading => "Downloading",
-            Self::Fetching => "Fetching",
-            Self::Grabbing => "Grabbing",
-            Self::Paused => "Paused",
-            Self::Propagating => "Propagating",
-            Self::Deleted => "Deleted",
-            Self::Completed => "Completed",
-            Self::Failed => "Failed",
-            Self::Extracting => "Extracting",
-            Self::Moving => "Moving",
-            Self::QuickCheck => "QuickCheck",
-            Self::Repairing => "Repairing",
-            Self::Running => "Running",
-            Self::Verifying => "Verifying",
-        }
-    }
-}
-
-impl fmt::Display for JobStatus {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl FromStr for JobStatus {
-    type Err = Error;
-    fn from_str(s: &str) -> Result<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|v| v.as_str() == s)
-            .ok_or_else(|| Error::Corrupt(format!("unknown job status {s:?}")))
-    }
 }
 
 /// Download state of one article.
@@ -298,17 +51,6 @@ pub enum ArticleState {
     Done = 1,
     /// Given up on (missing on all servers).
     Failed = 2,
-}
-
-impl ArticleState {
-    pub(crate) fn from_code(v: i64) -> Result<Self> {
-        match v {
-            0 => Ok(Self::Pending),
-            1 => Ok(Self::Done),
-            2 => Ok(Self::Failed),
-            _ => Err(Error::Corrupt(format!("unknown article state {v}"))),
-        }
-    }
 }
 
 /// State of a job file.
@@ -444,7 +186,7 @@ pub struct JobRecord {
     /// Priority.
     pub priority: Priority,
     /// Post-processing level.
-    pub pp: PostProcLevel,
+    pub pp: PostProcessing,
     /// Status.
     pub status: JobStatus,
     /// Time added (unix seconds).
@@ -486,14 +228,14 @@ impl JobRecord {
     pub fn new(name: impl Into<String>, time_added: i64) -> Self {
         let name = name.into();
         Self {
-            nzo_id: NzoId::generate(),
+            nzo_id: new_nzo_id(),
             filename: name.clone(),
             name,
             password: None,
             category: None,
             script: None,
             priority: Priority::Normal,
-            pp: PostProcLevel::Delete,
+            pp: PostProcessing::Delete,
             status: JobStatus::Queued,
             time_added,
             bytes: 0,
@@ -559,7 +301,7 @@ pub struct HistoryRecord {
     /// Category (`*` = default).
     pub category: Option<String>,
     /// Post-processing level.
-    pub pp: PostProcLevel,
+    pub pp: PostProcessing,
     /// Script name.
     pub script: Option<String>,
     /// `"future"` for a failed URL fetch, else empty.
@@ -610,19 +352,14 @@ pub struct HistoryRecord {
 
 impl HistoryRecord {
     /// A record with defaults for everything but the identifying fields.
-    pub fn new(
-        nzo_id: NzoId,
-        name: impl Into<String>,
-        status: JobStatus,
-        completed: i64,
-    ) -> Self {
+    pub fn new(nzo_id: NzoId, name: impl Into<String>, status: JobStatus, completed: i64) -> Self {
         let name = name.into();
         Self {
             completed,
             nzb_name: name.clone(),
             name,
             category: None,
-            pp: PostProcLevel::None,
+            pp: PostProcessing::Nothing,
             script: None,
             report: String::new(),
             url: None,
