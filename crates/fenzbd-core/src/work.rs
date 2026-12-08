@@ -23,6 +23,10 @@ pub struct FileTarget {
     /// Path of the sparse working file decoded parts are written into
     /// (`<job_dir>/__ADMIN__/<file>.part`). The engine renames it when the file completes.
     pub part_path: PathBuf,
+    /// Final size of the file when known (from the NZB or par2). When set, the downloader
+    /// rejects articles whose range extends past it. The yEnc `=ybegin size` is always
+    /// checked as well.
+    pub expected_size: Option<u64>,
 }
 
 /// What a connection should fetch.
