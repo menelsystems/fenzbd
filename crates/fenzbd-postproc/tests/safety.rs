@@ -178,7 +178,7 @@ async fn full_script_environment() {
     let p = env.scripts.join("env.sh");
     fs::write(
         &p,
-        "#!/bin/sh\nenv | grep '^SAB_' | cut -d= -f1 | sort | tr '\\n' ' '\n",
+        "#!/bin/sh\nenv | grep '^SAB_' | cut -d= -f1 | LC_ALL=C sort | tr '\\n' ' '\n",
     )
     .unwrap();
     fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
