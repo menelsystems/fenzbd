@@ -41,9 +41,9 @@ for deps already listed in the root. The lead consolidates later.
 
 ## Reference
 - sabnzbd source (read-only, never execute): `/private/tmp/claude-501/s/638612920262/scratchpad/ref/sabnzbd`
-- Specs: `docs/spec/*.md`. Design: `PLAN.md`, `docs/design/`. Divergences: cross-cutting ones in
-  `docs/DECISIONS.md`, crate-specific ones in `docs/decisions/<crate>.md`. If you deliberately
-  deviate from sabnzbd behaviour, add an entry there (what, why).
+- Specs: `docs/spec/*.md`. Design: `PLAN.md`, `docs/design/`. Divergences: `docs/DECISIONS.md`, one
+  section per crate. If you deliberately deviate from sabnzbd behaviour, add an entry to your
+  crate's section (what, why).
 
 ## Done for a crate
 fmt clean, clippy clean with `-D warnings`, tests pass, public API documented, a short

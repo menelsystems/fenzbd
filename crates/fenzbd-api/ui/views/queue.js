@@ -18,7 +18,7 @@ export function mount(root) {
     h('button', { class: 'btn sm', type: 'button', onclick: () => openAdd() }, icon('plus'), 'Add NZB'));
   const list = h('ul', { class: 'list card', 'aria-label': 'Download queue' });
   const empty = h('div', { class: 'empty', hidden: true }, icon('download'), h('div', { class: 'big' }, 'Queue is empty — drop an NZB anywhere'),
-    h('div', null, 'Or '), h('button', { class: 'btn primary', style: 'margin-top:8px', type: 'button', onclick: () => openAdd() }, icon('plus'), 'Add NZB'));
+    h('div', { class: 'or' }, 'or'), h('button', { class: 'btn primary', style: 'margin-top:8px', type: 'button', onclick: () => openAdd() }, icon('plus'), 'Add NZB'));
   root.append(toolbar, bulk, list, empty);
 
   const rows = new Map();
