@@ -429,6 +429,7 @@ pub(crate) fn post_job(job: &Job, now: i64) -> PostJob {
         url: job.url.clone(),
         missing_articles: u64::from(job.missing_articles),
         precheck: job.precheck,
+        unwanted_ext_override: false,
     }
 }
 
