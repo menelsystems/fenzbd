@@ -25,6 +25,9 @@ pub(crate) const TYPE_RECOVERY: &[u8; 16] = b"PAR 2.0\0RecvSlic";
 pub(crate) const TYPE_CREATOR: &[u8; 16] = b"PAR 2.0\0Creator\0";
 pub(crate) const TYPE_UNICODE_NAME: &[u8; 16] = b"PAR 2.0\0UniFileN";
 
+/// Largest slice size accepted (as par2cmdline: 2^32 bytes).
+pub const MAX_SLICE_SIZE: u64 = 1 << 32;
+
 /// Number of bytes the first-16k hash covers.
 pub const HASH16K_LEN: usize = 16 * 1024;
 
@@ -137,7 +140,11 @@ pub(crate) fn parse_body(kind: &[u8; 16], body: &[u8]) -> Option<Body> {
             let count = u32le(&body[8..12]) as usize;
             let ids = &body[12..];
             let (chunks, rest) = ids.as_chunks::<16>();
-            if slice_size == 0 || !slice_size.is_multiple_of(4) || !rest.is_empty() {
+            if slice_size == 0
+                || slice_size > MAX_SLICE_SIZE
+                || !slice_size.is_multiple_of(4)
+                || !rest.is_empty()
+            {
                 return None;
             }
             let all: Vec<FileId> = chunks.iter().map(|c| FileId(*c)).collect();

@@ -257,6 +257,8 @@ fn misnamed_files_are_detected_and_renamed() {
     let out = fx.repair_ok();
     assert_eq!(out.renamed.len(), 3);
     assert!(!renamed.exists() && !small.exists() && !copy.exists());
+    // The damaged file2.bin was moved aside and its backup removed.
+    assert!(!listing(fx.path()).iter().any(|n| n.contains("fenzbd-par2")));
 }
 
 #[test]
@@ -497,6 +499,81 @@ fn progress_events_and_cancellation() {
         verify(&set, fx.path(), &[], &VerifyOptions::default(), &p),
         Err(Error::Cancelled)
     ));
+}
+
+#[test]
+fn missing_non_recoverable_file_does_not_block_repair() {
+    let fx = Fixture::with(&[5000, 3000], |o| {
+        o.slices = SliceSpec::Size(1000);
+        o.recovery_slices = 2;
+    });
+    // Recreate with file1 outside the recoverable set.
+    let opts = CreateOptions {
+        slices: SliceSpec::Size(1000),
+        recovery_slices: 2,
+        non_recoverable: vec![fx.files[1].0.clone()],
+        ..Default::default()
+    };
+    let paths: Vec<PathBuf> = fx.files.iter().map(|f| f.0.clone()).collect();
+    for p in &fx.par2 {
+        std::fs::remove_file(p).unwrap();
+    }
+    let par2 = create(&fx.path().join("nr.par2"), &paths, &opts, &NoProgress).unwrap();
+    let set = RecoverySet::load(&par2).unwrap();
+    assert_eq!(set.source_block_count(), 5);
+    assert!(!set.file("file1.bin").unwrap().recoverable);
+
+    std::fs::remove_file(&fx.files[1].0).unwrap();
+    fx.corrupt(0, 10, 1);
+    let report = verify(&set, fx.path(), &[], &VerifyOptions::default(), &NoProgress).unwrap();
+    assert!(report.repair_possible());
+    assert!(!report.fully_repairable());
+    assert_eq!(report.unrecoverable(), vec!["file1.bin".to_owned()]);
+    let out = repair(&set, &report, &RepairOptions::default(), &NoProgress).unwrap();
+    assert_eq!(out.unrecoverable, vec!["file1.bin".to_owned()]);
+    assert_eq!(out.repaired, vec![fx.files[0].0.clone()]);
+    assert_eq!(std::fs::read(&fx.files[0].0).unwrap(), fx.files[0].1);
+
+    // Put it back under another name: found by whole-file MD5 and renamed.
+    let stray = fx.path().join("stray.bin");
+    std::fs::write(&stray, &fx.files[1].1).unwrap();
+    let report = verify(
+        &set,
+        fx.path(),
+        std::slice::from_ref(&stray),
+        &VerifyOptions::default(),
+        &NoProgress,
+    )
+    .unwrap();
+    assert_eq!(report.renames(), vec![(stray, fx.files[1].0.clone())]);
+    let out = repair(&set, &report, &RepairOptions::default(), &NoProgress).unwrap();
+    assert!(out.unrecoverable.is_empty());
+    fx.assert_intact();
+}
+
+#[test]
+fn large_slices_are_hashed_from_disk_in_chunks() {
+    // Slices above the in-memory threshold, with displaced data.
+    let slice = 1_572_864u64;
+    let fx = Fixture::new(&[5_000_000, 1_000_000], slice, 2);
+    let mut d = fx.files[0].1.clone();
+    d.splice(2_000_000..2_000_000, [9u8; 5]);
+    std::fs::write(&fx.files[0].0, &d).unwrap();
+    std::fs::rename(&fx.files[1].0, fx.path().join("moved.bin")).unwrap();
+    let set = fx.set();
+    let report = fx.verify(&set);
+    assert_eq!(report.blocks_needed, 1, "{report:#?}");
+    let out = repair(
+        &set,
+        &report,
+        &RepairOptions {
+            memory_limit: 1 << 20,
+        },
+        &NoProgress,
+    )
+    .unwrap();
+    assert_eq!(out.renamed.len(), 1);
+    fx.assert_intact();
 }
 
 #[test]
