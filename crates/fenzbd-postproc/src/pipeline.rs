@@ -25,13 +25,14 @@ use crate::cleanup::{cleanup_list, remove_samples, remove_unwanted};
 use crate::config::PostConfig;
 use crate::deobf;
 use crate::fsutil::{
-    is_admin, list_files, move_path, name_of, one_file_or_folder, remove_empty_tree,
-    set_file_permissions, set_permissions, unique_dir,
+    is_admin, list_files, name_of, one_file_or_folder, remove_empty_tree, set_file_permissions,
+    set_permissions, unique_dir,
 };
 use crate::par::ParOutcome;
 use crate::script::{last_line, resolve_script, run_script, wrapper_prefix};
 use crate::state::{Flow, Reporter, Stages};
 use crate::unpack::{Dest, UnpackFail};
+use fenzbd_sorting::move_path;
 
 const NOT_COMPLETE_URL: &str = "https://sabnzbd.org/not-complete";
 
