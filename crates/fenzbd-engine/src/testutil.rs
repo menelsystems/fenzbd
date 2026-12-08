@@ -69,6 +69,7 @@ pub(crate) fn job_with_files(articles: &[u32]) -> Job {
                     job: JobKey(1),
                     file: fi as u32,
                     part_path: PathBuf::from(format!("{fi}.part")),
+                    expected_size: None,
                 }),
                 removed: false,
             }

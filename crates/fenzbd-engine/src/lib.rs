@@ -10,3 +10,7 @@ pub(crate) mod dispatch;
 #[cfg(test)]
 pub(crate) mod testutil;
 pub(crate) mod job;
+pub mod types;
+pub mod deps;
+pub(crate) mod persist;
+pub(crate) mod ingest;

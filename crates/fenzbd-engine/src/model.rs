@@ -539,6 +539,7 @@ mod tests {
                 job: JobKey(0),
                 file: 0,
                 part_path: PathBuf::new(),
+                expected_size: None,
             }),
             removed: false,
         }
