@@ -15,6 +15,12 @@ pub fn user_agent() -> String {
 /// followed, no automatic decompression (callers decode `Content-Encoding` themselves so a
 /// broken gzip body can fall back to being used as-is), certificate verification optional.
 pub(crate) fn http_client(verify_certs: bool) -> reqwest::Client {
+    build_client(verify_certs, true).0
+}
+
+/// Builds the client; the flag says whether the bundled-roots fallback was used.
+/// `native_roots == false` skips the OS trust store (tests use it to exercise the fallback).
+fn build_client(verify_certs: bool, native_roots: bool) -> (reqwest::Client, bool) {
     fenzbd_nntp::install_crypto_provider();
     let builder = || {
         reqwest::Client::builder()
@@ -24,11 +30,22 @@ pub(crate) fn http_client(verify_certs: bool) -> reqwest::Client {
     };
     // The default verifier reads the OS trust store. On hosts without one (a `FROM scratch`
     // container, a minimal chroot) that fails to build, so fall back to the bundled Mozilla
-    // roots instead of panicking in `Client::default()`.
-    builder()
-        .build()
-        .or_else(|_| builder().tls_certs_only(bundled_roots()).build())
-        .unwrap_or_default()
+    // roots.
+    if native_roots {
+        match builder().build() {
+            Ok(client) => return (client, false),
+            Err(e) => tracing::warn!("OS trust store unavailable ({e}); using bundled CA roots"),
+        }
+    }
+    match builder().tls_certs_only(bundled_roots()).build() {
+        Ok(client) => (client, true),
+        // Only reachable if the TLS stack itself cannot initialise (no crypto provider);
+        // no HTTP client can be built at all then, so fail loudly with the cause.
+        Err(e) => {
+            tracing::error!("cannot build an HTTP client even with bundled CA roots: {e}");
+            panic!("cannot build an HTTP client even with bundled CA roots: {e}")
+        }
+    }
 }
 
 fn bundled_roots() -> Vec<reqwest::Certificate> {
@@ -220,6 +237,52 @@ pub(crate) fn contains_any(text: &str, needles: &[String]) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn bundled_roots_parse_and_build_a_client() {
+        assert!(bundled_roots().len() > 100);
+        let (_client, fallback) = build_client(true, false);
+        assert!(fallback);
+    }
+
+    /// With the OS trust store unusable (empty `SSL_CERT_FILE`/`SSL_CERT_DIR`), the default
+    /// client cannot be built and `http_client` takes the bundled-roots fallback. Runs in a
+    /// child process because it changes the process environment.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn falls_back_to_bundled_roots_without_a_trust_store() {
+        const CHILD: &str = "FENZBD_TEST_NO_TRUST_STORE";
+        if std::env::var_os(CHILD).is_some() {
+            fenzbd_nntp::install_crypto_provider();
+            assert!(
+                reqwest::Client::builder().build().is_err(),
+                "precondition: native roots must be unusable here"
+            );
+            let (_c, fallback) = build_client(true, true);
+            assert!(fallback, "fallback to bundled roots was not taken");
+            let _ = http_client(false);
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let empty = dir.path().join("empty.pem");
+        std::fs::write(&empty, "").unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "util::tests::falls_back_to_bundled_roots_without_a_trust_store",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("SSL_CERT_FILE", &empty)
+            .env("SSL_CERT_DIR", dir.path())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "child failed:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
     #[test]
     fn units() {
         assert_eq!(to_units(0), "0");

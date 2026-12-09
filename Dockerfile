@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.17
+# syntax=docker/dockerfile:1.17@sha256:38387523653efa0039f8e1c89bb74a30504e76ee9f565e25c9a09841f9427b05
 #
 # fenzbd: minimal multi-arch (linux/amd64, linux/arm64) image built FROM scratch.
 #
@@ -13,7 +13,7 @@
 #         docker buildx build --platform linux/amd64,linux/arm64 -t fenzbd .
 
 ARG TARGETARCH
-ARG RUST_VERSION=1.99.1
+ARG RUST_IMAGE=rust:1.99.1-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07
 ARG NODE_IMAGE=node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
 ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
@@ -28,19 +28,32 @@ ARG CARGO_ZIGBUILD_SHA256_AARCH64=70bb4c9cc71a6d16211b9079996e3cd588671053312ade
 # (not creating RAR-compatible compressors). See README / docs/RELEASING.md.
 ARG UNRAR_VERSION=7.3.2
 ARG UNRAR_SHA256=f61a1160d6e2ebbda2ad353c8e82f62ab4312f97fde23c6c2c982d25e0014f99
+# pnpm for the web build, fetched from the npm registry and verified against this SHA-512
+# (same hash corepack would pin in web/package.json `packageManager`). Keep web/package.json's
+# `packageManager` equal to "pnpm@${PNPM_VERSION}+sha512.${PNPM_SHA512}".
+ARG PNPM_VERSION=12.28.0
+ARG PNPM_SHA512=1dbe73bc3b975a92803cb58b5e65e761ac22e60990e6bc5b5d89b73df616eec74aaee5f83290ddd628fec2988fe869fbfb88117f68a2c86c5d125bdab7321369
 
 # ---- web UI (only when web/package.json exists) -----------------------------------------
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS web
+ARG PNPM_VERSION PNPM_SHA512
 WORKDIR /src
 COPY . .
 # The SPA build writes into crates/fenzbd-api/ui (embedded by rust-embed). Before web/
-# lands this is a no-op and the committed ui/ is used as-is.
-RUN if [ -f web/package.json ]; then \
-      corepack enable && pnpm -C web install --frozen-lockfile && pnpm -C web build; \
+# lands this is a no-op and the committed ui/ is used as-is. Lifecycle scripts of
+# dependencies are disabled (--ignore-scripts); enable one explicitly if a dep truly needs it.
+RUN set -eux; \
+    if [ -f web/package.json ]; then \
+      node -e 'fetch(process.argv[1]).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()}).then(b=>require("fs").writeFileSync("/tmp/pnpm.tgz",Buffer.from(b)))' \
+        "https://registry.npmjs.org/pnpm/-/pnpm-${PNPM_VERSION}.tgz"; \
+      echo "${PNPM_SHA512}  /tmp/pnpm.tgz" | sha512sum -c -; \
+      npm install -g --ignore-scripts /tmp/pnpm.tgz; \
+      pnpm -C web install --frozen-lockfile --ignore-scripts; \
+      pnpm -C web build; \
     else echo "no web/package.json: using the committed ui/"; fi
 
 # ---- cross toolchain ---------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-trixie AS toolchain
+FROM --platform=$BUILDPLATFORM ${RUST_IMAGE} AS toolchain
 ARG BUILDARCH
 ARG ZIG_VERSION ZIG_SHA256_X86_64 ZIG_SHA256_AARCH64
 ARG CARGO_ZIGBUILD_VERSION CARGO_ZIGBUILD_SHA256_X86_64 CARGO_ZIGBUILD_SHA256_AARCH64
@@ -104,7 +117,7 @@ RUN set -eux; cd /unrar; \
       CXX="zig c++ -target $ZT" STRIP=true \
       CXXFLAGS="-Os -fPIC -std=c++14 -DRAR_SMP -DRARDLL_NO -D_FILE_OFFSET_BITS=64 -D_LARGEFILE_SOURCE" \
       LDFLAGS="-static -pthread -s"; \
-    install -D unrar /out/unrar; /bin/true
+    install -D unrar /out/unrar
 
 FROM unrar-src AS unrar-arm64
 ARG ZT=aarch64-linux-musl
@@ -117,7 +130,7 @@ RUN set -eux; cd /unrar; \
 
 # ---- arch-independent files: passwd/group, writable dirs, zoneinfo -----------------------
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS meta
-RUN apt-get update -q && apt-get install -yq --no-install-recommends tzdata && rm -rf /var/lib/apt/lists/*
+# zoneinfo comes from the digest-pinned base image (tzdata.zi source), so it is reproducible.
 RUN set -eux; \
     mkdir -p /rootfs/etc /rootfs/config /rootfs/downloads /rootfs/usr/share/zoneinfo; \
     echo 'fenzbd:x:65532:65532:fenzbd:/config:/sbin/nologin' > /rootfs/etc/passwd; \

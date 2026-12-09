@@ -37,10 +37,11 @@ jobs:
       digest: ${{ steps.push.outputs.digest }}
       version: ${{ steps.meta.outputs.version }}
     steps:
-      - name: Checkout the release tag
+      - name: Checkout the released commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name }}
+          # The exact commit the release event fired for (immune to the tag being moved).
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Check tag matches the crate version
@@ -133,23 +134,29 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
-      # BuildKit already attached an SPDX SBOM per platform; extract and attest them.
-      - name: Extract SBOMs
+      # BuildKit already attached an SPDX SBOM per platform. Each SBOM describes one platform
+      # image, so it is attested against that platform's manifest digest (not the index).
+      - name: Extract SBOMs and per-platform manifest digests
+        id: sbom
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           set -euo pipefail
+          raw=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw)
           for p in amd64 arm64; do
             docker buildx imagetools inspect "$IMAGE@$DIGEST" \
               --format "{{ json (index .SBOM \"linux/$p\").SPDX }}" > "sbom-$p.spdx.json"
             test -s "sbom-$p.spdx.json"
+            d=$(jq -r --arg a "$p" '.manifests[] | select(.platform.os=="linux" and .platform.architecture==$a) | .digest' <<<"$raw")
+            [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no manifest digest for $p" >&2; exit 1; }
+            echo "$p=$d" >> "$GITHUB_OUTPUT"
           done
 
       - name: Attest SBOM (linux/amd64)
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.push.outputs.digest }}
+          subject-digest: ${{ steps.sbom.outputs.amd64 }}
           sbom-path: sbom-amd64.spdx.json
           push-to-registry: true
 
@@ -157,7 +164,7 @@ jobs:
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.push.outputs.digest }}
+          subject-digest: ${{ steps.sbom.outputs.arm64 }}
           sbom-path: sbom-arm64.spdx.json
           push-to-registry: true
 
@@ -205,7 +212,7 @@ jobs:
           gh attestation verify "oci://$REF" --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
           cosign verify \
-            --certificate-identity-regexp '^https://github.com/menelsystems/fenzbd/.github/workflows/release.yml@refs/tags/v' \
+            --certificate-identity-regexp '^https://github\.com/menelsystems/fenzbd/\.github/workflows/release\.yml@refs/tags/v[0-9][^@]*$' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             "$REF" > /dev/null
           docker run --rm "$REF" --version
