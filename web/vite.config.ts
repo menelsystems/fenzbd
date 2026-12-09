@@ -23,6 +23,9 @@ export default defineConfig(({ command, mode }) => {
           },
         }
       : {},
+    // SPA prerendering fetches the shell from a temporary preview server. Bind it to IPv4
+    // explicitly: in slim containers `localhost` resolves to ::1 while the crawler dials 127.0.0.1.
+    preview: { host: "127.0.0.1" },
     plugins: [tailwindcss(), tanstackStart({ spa: { enabled: true } }), viteReact()],
   };
 });
