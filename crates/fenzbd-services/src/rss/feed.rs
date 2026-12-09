@@ -415,12 +415,12 @@ mod tests {
     #[test]
     fn newznab_item() {
         let xml = rss(r#"<item>
-<title>FakeShow.S04E03.720p.WEB.H264-Obfuscated</title>
-<guid isPermaLink="true">https://example.com/download.php?guid=FakeKey</guid>
-<link>https://cdn.example.com/cdn?t=get&amp;id=FakeKey&amp;apikey=FakeKey</link>
-<pubDate>Tue, 20 May 2025 18:21:01 +0000</pubDate>
+<title>SampleSeries.S02E08.1080p.WEB.H265-Hidden</title>
+<guid isPermaLink="true">https://example.com/download.php?guid=k3y42</guid>
+<link>https://cdn.example.com/cdn?t=get&amp;id=k3y42&amp;apikey=k3y42</link>
+<pubDate>Wed, 21 May 2025 18:21:01 +0000</pubDate>
 <category>TV &gt; HD</category>
-<enclosure url="https://cdn.example.com/cdn?t=get&amp;id=FakeKey&amp;apikey=FakeKey" length="1209464000" type="application/x-nzb" />
+<enclosure url="https://cdn.example.com/cdn?t=get&amp;id=k3y42&amp;apikey=k3y42" length="1209464000" type="application/x-nzb" />
 <newznab:attr name="season" value="S04" />
 <newznab:attr name="episode" value="E03" />
 <newznab:attr name="usenetdate" value="Fri, 13 Apr 2018 05:46:25 +0000" />
@@ -428,14 +428,14 @@ mod tests {
         let e = parse_feed(xml.as_bytes()).unwrap();
         assert_eq!(e.len(), 1);
         let e = &e[0];
-        assert_eq!(e.title, "FakeShow.S04E03.720p.WEB.H264-Obfuscated");
+        assert_eq!(e.title, "SampleSeries.S02E08.1080p.WEB.H265-Hidden");
         assert_eq!(
             e.link,
-            "https://cdn.example.com/cdn?t=get&id=FakeKey&apikey=FakeKey"
+            "https://cdn.example.com/cdn?t=get&id=k3y42&apikey=k3y42"
         );
         assert_eq!(
             e.infourl.as_deref(),
-            Some("https://example.com/download.php?guid=FakeKey")
+            Some("https://example.com/download.php?guid=k3y42")
         );
         assert_eq!(e.category.as_deref(), Some("TV > HD"));
         assert_eq!((e.season, e.episode), (4, 3));
@@ -485,9 +485,12 @@ mod tests {
 
         let xml = rss(r#"<item><title>T</title><link>http://LINK</link>
 <enclosure url="http://img/x.jpg" length="10" type="image/jpeg"/>
-<enclosure url="http://NZB_LINK" length="200" type="application/x-nzb"/></item>"#);
+<enclosure url="http://nzb.example.test/get" length="200" type="application/x-nzb"/></item>"#);
         let e = &parse_feed(xml.as_bytes()).unwrap()[0];
-        assert_eq!((e.link.as_str(), e.size), ("http://NZB_LINK", 200));
+        assert_eq!(
+            (e.link.as_str(), e.size),
+            ("http://nzb.example.test/get", 200)
+        );
     }
 
     #[test]
@@ -548,8 +551,8 @@ mod tests {
     #[test]
     fn dates() {
         assert_eq!(
-            parse_date("Tue, 20 May 2025 18:21:01 +0000"),
-            Some(1_747_765_261)
+            parse_date("Wed, 21 May 2025 18:21:01 +0000"),
+            Some(1_747_851_661)
         );
         assert_eq!(parse_date("2025-05-20T18:21:01Z"), Some(1_747_765_261));
         assert_eq!(parse_date("garbage"), None);
