@@ -9,12 +9,12 @@
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
-use rust_embed::RustEmbed;
 use sha2::{Digest, Sha256};
 
-#[derive(RustEmbed)]
-#[folder = "$FENZBD_UI_DIR"]
-struct UiAssets;
+// `build.rs` writes `#[derive(RustEmbed)] #[folder = "<absolute path>"] struct UiAssets;`, so
+// the folder can be chosen at build time without rust-embed's env interpolation (which pulls
+// in `dirs`, MPL-2.0).
+include!(concat!(env!("OUT_DIR"), "/ui_assets.rs"));
 
 /// The prerendered SPA shell.
 const SHELL: &str = "_shell.html";

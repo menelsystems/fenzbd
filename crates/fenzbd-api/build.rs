@@ -32,7 +32,15 @@ fn main() {
         placeholder()
     };
     let dir = dir.canonicalize().unwrap_or(dir);
-    println!("cargo:rustc-env=FENZBD_UI_DIR={}", dir.display());
+    // Debug-formatting the path gives a valid Rust string literal (quotes and escapes).
+    let source = format!(
+        "#[derive(rust_embed::RustEmbed)]\n#[folder = {:?}]\nstruct UiAssets;\n",
+        dir.display().to_string()
+    );
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_default());
+    if let Err(e) = std::fs::write(out.join("ui_assets.rs"), source) {
+        println!("cargo:warning=cannot write ui_assets.rs: {e}");
+    }
 }
 
 fn placeholder() -> PathBuf {
