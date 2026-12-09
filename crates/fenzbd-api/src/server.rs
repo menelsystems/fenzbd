@@ -42,6 +42,8 @@ pub(crate) struct ApiState {
 
 type Shared = Arc<ApiState>;
 
+mod v1_http;
+
 /// Builds the router for `backend`. Serve it with
 /// `into_make_service_with_connect_info::<SocketAddr>()` (see [`serve`]) so the peer address
 /// is known; without it every request counts as coming from loopback.
@@ -58,6 +60,9 @@ pub fn router(backend: Arc<dyn Backend>) -> Router {
         .route("/login", get(login_page).post(login_post))
         .route("/logout", post(logout))
         .route("/robots.txt", get(robots))
+        .route("/fenzbd/v1/version", get(v1_http::version))
+        .route("/fenzbd/v1/overview", get(v1_http::overview))
+        .route("/fenzbd/v1/jobs/{nzo_id}/articles", get(v1_http::articles))
         .fallback(ui_handler)
         .with_state(state.clone());
     let app = if base.is_empty() {

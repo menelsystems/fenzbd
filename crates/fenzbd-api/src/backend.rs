@@ -473,6 +473,10 @@ pub trait Backend: Send + Sync + 'static {
     fn version(&self) -> String {
         COMPAT_VERSION.to_owned()
     }
+    /// fenzbd's own version, reported by `/fenzbd/v1/version`.
+    fn app_version(&self) -> String {
+        env!("CARGO_PKG_VERSION").to_owned()
+    }
 
     // ---- queries ----------------------------------------------------------------------
 
@@ -492,6 +496,13 @@ pub trait Backend: Send + Sync + 'static {
     async fn scripts(&self) -> Vec<String>;
     /// Increments whenever history changes (`last_history_update`).
     async fn history_revision(&self) -> i64;
+
+    // ---- dashboard API (`/fenzbd/v1`) --------------------------------------------------
+
+    /// Everything the dashboard shows on one screen.
+    async fn dashboard_overview(&self) -> crate::v1::Overview;
+    /// The article map of a queued job; `None` when the job does not exist.
+    async fn dashboard_articles(&self, id: &NzoId) -> Option<crate::v1::ArticleMap>;
 
     // ---- queue operations -------------------------------------------------------------
 
