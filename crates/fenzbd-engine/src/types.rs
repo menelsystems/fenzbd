@@ -191,6 +191,12 @@ pub struct QueueSlot {
     pub direct_unpack: Option<String>,
     /// Number of files.
     pub file_count: usize,
+    /// Articles of the files being downloaded (postponed par2 volumes excluded).
+    pub article_count: u64,
+    /// Of those, articles already settled (written, or missing on every server).
+    pub articles_done: u64,
+    /// Unix time before which the job is not served (propagation delay), while it waits.
+    pub propagate_until: Option<i64>,
 }
 
 /// A job waiting for or in post-processing (history rows with a non-final status).

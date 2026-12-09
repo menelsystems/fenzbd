@@ -630,3 +630,71 @@ async fn quota_exhaustion_pauses_and_stats_are_stored() {
         3
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn article_map_shows_delivering_server_and_missing() {
+    let h = Harness::start(|_| {}, vec![spec(0, 0), spec(1, 1)]).await;
+    let id = h
+        .add(
+            "map",
+            &[
+                FileSpec::new("a.rar", 4000, 1000),
+                FileSpec::new("b.r00", 3000, 1000),
+            ],
+        )
+        .await;
+    assert!(
+        h.engine
+            .article_map(&fenzbd_core::NzoId::new("nope"))
+            .await
+            .is_none()
+    );
+    // First articles of both files from the primary, then a.rar #1/#2 missing there, #3 ok.
+    h.round(0, 2, ok).await;
+    h.round(0, 3, |r| {
+        if r.key.file == 0 && r.key.index != 3 {
+            Reply::NotFound
+        } else {
+            Reply::Ok
+        }
+    })
+    .await;
+    // The backup has a.rar #1 but not #2.
+    h.round(1, 10, |r| {
+        if r.key.index == 1 {
+            Reply::Ok
+        } else {
+            Reply::NotFound
+        }
+    })
+    .await;
+    let mut map = h.engine.article_map(&id).await.unwrap();
+    for _ in 0..100 {
+        if map.counts.missing == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        map = h.engine.article_map(&id).await.unwrap();
+    }
+    assert_eq!(map.servers.len(), 2);
+    assert_eq!(map.servers[1].idx, ServerIdx(1));
+    // a.rar: primary, backup, missing, primary; b.r00: primary, then two waiting.
+    assert_eq!(map.states, vec![4, 5, 2, 4, 4, 0, 0]);
+    assert_eq!(map.counts.by_server, vec![3, 1]);
+    assert_eq!(
+        (map.counts.waiting, map.counts.in_flight, map.counts.done),
+        (2, 0, 4)
+    );
+    assert_eq!(map.repair.missing_articles, 1);
+    assert_eq!(map.repair.blocks_needed, 3);
+    assert_eq!(map.repair.volumes_postponed, 0);
+    assert_eq!(
+        (map.archive, map.archive_volumes),
+        (Some(fenzbd_engine::ArchiveType::Rar), 2)
+    );
+    // The snapshot carries the per-job numbers the overview needs.
+    let snap = h
+        .snapshot_where(|s| s.slots.first().is_some_and(|j| j.articles_done == 5))
+        .await;
+    assert_eq!(snap.slots[0].article_count, 7);
+}

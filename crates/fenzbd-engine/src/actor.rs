@@ -20,6 +20,7 @@ use fenzbd_store::kv::keys;
 use fenzbd_store::{ArticleState, JobProgress, Store};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
+use crate::article_map::{self, ArticleMapData};
 use crate::clock::Clock;
 use crate::config::{EngineConfig, SortDirection, SortField, cat_to_opts, stateless_priority};
 use crate::deps::{DiskSpace, DownloaderControl, PostProcessor};
@@ -179,6 +180,10 @@ pub(crate) enum Cmd {
     Files {
         id: NzoId,
         reply: oneshot::Sender<Option<Vec<FileSlot>>>,
+    },
+    ArticleMap {
+        id: NzoId,
+        reply: oneshot::Sender<Option<ArticleMapData>>,
     },
     DeleteFiles {
         id: NzoId,
@@ -1730,6 +1735,13 @@ impl Actor {
                         .map(file_slots),
                 );
             }
+            Cmd::ArticleMap { id, reply } => {
+                let _ = reply.send(
+                    self.key_of(&id)
+                        .and_then(|k| self.jobs.get(&k))
+                        .map(|j| article_map::build(j, self.servers.servers())),
+                );
+            }
             Cmd::DeleteFiles { id, nzf_ids, reply } => {
                 let r = self.delete_files(&id, &nzf_ids);
                 let _ = reply.send(r);
@@ -1758,6 +1770,8 @@ impl Actor {
                 self.apply_speed_limit();
             }
             Cmd::Servers(specs) => {
+                // `delivered_by` is keyed by position in the table: carry it over by server name.
+                let remap = article_map::delivered_remap(self.servers.servers(), &specs);
                 self.servers = ServerTable::new(specs.clone());
                 self.downloader.reconfigure(specs);
                 // Indices may have been reassigned: forget per-article server history.
@@ -1766,6 +1780,8 @@ impl Actor {
                         for a in &mut f.articles {
                             a.tried.clear();
                             a.conn_failures = 0;
+                            a.delivered_by =
+                                remap.get(usize::from(a.delivered_by)).copied().unwrap_or(0);
                         }
                     }
                     self.store_tx

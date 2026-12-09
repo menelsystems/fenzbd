@@ -340,7 +340,11 @@ impl Pipeline<'_> {
                 self.stages.add_set(
                     stage::REPAIR,
                     &name,
-                    &format!("Repaired in {}", format_duration(started.elapsed())),
+                    &format!(
+                        "Repaired in {} ({} blocks)",
+                        format_duration(started.elapsed()),
+                        report.blocks_needed
+                    ),
                 );
                 Ok(SetResult::Ok)
             }

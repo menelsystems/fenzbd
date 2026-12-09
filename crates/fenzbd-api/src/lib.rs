@@ -34,6 +34,7 @@ pub mod params;
 mod server;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod v1;
 pub mod value;
 mod views;
 

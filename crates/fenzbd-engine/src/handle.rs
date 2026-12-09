@@ -11,6 +11,7 @@ use fenzbd_store::kv::keys;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use crate::actor::{Actor, ActorInit, Cmd, Shared, SwitchWith};
+use crate::article_map::ArticleMapData;
 use crate::config::{EngineConfig, SortDirection, SortField, cat_to_opts};
 use crate::deps::EngineDeps;
 use crate::ingest::{self, IngestEnv, QueueDupes, Reuse};
@@ -497,6 +498,18 @@ impl EngineHandle {
     /// Files of a job (`get_files`), `None` for an unknown job.
     pub async fn files(&self, id: NzoId) -> Result<Option<Vec<FileSlot>>, EngineError> {
         self.ask(|reply| Cmd::Files { id, reply }).await
+    }
+
+    /// Per-article state map of a job (see [`ArticleMapData`]), `None` for an unknown job
+    /// or a stopped engine. Built from in-memory state in one pass over the articles.
+    pub async fn article_map(&self, id: &NzoId) -> Option<ArticleMapData> {
+        self.ask(|reply| Cmd::ArticleMap {
+            id: id.clone(),
+            reply,
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     /// Removes files from a downloading job; returns the removed nzf ids.

@@ -19,6 +19,7 @@ use crate::backend::{
     SortField, SpeedLimit, StatusInfo, SwitchTarget, TestResult, WarningEntry,
 };
 use crate::params::Params;
+use crate::v1;
 
 /// The fake's fixed "now" (2023-11-14T22:13:20Z).
 pub const NOW: i64 = 1_700_000_000;
@@ -263,6 +264,152 @@ impl Backend for FakeBackend {
     }
     fn version(&self) -> String {
         "4.5.0".to_owned()
+    }
+
+    async fn dashboard_overview(&self) -> v1::Overview {
+        let card = |id: &str, name: &str, p: Option<f64>| v1::JobCard {
+            nzo_id: id.to_owned(),
+            name: name.to_owned(),
+            category: "movies".to_owned(),
+            size_bytes: 5 << 20,
+            priority: v1::JobPriority::Normal,
+            progress: p,
+            eta_secs: p.map(|_| 90),
+            detail: None,
+            waiting_until: None,
+            paused: false,
+        };
+        v1::Overview {
+            speed_bps: 1_572_864,
+            remaining_bytes: 9 << 20,
+            timeleft_secs: Some(6),
+            today_bytes: 3 << 30,
+            free_bytes: v1::FreeBytes {
+                incomplete: 120 << 30,
+                complete: 80 << 30,
+            },
+            paused: false,
+            paused_until: None,
+            speed_limit_bps: Some(1_048_576),
+            speed_history: v1::SpeedHistory {
+                interval_ms: 5000,
+                servers: vec![
+                    v1::SpeedServer {
+                        id: "main".to_owned(),
+                        display_name: "Main".to_owned(),
+                    },
+                    v1::SpeedServer {
+                        id: "backup".to_owned(),
+                        display_name: "Backup".to_owned(),
+                    },
+                ],
+                samples: vec![
+                    v1::SpeedSample {
+                        t: (NOW - 5) * 1000,
+                        bps: vec![1_000_000, 0],
+                    },
+                    v1::SpeedSample {
+                        t: NOW * 1000,
+                        bps: vec![1_200_000, 300_000],
+                    },
+                ],
+            },
+            servers: vec![v1::ServerLive {
+                id: "main".to_owned(),
+                display_name: "Main".to_owned(),
+                priority: 0,
+                optional: false,
+                required: false,
+                enabled: true,
+                state: v1::ServerLiveState::Active,
+                reason: None,
+                retry_at: None,
+                connections_busy: 7,
+                connections_total: 8,
+                bps: 1_200_000,
+                bytes_today: 3 << 30,
+                articles_today: 4000,
+                missing_today: 12,
+            }],
+            current_job: Some(v1::CurrentJob {
+                nzo_id: "SABnzbd_nzo_aaaa0001".to_owned(),
+                name: "First.Release".to_owned(),
+                category: "movies".to_owned(),
+                size_bytes: 10 << 20,
+                file_count: 12,
+                article_count: 100,
+                articles_done: 60,
+                added_at: (NOW - 600) * 1000,
+            }),
+            pipeline: v1::Pipeline {
+                queued: vec![card("SABnzbd_nzo_bbbb0002", "Second.Release", None)],
+                queued_total: 1,
+                downloading: vec![card("SABnzbd_nzo_aaaa0001", "First.Release", Some(0.6))],
+                repair: Vec::new(),
+                unpack: Vec::new(),
+                finishing: Vec::new(),
+            },
+            done_today: v1::DoneToday {
+                completed: 1,
+                failed: 0,
+                repaired: 0,
+            },
+            recent: vec![v1::HistoryItem {
+                nzo_id: "SABnzbd_nzo_done0001".to_owned(),
+                name: "Finished.Release".to_owned(),
+                category: "movies".to_owned(),
+                size_bytes: 3 << 20,
+                status: v1::HistoryStatus::Completed,
+                fail_message: String::new(),
+                repaired_blocks: None,
+                storage: "Finished.Release".to_owned(),
+                completed_at: (NOW - 100) * 1000,
+            }],
+        }
+    }
+
+    async fn dashboard_articles(&self, id: &NzoId) -> Option<v1::ArticleMap> {
+        if !self.known(id) {
+            return None;
+        }
+        // waiting, in flight, missing, done (unknown), delivered by server 0 / 1
+        let states = [0u8, 1, 2, 3, 4, 5, 5];
+        Some(v1::ArticleMap {
+            nzo_id: id.as_str().to_owned(),
+            article_count: states.len() as u64,
+            servers: vec![
+                v1::ArticleServer {
+                    idx: 0,
+                    id: "main".to_owned(),
+                    display_name: "Main".to_owned(),
+                },
+                v1::ArticleServer {
+                    idx: 1,
+                    id: "backup".to_owned(),
+                    display_name: "Backup".to_owned(),
+                },
+            ],
+            states: v1::encode_states(&states),
+            counts: v1::ArticleCounts {
+                waiting: 1,
+                in_flight: 1,
+                missing: 1,
+                done: 4,
+                by_server: vec![0, 2],
+            },
+            repair: v1::RepairOutlook {
+                missing_articles: 1,
+                blocks_needed: 3,
+                blocks_available: 40,
+                volumes_postponed: 3,
+            },
+            next: v1::NextSteps {
+                archive: Some(v1::ArchiveKind::Rar),
+                archive_volumes: 12,
+                sort_target: Some("Movies/First Release (2020)".to_owned()),
+                script: None,
+            },
+        })
     }
 
     async fn queue(&self) -> QueueSnapshot {

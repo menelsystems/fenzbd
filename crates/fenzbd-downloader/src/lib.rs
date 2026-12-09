@@ -115,6 +115,8 @@ pub struct ServerLiveStats {
     pub name: String,
     /// Currently established connections.
     pub active_connections: usize,
+    /// Of those, connections currently fetching a batch.
+    pub busy_connections: usize,
     /// Wire bytes received from this server since it was (re)started.
     pub bytes_total: u64,
     /// Current state.
