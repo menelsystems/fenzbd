@@ -56,6 +56,7 @@ function slotCard(slot: QueueSlot): JobCard {
     eta_secs: parseTimeLeft(slot.timeleft) || null,
     detail: null,
     waiting_until: null,
+    paused: slot.status === "Paused",
   };
 }
 
@@ -70,6 +71,7 @@ function historyCard(slot: HistorySlot): JobCard {
     eta_secs: null,
     detail: slot.action_line || slot.status,
     waiting_until: null,
+    paused: false,
   };
 }
 

@@ -140,6 +140,7 @@ function pipeline(now: number): Overview["pipeline"] {
         eta_secs: null,
         detail: null,
         waiting_until: null,
+        paused: false,
       },
       {
         nzo_id: "SABnzbd_nzo_saltmarsh05",
@@ -151,6 +152,7 @@ function pipeline(now: number): Overview["pipeline"] {
         eta_secs: null,
         detail: null,
         waiting_until: now + 41 * MINUTE_MS,
+        paused: false,
       },
     ],
     queued_total: 5,
@@ -165,6 +167,7 @@ function pipeline(now: number): Overview["pipeline"] {
         eta_secs: 72,
         detail: null,
         waiting_until: null,
+        paused: false,
       },
     ],
     repair: [
@@ -178,6 +181,7 @@ function pipeline(now: number): Overview["pipeline"] {
         eta_secs: null,
         detail: "rebuilding 38 blocks",
         waiting_until: null,
+        paused: false,
       },
     ],
     unpack: [
@@ -191,6 +195,7 @@ function pipeline(now: number): Overview["pipeline"] {
         eta_secs: null,
         detail: "7z · 14/17 files",
         waiting_until: null,
+        paused: false,
       },
     ],
     finishing: [],

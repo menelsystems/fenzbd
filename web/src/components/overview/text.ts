@@ -39,7 +39,9 @@ export function terseDetail(detail: string): string {
 export function cardDetail(card: JobCard, stage: CardStage, now: number): string {
   if (stage === "queued") {
     const parts = [categoryLabel(card.category), formatBytes(card.size_bytes)];
-    if (card.waiting_until !== null && card.waiting_until > now) {
+    if (card.paused) {
+      parts.push("paused");
+    } else if (card.waiting_until !== null && card.waiting_until > now) {
       parts.push(`waits ${formatDuration((card.waiting_until - now) / 1000)}`);
     } else if (card.priority !== "Normal") {
       parts.push(card.priority);
