@@ -49,6 +49,7 @@ export function ListSection({
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const items = Array.isArray(data) ? data : null;
+  const locked = new Set(protectedNames);
 
   return (
     <section aria-label={title} className="flex flex-col gap-3">
@@ -88,7 +89,7 @@ export function ListSection({
                 >
                   Edit
                 </Button>
-                {protectedNames.includes(name) ? null : (
+                {locked.has(name) ? null : (
                   <Button
                     size="sm"
                     variant="danger"

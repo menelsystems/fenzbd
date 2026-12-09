@@ -28,6 +28,9 @@ export function Dialog({ title, onClose, children, footer, wide = false, drawer 
   const shape = drawer
     ? "m-0 ml-auto h-dvh max-h-dvh w-[min(720px,100vw)] max-w-none rounded-none border-y-0 border-r-0"
     : `m-auto max-h-[calc(100dvh-32px)] rounded-[10px] ${wide ? "w-[min(760px,calc(100vw-32px))]" : "w-[min(480px,calc(100vw-32px))]"}`;
+  if (typeof document === "undefined") {
+    return null;
+  }
   // Portalled so a dialog opened from a list row is not a descendant of that (draggable) row.
   return createPortal(
     <dialog

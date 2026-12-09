@@ -18,7 +18,7 @@ const STATUSES = [
 ] as const;
 
 export function HistoryPage() {
-  const { q: query = "", page = 1, status = "" } = useSearch({ strict: false });
+  const { query = "", page = 1, status = "" } = useSearch({ strict: false });
   const navigate = useNavigate();
   const action = useHistoryAction();
   const {
@@ -28,8 +28,8 @@ export function HistoryPage() {
   } = useQuery(
     historyQuery({ start: (page - 1) * HISTORY_PAGE_SIZE, limit: HISTORY_PAGE_SIZE, search: query, status }),
   );
-  const go = (next: { q?: string; page?: number; status?: string }, replace = false) => {
-    void navigate({ to: "/history", search: nextSearch({ q: query, page: 1, status, ...next }), replace });
+  const go = (next: { query?: string; page?: number; status?: string }, replace = false) => {
+    void navigate({ to: "/history", search: nextSearch({ query, page: 1, status, ...next }), replace });
   };
 
   return (
@@ -60,7 +60,7 @@ export function HistoryPage() {
           placeholder="Search"
           value={query}
           onChange={(event) => {
-            go({ q: event.currentTarget.value }, true);
+            go({ query: event.currentTarget.value }, true);
           }}
           className={`${inputClass} w-64 max-w-full`}
         />

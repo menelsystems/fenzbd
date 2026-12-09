@@ -24,16 +24,13 @@ function useOptimisticQueue() {
         client.setQueryData(key, data);
       }
     },
-    settle() {
-      return client.invalidateQueries({ queryKey: keys.all });
-    },
   };
 }
 
-const mapSlots = (queue: Queue, ids: readonly string[], change: (slot: QueueSlot) => QueueSlot): Queue => ({
-  ...queue,
-  slots: queue.slots.map((slot) => (ids.includes(slot.nzo_id) ? change(slot) : slot)),
-});
+function mapSlots(queue: Queue, ids: readonly string[], change: (slot: QueueSlot) => QueueSlot): Queue {
+  const targets = new Set(ids);
+  return { ...queue, slots: queue.slots.map((slot) => (targets.has(slot.nzo_id) ? change(slot) : slot)) };
+}
 
 const PRIORITY_NAMES: Record<number, string> = { 2: "Force", 1: "High", 0: "Normal", [-1]: "Low" };
 
@@ -103,9 +100,10 @@ export function applyJobAction(queue: Queue, action: JobAction): Queue {
       return mapSlots(queue, action.ids, (slot) => ({ ...slot, status: "Queued" }));
     }
     case "delete": {
+      const removed = new Set(action.ids);
       return {
         ...queue,
-        slots: queue.slots.filter((slot) => !action.ids.includes(slot.nzo_id)),
+        slots: queue.slots.filter((slot) => !removed.has(slot.nzo_id)),
         noofslots: Math.max(0, queue.noofslots - action.ids.length),
       };
     }
@@ -135,6 +133,7 @@ export function applyJobAction(queue: Queue, action: JobAction): Queue {
 }
 
 export function useJobAction() {
+  const client = useQueryClient();
   const optimistic = useOptimisticQueue();
   return useMutation({
     mutationFn: sendJobAction,
@@ -142,7 +141,7 @@ export function useJobAction() {
     onError: (_error, _action, snapshot) => {
       optimistic.rollback(snapshot);
     },
-    onSettled: () => optimistic.settle(),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
   });
 }
 
@@ -253,16 +252,19 @@ export function useSetConfig() {
 
 type ConfigChange = { section: string; keyword: string; value: string };
 
+async function applyInOrder(changes: readonly ConfigChange[]): Promise<void> {
+  const [first, ...rest] = changes;
+  if (first) {
+    await sab("set_config", first);
+    await applyInOrder(rest);
+  }
+}
+
 /** Applies several `set_config` changes one after another (each call rewrites the ini). */
 export function useSetConfigMany() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (changes: ConfigChange[]) => {
-      for (const change of changes) {
-        // oxlint-disable-next-line no-await-in-loop -- sequential on purpose: each call rewrites the ini
-        await sab("set_config", change);
-      }
-    },
+    mutationFn: (changes: ConfigChange[]) => applyInOrder(changes),
     onSettled: () => client.invalidateQueries({ queryKey: keys.config() }),
   });
 }
@@ -315,11 +317,13 @@ export function useUnblockServer() {
 }
 
 export function useRegenerateApiKey() {
+  const client = useQueryClient();
   return useMutation({
     mutationFn: async () => {
       const res = await sab<{ apikey: string }>("config", { name: "set_apikey" });
       return res.apikey;
     },
+    onSettled: () => client.invalidateQueries({ queryKey: keys.config() }),
     onSuccess: (apikey) => {
       setApiKey(apikey);
       toast("API key replaced");

@@ -14,7 +14,7 @@ import { nextSearch } from "~/lib/search";
 const QUEUE_PAGE_SIZE = 50;
 
 export function QueuePage() {
-  const { q: query = "", page = 1 } = useSearch({ strict: false });
+  const { query = "", page = 1 } = useSearch({ strict: false });
   const navigate = useNavigate();
   const { openAdd } = useAddNzbDialog();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -72,7 +72,7 @@ export function QueuePage() {
           value={query}
           onChange={(event) => {
             const { value } = event.currentTarget;
-            void navigate({ to: "/queue", search: nextSearch({ q: value, page: 1 }), replace: true });
+            void navigate({ to: "/queue", search: nextSearch({ query: value, page: 1 }), replace: true });
           }}
           className={`${inputClass} w-64 max-w-full`}
         />
@@ -111,7 +111,7 @@ export function QueuePage() {
         pageSize={QUEUE_PAGE_SIZE}
         total={queue.noofslots}
         onPage={(next) => {
-          void navigate({ to: "/queue", search: nextSearch({ q: query, page: next }) });
+          void navigate({ to: "/queue", search: nextSearch({ query, page: next }) });
         }}
       />
       <output aria-live="polite" className="sr-only">

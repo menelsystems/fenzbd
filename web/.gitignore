@@ -4,3 +4,4 @@ dist/
 .tanstack/
 .nitro/
 coverage/
+dev-public/

@@ -82,12 +82,12 @@ function send(mode: string, params: Params, options: CallOptions): Promise<Respo
     for (const file of options.files) {
       form.append("nzbfile", file, file.name);
     }
-    return fetch(url, { ...init, body: form, method: "POST" });
+    return fetch(url, { ...init, body: form, method: "POST", redirect: "error" });
   }
   if (READS.has(mode) && params["name"] === undefined) {
-    return fetch(`${url}?${body.toString()}`, init);
+    return fetch(`${url}?${body.toString()}`, { ...init, redirect: "error" });
   }
-  return fetch(url, { ...init, body, method: "POST" });
+  return fetch(url, { ...init, body, method: "POST", redirect: "error" });
 }
 
 /**
@@ -118,7 +118,7 @@ export async function fenzbd<Result>(path: string, signal?: AbortSignal): Promis
   if (signal) {
     init.signal = signal;
   }
-  const response = await fetch(`${base}/fenzbd/v1/${path}`, init);
+  const response = await fetch(`${base}/fenzbd/v1/${path}`, { ...init, redirect: "error" });
   const type = response.headers.get("content-type") ?? "";
   if (response.status === 404 || (response.ok && !type.includes("json"))) {
     throw new ApiError(`fenzbd/v1/${path} not available`, response.status, true);
