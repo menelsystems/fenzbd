@@ -34,8 +34,38 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm run doctor
+      - run: pnpm format:check
+      - run: pnpm build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist/client
+          retention-days: 3
+
   test:
     name: test (${{ matrix.os }})
+    needs: web
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -46,6 +76,11 @@ jobs:
       - name: Install toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+      - name: Embed the real web UI
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist/client
       - name: Install unrar
         run: sudo apt-get update -q && sudo apt-get install -yq unrar
       - name: RAR tests must run in CI
@@ -75,7 +110,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [fmt, clippy, test, docs]
+    needs: [fmt, clippy, web, test, docs]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed
