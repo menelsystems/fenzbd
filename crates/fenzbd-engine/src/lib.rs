@@ -60,9 +60,7 @@ mod types;
 mod work;
 
 pub use actor::SwitchWith;
-pub use article_map::{
-    ArchiveType, ArticleCounts, ArticleMapData, MapServer, RepairOutlook,
-};
+pub use article_map::{ArchiveType, ArticleCounts, ArticleMapData, MapServer, RepairOutlook};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use config::{
     Category, DupeAction, EngineConfig, QuotaConfig, QuotaPeriod, SortDirection, SortField,

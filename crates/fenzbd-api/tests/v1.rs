@@ -91,7 +91,14 @@ async fn overview_shape() {
     assert_eq!(j["servers"][0]["state"], "active");
     assert_eq!(
         keys(&j["pipeline"]),
-        ["downloading", "finishing", "queued", "queued_total", "repair", "unpack"]
+        [
+            "downloading",
+            "finishing",
+            "queued",
+            "queued_total",
+            "repair",
+            "unpack"
+        ]
     );
     assert_eq!(
         keys(&j["pipeline"]["downloading"][0]),
@@ -178,7 +185,10 @@ async fn articles_shape() {
 async fn credentials_header_query_and_401() {
     let h = Harness::new();
     let key = h.fake.api_key();
-    for path in ["/fenzbd/v1/overview", &format!("/fenzbd/v1/jobs/{JOB}/articles")] {
+    for path in [
+        "/fenzbd/v1/overview",
+        &format!("/fenzbd/v1/jobs/{JOB}/articles"),
+    ] {
         // none
         let r = h.send(get(path)).await;
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{path}");
@@ -246,10 +256,7 @@ async fn external_clients_follow_inet_exposure() {
     let key = h.fake.api_key();
     // Default exposure (0): a public address may not use level-2 calls.
     let r = h
-        .send(
-            get(&format!("/fenzbd/v1/overview?apikey={key}"))
-                .peer("8.8.8.8"),
-        )
+        .send(get(&format!("/fenzbd/v1/overview?apikey={key}")).peer("8.8.8.8"))
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     assert!(r.json()["error"].as_str().is_some());

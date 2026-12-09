@@ -22,6 +22,7 @@ use fenzbd_services::urlgrab::UrlSubmit;
 use fenzbd_store::{HistoryRecord, Periods, PurgeScope, Store};
 
 use crate::app::{Core, ExitReason, write_repair_marker};
+use crate::dashboard::{self, ServerCfg};
 
 /// The API's view of the application.
 pub(crate) struct ApiBackend {
@@ -205,6 +206,133 @@ impl Backend for ApiBackend {
             week_start: week_start.format("%Y-%m-%d").to_string(),
             month_start: month_start.format("%Y-%m-%d").to_string(),
         }
+    }
+
+    async fn dashboard_overview(&self) -> fenzbd_api::v1::Overview {
+        use fenzbd_api::v1::{DoneToday, FreeBytes, Overview};
+        let snap = self.snapshot();
+        let cfg = self.core.config.get();
+        let paths = self.core.paths();
+        let periods = self.periods();
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let midnight = Local::now()
+            .date_naive()
+            .and_hms_opt(0, 0, 0)
+            .and_then(|t| t.and_local_timezone(Local).earliest())
+            .map_or(0, |t| t.timestamp());
+        let (store, complete) = (self.core.store.clone(), paths.complete_dir.clone());
+        let (download_dir, complete_dir) = (paths.download_dir.clone(), paths.complete_dir.clone());
+        let (stats, done, recent, free) = tokio::task::spawn_blocking(move || {
+            let stats = store.server_stats(&periods).unwrap_or_default();
+            let done = store.history_done_since(midnight).unwrap_or_default();
+            let query = fenzbd_store::HistoryQuery {
+                limit: Some(5),
+                statuses: vec![
+                    fenzbd_core::JobStatus::Completed,
+                    fenzbd_core::JobStatus::Failed,
+                ],
+                ..fenzbd_store::HistoryQuery::default()
+            };
+            let recent: Vec<_> = store
+                .history(&query)
+                .map(|(rows, _)| rows)
+                .unwrap_or_default()
+                .iter()
+                .map(|r| dashboard::history_item(r, &complete))
+                .collect();
+            let free = FreeBytes {
+                incomplete: fs4::available_space(&download_dir).unwrap_or(0),
+                complete: fs4::available_space(&complete_dir).unwrap_or(0),
+            };
+            (stats, done, recent, free)
+        })
+        .await
+        .unwrap_or_default();
+
+        let servers_cfg: Vec<ServerCfg> = cfg
+            .servers
+            .iter()
+            .map(|s| ServerCfg {
+                id: s.name.clone(),
+                display_name: s.display_name().to_owned(),
+                priority: u32::try_from(s.priority.max(0)).unwrap_or(0),
+                optional: s.optional,
+                required: s.required,
+                enabled: s.enable && !s.host.trim().is_empty() && s.connections > 0,
+                connections: u64::try_from(s.connections.max(0)).unwrap_or(0),
+            })
+            .collect();
+        let bps: std::collections::HashMap<String, u64> = snap
+            .servers
+            .iter()
+            .map(|s| (s.name.clone(), s.bps))
+            .collect();
+        let columns: Vec<(String, String)> = servers_cfg
+            .iter()
+            .map(|s| (s.id.clone(), s.display_name.clone()))
+            .collect();
+        let speed_history = self
+            .core
+            .speed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .history(&columns);
+        let servers = dashboard::servers_live(
+            &servers_cfg,
+            &bps,
+            &self.core.downloader.live_stats(),
+            &stats.servers,
+            &self.periods().today,
+            now_ms,
+            std::time::Instant::now(),
+        );
+        let (pipeline, current_job) = dashboard::pipeline(&snap);
+        let pause_secs = self
+            .core
+            .services()
+            .and_then(|s| s.scheduler.pause_remaining())
+            .or_else(|| {
+                snap.pause_remaining
+                    .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+            })
+            .filter(|s| *s > 0);
+        Overview {
+            speed_bps: snap.speed_bps,
+            remaining_bytes: snap.bytes_left,
+            timeleft_secs: (!snap.paused && snap.speed_bps > 0 && snap.timeleft_secs > 0)
+                .then_some(snap.timeleft_secs),
+            today_bytes: stats.day,
+            free_bytes: free,
+            paused: snap.paused,
+            paused_until: pause_secs
+                .filter(|_| snap.paused)
+                .map(|s| now_ms + s * 1000),
+            speed_limit_bps: Some(snap.speed_limit_abs).filter(|l| *l > 0),
+            speed_history,
+            servers,
+            current_job,
+            pipeline,
+            done_today: DoneToday {
+                completed: done.completed,
+                failed: done.failed,
+                repaired: done.repaired,
+            },
+            recent,
+        }
+    }
+
+    async fn dashboard_articles(&self, id: &NzoId) -> Option<fenzbd_api::v1::ArticleMap> {
+        let map = self.core.engine.article_map(id).await?;
+        let (name, category, script) = (map.name.clone(), map.category.clone(), map.script.clone());
+        let cfg = self.core.config.get();
+        let roots = self.core.roots.clone();
+        let target = tokio::task::spawn_blocking(move || {
+            let post = fenzbd_postproc::PostConfig::from_config(&cfg, &roots);
+            dashboard::sort_target(&post.sorters, post.enable_season_sorting, &name, &category)
+        })
+        .await
+        .unwrap_or_default();
+        Some(dashboard::article_map(id.as_str(), &map, target, script))
     }
 
     async fn queue(&self) -> QueueSnapshot {

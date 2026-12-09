@@ -780,6 +780,26 @@ fn history_sizes() {
     assert_eq!(mem().history_sizes(0, 0).unwrap(), HistorySizes::default());
 }
 
+#[test]
+fn history_done_since_counts_by_status_and_repair() {
+    let s = mem();
+    let mut repaired = hist("a", "a", JobStatus::Completed, 200);
+    repaired.stage_log = vec![StageLog {
+        name: "Repair".into(),
+        actions: vec!["[x] Repaired in 2s (4 blocks)".into()],
+    }];
+    s.history_add(&repaired).unwrap();
+    s.history_add(&hist("b", "b", JobStatus::Completed, 300))
+        .unwrap();
+    s.history_add(&hist("c", "c", JobStatus::Failed, 250))
+        .unwrap();
+    s.history_add(&hist("d", "d", JobStatus::Completed, 50))
+        .unwrap();
+    let c = s.history_done_since(100).unwrap();
+    assert_eq!((c.completed, c.failed, c.repaired), (2, 1, 1));
+    assert_eq!(s.history_done_since(1000).unwrap(), DoneCounts::default());
+}
+
 // ---- RSS ------------------------------------------------------------------------------------
 
 fn item(feed: &str, url: &str, state: RssState, seen: i64) -> RssItem {

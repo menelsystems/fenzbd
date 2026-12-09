@@ -80,6 +80,12 @@ pub struct RepairOutlook {
 /// The article map of one job (see the module docs for the codes).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ArticleMapData {
+    /// Job name.
+    pub name: String,
+    /// Job category.
+    pub category: String,
+    /// The job's post-processing script.
+    pub script: Option<String>,
     /// One state code per article, in download order.
     pub states: Vec<u8>,
     /// Servers of the current table.
@@ -231,6 +237,9 @@ pub(crate) fn build(job: &Job, servers: &[ServerState]) -> ArticleMapData {
     }
     let (archive, archive_volumes) = detect_archive(job);
     ArticleMapData {
+        name: job.name.clone(),
+        category: job.category.clone(),
+        script: job.script.clone(),
         states,
         servers: servers
             .iter()

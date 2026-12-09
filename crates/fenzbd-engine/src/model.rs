@@ -69,7 +69,9 @@ impl Article {
 
     /// The server that delivered the article, if known.
     pub(crate) fn delivered_by(&self) -> Option<ServerIdx> {
-        self.delivered_by.checked_sub(1).map(|i| ServerIdx(u16::from(i)))
+        self.delivered_by
+            .checked_sub(1)
+            .map(|i| ServerIdx(u16::from(i)))
     }
 
     pub(crate) fn new(number: u32, bytes: u32, message_id: Arc<str>) -> Self {

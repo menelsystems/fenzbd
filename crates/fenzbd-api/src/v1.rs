@@ -64,7 +64,7 @@ pub struct Overview {
 }
 
 /// Free space of the incomplete and complete folders.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
 pub struct FreeBytes {
     /// Incomplete folder.
     #[ts(type = "number")]
@@ -492,11 +492,17 @@ mod tests {
     #[test]
     fn repaired_blocks_sums_sets() {
         assert_eq!(
-            repaired_blocks(["[a] Verified in 1s, repair is required", "[a] Repaired in 2s (38 blocks)"]),
+            repaired_blocks([
+                "[a] Verified in 1s, repair is required",
+                "[a] Repaired in 2s (38 blocks)"
+            ]),
             Some(38)
         );
         assert_eq!(
-            repaired_blocks(["[a] Repaired in 2s (3 blocks)", "[b] Repaired in 1m 5s (4 blocks)"]),
+            repaired_blocks([
+                "[a] Repaired in 2s (3 blocks)",
+                "[b] Repaired in 1m 5s (4 blocks)"
+            ]),
             Some(7)
         );
         assert_eq!(repaired_blocks(["[a] Repaired in 2s"]), None);

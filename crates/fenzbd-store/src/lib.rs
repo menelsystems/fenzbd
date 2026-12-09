@@ -60,7 +60,7 @@ pub mod stats;
 pub use db::{SCHEMA_VERSION, Store};
 pub use error::{Error, Result};
 pub use fenzbd_core::{JobStatus, NzoId, PostProcessing, Priority, ServerSet};
-pub use history::{HistoryQuery, HistorySizes, PurgeScope, Retention, convert_search};
+pub use history::{DoneCounts, HistoryQuery, HistorySizes, PurgeScope, Retention, convert_search};
 pub use model::{
     ArticleRecord, ArticleRef, ArticleState, FileId, FileRecord, FileState, HistoryRecord,
     JobRecord, RssItem, RssState, StageLog, new_nzo_id,

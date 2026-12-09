@@ -6,8 +6,7 @@
 use std::path::PathBuf;
 
 fn target() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../web/src/api/generated/index.ts")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/src/api/generated/index.ts")
 }
 
 #[test]
