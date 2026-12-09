@@ -6,6 +6,8 @@ const TOP_PAD = 10;
 const MIB = 1024 * 1024;
 const NICE_STEPS = [1, 2, 2.5, 5, 10] as const;
 export const TICKS = 4;
+/** The window the chart spans, in samples (10 minutes at 5 s). */
+const WINDOW_SAMPLES = 120;
 
 /** Rounds `value` (MB/s) up to a value divisible into `TICKS` round steps. */
 export function niceMax(value: number): number {
@@ -38,8 +40,10 @@ export function stackSpeed(history: SpeedHistory): StackedChart {
   const totals = samples.map((sample) => sample.bps.reduce((sum, bps) => sum + bps, 0) / MIB);
   const peakMbps = Math.max(0, ...totals);
   const max = niceMax(peakMbps);
-  const lastIndex = Math.max(1, samples.length - 1);
-  const x = (index: number) => fmt((index / lastIndex) * CHART_WIDTH);
+  // Samples sit at their time, newest at the right edge, so a short history fills from the right.
+  const window = history.interval_ms * (WINDOW_SAMPLES - 1);
+  const newest = samples.at(-1)?.t ?? 0;
+  const x = (index: number) => fmt((1 - (newest - (samples[index]?.t ?? newest)) / window) * CHART_WIDTH);
   const y = (mbps: number) => fmt(CHART_HEIGHT - (mbps / max) * (CHART_HEIGHT - TOP_PAD));
 
   // Cumulative[s][i] = MB/s of servers 0..s at sample i

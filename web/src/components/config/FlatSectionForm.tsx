@@ -16,13 +16,15 @@ type FlatSectionFormProps = {
   /** Fields to show; defaults to every key of the section (optionally filtered by prefix). */
   specs?: readonly FieldSpec[];
   prefix?: string;
+  /** Inside a disclosure that already shows the title. */
+  bare?: boolean;
 };
 
 function isItem(value: unknown): value is ConfigItem {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function FlatSectionForm({ section, title, specs, prefix = "" }: FlatSectionFormProps) {
+export function FlatSectionForm({ section, title, specs, prefix = "", bare = false }: FlatSectionFormProps) {
   const { data, dataUpdatedAt, error, refetch } = useQuery(configQuery(section));
   const setConfig = useSetConfigMany();
   if (!isItem(data)) {
@@ -42,8 +44,13 @@ export function FlatSectionForm({ section, title, specs, prefix = "" }: FlatSect
   };
 
   return (
-    <form key={dataUpdatedAt} onSubmit={save} aria-label={title} className="panel flex flex-col gap-5 p-5">
-      <h2 className="label m-0">{title}</h2>
+    <form
+      key={dataUpdatedAt}
+      onSubmit={save}
+      aria-label={title}
+      className={`flex flex-col gap-5 p-5 ${bare ? "pt-1" : "panel"}`}
+    >
+      {bare ? null : <h2 className="label m-0">{title}</h2>}
       <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
         {fields.map((spec) => (
           <ConfigFieldInput key={spec.key} spec={spec} value={data[spec.key]} />

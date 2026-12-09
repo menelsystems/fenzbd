@@ -149,7 +149,7 @@ export function QueueRow({ slot, lastIndex, selected, onToggle, drag }: QueueRow
         />
         <div className="mono flex justify-between gap-2 text-[11.5px] text-muted">
           <span>
-            {slot.sizeleft} / {slot.size}
+            {slot.size} · {slot.sizeleft} left
           </span>
           <span>
             {slot.percentage}%{left > 0 ? ` · ${formatDuration(left)}` : ""}

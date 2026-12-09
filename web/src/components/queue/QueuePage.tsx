@@ -74,7 +74,7 @@ export function QueuePage() {
             const { value } = event.currentTarget;
             void navigate({ to: "/queue", search: nextSearch({ query: value, page: 1 }), replace: true });
           }}
-          className={`${inputClass} w-64 max-w-full`}
+          className={`${inputClass} sm:w-64`}
         />
       </div>
       {selected.length > 0 ? (

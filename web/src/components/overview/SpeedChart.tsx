@@ -13,7 +13,7 @@ const formatTick = (value: number) => (Number.isInteger(value) ? String(value) :
 export function SpeedChart({ history, colorOf }: SpeedChartProps) {
   const chart = stackSpeed(history);
   const ticks = Array.from({ length: TICKS + 1 }, (_, index) => (chart.max * (TICKS - index)) / TICKS);
-  const minutes = Math.round((history.interval_ms * Math.max(1, history.samples.length - 1)) / 60_000) || 10;
+  const minutes = Math.round((history.interval_ms * 119) / 60_000) || 10;
   return (
     <section aria-label="Speed" className="panel flex flex-col gap-2 px-5 pt-4.5 pb-3">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] text-muted">

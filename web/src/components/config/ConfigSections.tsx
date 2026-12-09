@@ -49,12 +49,15 @@ export function NotificationsConfig() {
     <>
       <FlatSectionForm section="misc" title="Email" specs={EMAIL_SPECS} />
       {NOTIFIER_SECTIONS.map((notifier) => (
-        <FlatSectionForm
-          key={notifier.section}
-          section={notifier.section}
-          title={notifier.title}
-          prefix={`${notifier.section}_`}
-        />
+        <details key={notifier.section} className="panel group">
+          <summary className="label flex cursor-pointer list-none items-center gap-2 px-5 py-4">
+            <span className="transition-transform group-open:rotate-90" aria-hidden="true">
+              ›
+            </span>
+            {notifier.title}
+          </summary>
+          <FlatSectionForm section={notifier.section} title={notifier.title} prefix={`${notifier.section}_`} bare />
+        </details>
       ))}
     </>
   );

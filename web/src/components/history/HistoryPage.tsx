@@ -62,7 +62,7 @@ export function HistoryPage() {
           onChange={(event) => {
             go({ query: event.currentTarget.value }, true);
           }}
-          className={`${inputClass} w-64 max-w-full`}
+          className={`${inputClass} sm:w-64`}
         />
         <Button
           onClick={() => {

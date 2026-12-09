@@ -13,8 +13,15 @@ function entries(map: ArticleMap, colorOf: ColorOf): Entry[] {
     count: map.counts.by_server[server.idx] ?? map.counts.by_server[position] ?? 0,
     swatch: { background: colorOf(server.id, server.idx) },
   }));
+  // The `done` count covers every settled article; only those without a known server get a key.
+  const attributed = map.counts.by_server.reduce((sum, count) => sum + count, 0);
   const extra: Entry[] = [
-    { key: "done", label: "Done", count: map.counts.done, swatch: { background: UNKNOWN_DONE_FILL } },
+    {
+      key: "done",
+      label: "Done",
+      count: Math.max(0, map.counts.done - attributed),
+      swatch: { background: UNKNOWN_DONE_FILL },
+    },
     { key: "missing", label: "Missing", count: map.counts.missing, swatch: { border: `1.5px solid ${MISSING_COLOR}` } },
     {
       key: "flight",

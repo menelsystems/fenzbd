@@ -31,7 +31,7 @@ describe(stackSpeed, () => {
     expect(chart.nowMbps).toBe(40);
     expect(chart.max).toBe(40);
     // The top line reaches the top padding at the peak.
-    expect(chart.top).toBe("M0.0,10.0 L1000.0,10.0");
+    expect(chart.top).toBe("M991.6,10.0 L1000.0,10.0");
     expect(chart.areas[1]).toContain("L1000.0,85.0");
   });
 
