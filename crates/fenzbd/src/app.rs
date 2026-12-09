@@ -71,6 +71,8 @@ pub(crate) struct Core {
     pub(crate) complete_action: Mutex<Option<String>>,
     pub(crate) log_file: Option<PathBuf>,
     pub(crate) exit: watch::Sender<Option<ExitReason>>,
+    /// Per-server speed samples for `/fenzbd/v1/overview`.
+    pub(crate) speed: Mutex<crate::dashboard::SpeedRing>,
 }
 
 impl Core {
@@ -426,6 +428,7 @@ impl App {
             complete_action: Mutex::new(None),
             log_file,
             exit: exit_tx,
+            speed: Mutex::default(),
         });
 
         // ---- services ------------------------------------------------------------------
@@ -477,6 +480,7 @@ impl App {
 
         let background = vec![
             tokio::spawn(event_loop(Arc::clone(&core))),
+            tokio::spawn(crate::dashboard::sample_speed(Arc::clone(&core))),
             tokio::spawn(config_watcher(
                 Arc::clone(&core),
                 Arc::clone(&cfg),
