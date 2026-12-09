@@ -176,6 +176,7 @@ Entry format: **what we do differently** — why (and user-visible impact, if an
 - **Stale `_UNPACK_<name>[.N]` folders are deleted when a new attempt starts.** — A retry reuses the plain name; assumes one job name is never unpacked twice concurrently.
 - **Scripts must resolve (symlinks included) inside the script folder, run in their own process group (killed on cancel), are wrapped with `nice`/`ionice` when configured and installed, and captured output (stdout+stderr merged via `std::io::pipe`) is capped at 1 MiB. Cancellation does not wait for grandchildren holding the pipe.** — Containment and no hangs. `SAB_AGE`, `SAB_FAILURE_URL`, `SAB_GROUP` and `SAB_7ZIP_COMMAND` are empty (not part of `PostJob`); `SAB_STATUS` is `Running` as in SABnzbd.
 - **`PostJob::unwanted_ext_override` skips unwanted-extension removal.** — Lets the engine override per job.
+- **The Repair stage-log line of a repaired set is `[set] Repaired in 3s (38 blocks)`; the block count is new (`/fenzbd/v1` parses it into `repaired_blocks`).** — Anything matching `Repaired in` keeps working; only the suffix is added.
 
 ## fenzbd-services
 

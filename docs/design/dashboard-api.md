@@ -77,6 +77,7 @@ type JobCard = {
   eta_secs: number | null;
   detail: string | null;             // stage-specific, terse: "rebuilding 38 blocks", "7z · 14/17 files"
   waiting_until: number | null;      // ms; propagation delay
+  paused: boolean;                   // paused jobs wait in `queued` until resumed
 };
 
 type Pipeline = {
@@ -100,6 +101,10 @@ type HistoryItem = {
   completed_at: number;
 };
 ```
+
+`speed_history.servers` lists every configured server (config order, including disabled ones) and
+`ArticleMap.servers` the servers of the engine's current table (enabled ones, `idx` = state code
+offset). Match them by `id`, not by position.
 
 ## `GET /fenzbd/v1/jobs/{nzo_id}/articles`
 

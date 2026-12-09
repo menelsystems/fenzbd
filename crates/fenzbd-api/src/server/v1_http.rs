@@ -50,6 +50,16 @@ fn authorize(st: &ApiState, ctx: &Ctx, headers: &HeaderMap, query: &str) -> Resu
     if session_ok(st, ctx, headers) {
         return Ok(());
     }
+    // Like `/api`: with the login bypassed, the anonymous CSRF token the UI page carries is
+    // as good as a session.
+    if ctx.login_bypassed()
+        && let Some(h) = headers
+            .get(super::CSRF_HEADER)
+            .and_then(|v| v.to_str().ok())
+        && ct_eq(h, &super::csrf_token(st, "anonymous"))
+    {
+        return Ok(());
+    }
     Err(error(StatusCode::UNAUTHORIZED, msg::KEY_REQUIRED))
 }
 

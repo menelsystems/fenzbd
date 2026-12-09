@@ -1770,6 +1770,8 @@ impl Actor {
                 self.apply_speed_limit();
             }
             Cmd::Servers(specs) => {
+                // `delivered_by` is keyed by position in the table: carry it over by server name.
+                let remap = article_map::delivered_remap(self.servers.servers(), &specs);
                 self.servers = ServerTable::new(specs.clone());
                 self.downloader.reconfigure(specs);
                 // Indices may have been reassigned: forget per-article server history.
@@ -1778,7 +1780,8 @@ impl Actor {
                         for a in &mut f.articles {
                             a.tried.clear();
                             a.conn_failures = 0;
-                            a.delivered_by = 0;
+                            a.delivered_by =
+                                remap.get(usize::from(a.delivered_by)).copied().unwrap_or(0);
                         }
                     }
                     self.store_tx

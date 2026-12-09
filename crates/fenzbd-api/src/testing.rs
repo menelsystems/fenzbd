@@ -277,6 +277,7 @@ impl Backend for FakeBackend {
             eta_secs: p.map(|_| 90),
             detail: None,
             waiting_until: None,
+            paused: false,
         };
         v1::Overview {
             speed_bps: 1_572_864,

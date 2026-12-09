@@ -148,6 +148,28 @@ fn detect_archive(job: &Job) -> (Option<ArchiveType>, u64) {
     }
 }
 
+/// Translation table for `Article::delivered_by` bytes when the server table changes from
+/// `old` to `new`: entry `b` is the new byte for old byte `b`, matched by server name; servers
+/// that are gone (or whose new index does not fit a byte) become 0 (unknown).
+pub(crate) fn delivered_remap(
+    old: &[ServerState],
+    new: &[fenzbd_core::work::ServerSpec],
+) -> Vec<u8> {
+    let mut table = vec![0u8];
+    for o in old {
+        let byte = usize::from(o.spec.idx.0) + 1;
+        if table.len() <= byte {
+            table.resize(byte + 1, 0);
+        }
+        table[byte] = new
+            .iter()
+            .find(|n| n.name == o.spec.name)
+            .and_then(|n| u8::try_from(n.idx.0.checked_add(1)?).ok())
+            .unwrap_or(0);
+    }
+    table
+}
+
 /// Builds the map of `job` against the current server table.
 pub(crate) fn build(job: &Job, servers: &[ServerState]) -> ArticleMapData {
     let mut seen = vec![false; job.files.len()];
@@ -322,6 +344,12 @@ mod tests {
         job.files[2].par2 = Par2Name::from_filename("x.vol00+10.par2");
         job.files[2].postponed = true;
         job.order = vec![0, 1];
+        // A postponed par2 index (no `.volNN`) holds no recovery blocks and is no volume.
+        let mut idx = job.files[1].clone();
+        idx.subject_name = "x.par2".into();
+        idx.par2 = Par2Name::from_filename("x.par2");
+        idx.postponed = true;
+        job.files.push(idx);
         let m = build(&job, &[]);
         assert_eq!(m.states.len(), 5);
         assert_eq!(m.repair.volumes_postponed, 1);
@@ -336,6 +364,32 @@ mod tests {
         job.files[1].articles[0].state = ArtState::Failed;
         let m = build(&job, &[]);
         assert_eq!(m.states, vec![2, 0, 0]);
+    }
+
+    #[test]
+    fn reconfigure_remaps_by_name_and_drops_removed() {
+        let old = ServerTable::new(vec![spec(0, 0), spec(1, 0), spec(2, 0)]);
+        // server0 removed, server1 moves to index 0, server2 to 1, a new server3 at 2.
+        let mut s1 = spec(0, 0);
+        s1.name = "server1".into();
+        let mut s2 = spec(1, 0);
+        s2.name = "server2".into();
+        let mut s3 = spec(2, 0);
+        s3.name = "server3".into();
+        let new = [s1, s2, s3];
+        let remap = delivered_remap(old.servers(), &new);
+        let mut job = job_with_files(&[3]);
+        for (i, by) in [0u16, 1, 2].into_iter().enumerate() {
+            let a = &mut job.files[0].articles[i];
+            a.state = ArtState::Done;
+            a.set_delivered_by(Some(ServerIdx(by)));
+            a.delivered_by = remap[usize::from(a.delivered_by)];
+        }
+        let table = ServerTable::new(new.to_vec());
+        let m = build(&job, table.servers());
+        // removed server0 -> unknown (3); server1 -> idx 0 (4); server2 -> idx 1 (5).
+        assert_eq!(m.states, vec![3, 4, 5]);
+        assert_eq!(m.counts.by_server, vec![1, 1, 0]);
     }
 
     #[test]

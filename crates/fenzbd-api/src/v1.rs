@@ -256,6 +256,8 @@ pub struct JobCard {
     /// Unix ms; propagation delay.
     #[ts(type = "number | null")]
     pub waiting_until: Option<i64>,
+    /// The job is paused (it waits in `queued` until resumed).
+    pub paused: bool,
 }
 
 /// Jobs grouped by pipeline stage.

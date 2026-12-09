@@ -27,11 +27,21 @@ use crate::dashboard::{self, ServerCfg};
 /// The API's view of the application.
 pub(crate) struct ApiBackend {
     core: Arc<Core>,
+    /// Article maps built in the last [`ARTICLE_MAP_TTL`], per job.
+    article_maps: std::sync::Mutex<
+        std::collections::HashMap<NzoId, (std::time::Instant, fenzbd_api::v1::ArticleMap)>,
+    >,
 }
+
+/// How long a built article map is reused (a map is O(articles) to build and encode).
+const ARTICLE_MAP_TTL: std::time::Duration = std::time::Duration::from_millis(500);
 
 impl ApiBackend {
     pub(crate) fn new(core: Arc<Core>) -> Self {
-        Self { core }
+        Self {
+            core,
+            article_maps: std::sync::Mutex::default(),
+        }
     }
 
     async fn header(&self, snap: &fenzbd_engine::QueueSnapshot) -> Header {
@@ -74,6 +84,14 @@ impl ApiBackend {
     fn snapshot(&self) -> Arc<fenzbd_engine::QueueSnapshot> {
         self.core.engine.snapshot().borrow().clone()
     }
+}
+
+/// A store read for the dashboard: errors are logged and replaced by an empty value.
+fn logged<T: Default>(r: fenzbd_store::Result<T>, what: &str) -> T {
+    r.unwrap_or_else(|e| {
+        tracing::warn!("dashboard: cannot read {what}: {e}");
+        T::default()
+    })
 }
 
 fn gib(b: u64) -> f64 {
@@ -214,17 +232,22 @@ impl Backend for ApiBackend {
         let cfg = self.core.config.get();
         let paths = self.core.paths();
         let periods = self.periods();
+        let today = periods.today.clone();
         let now_ms = chrono::Utc::now().timestamp_millis();
         let midnight = Local::now()
             .date_naive()
             .and_hms_opt(0, 0, 0)
             .and_then(|t| t.and_local_timezone(Local).earliest())
-            .map_or(0, |t| t.timestamp());
+            // A DST gap swallowing midnight: fall back to 24 h ago.
+            .map_or_else(
+                || chrono::Utc::now().timestamp() - 86_400,
+                |t| t.timestamp(),
+            );
         let (store, complete) = (self.core.store.clone(), paths.complete_dir.clone());
         let (download_dir, complete_dir) = (paths.download_dir.clone(), paths.complete_dir.clone());
         let (stats, done, recent, free) = tokio::task::spawn_blocking(move || {
-            let stats = store.server_stats(&periods).unwrap_or_default();
-            let done = store.history_done_since(midnight).unwrap_or_default();
+            let stats = logged(store.server_stats(&periods), "server statistics");
+            let done = logged(store.history_done_since(midnight), "today's history counts");
             let query = fenzbd_store::HistoryQuery {
                 limit: Some(5),
                 statuses: vec![
@@ -233,13 +256,13 @@ impl Backend for ApiBackend {
                 ],
                 ..fenzbd_store::HistoryQuery::default()
             };
-            let recent: Vec<_> = store
-                .history(&query)
-                .map(|(rows, _)| rows)
-                .unwrap_or_default()
-                .iter()
-                .map(|r| dashboard::history_item(r, &complete))
-                .collect();
+            let recent: Vec<_> = logged(
+                store.history(&query).map(|(rows, _)| rows),
+                "recent history",
+            )
+            .iter()
+            .map(|r| dashboard::history_item(r, &complete))
+            .collect();
             let free = FreeBytes {
                 incomplete: fs4::available_space(&download_dir).unwrap_or(0),
                 complete: fs4::available_space(&complete_dir).unwrap_or(0),
@@ -282,7 +305,7 @@ impl Backend for ApiBackend {
             &bps,
             &self.core.downloader.live_stats(),
             &stats.servers,
-            &self.periods().today,
+            &today,
             now_ms,
             std::time::Instant::now(),
         );
@@ -322,6 +345,17 @@ impl Backend for ApiBackend {
     }
 
     async fn dashboard_articles(&self, id: &NzoId) -> Option<fenzbd_api::v1::ArticleMap> {
+        let cached = {
+            let mut c = self
+                .article_maps
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            c.retain(|_, (at, _)| at.elapsed() < ARTICLE_MAP_TTL);
+            c.get(id).map(|(_, m)| m.clone())
+        };
+        if cached.is_some() {
+            return cached;
+        }
         let map = self.core.engine.article_map(id).await?;
         let (name, category, script) = (map.name.clone(), map.category.clone(), map.script.clone());
         let cfg = self.core.config.get();
@@ -332,7 +366,12 @@ impl Backend for ApiBackend {
         })
         .await
         .unwrap_or_default();
-        Some(dashboard::article_map(id.as_str(), &map, target, script))
+        let built = dashboard::article_map(id.as_str(), &map, target, script);
+        self.article_maps
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.clone(), (std::time::Instant::now(), built.clone()));
+        Some(built)
     }
 
     async fn queue(&self) -> QueueSnapshot {
