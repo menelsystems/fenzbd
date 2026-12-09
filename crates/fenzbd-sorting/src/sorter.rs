@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use crate::guess::{Guess, MediaKind, guess_release};
 use crate::sanitize::sanitize_foldername;
 use crate::template::{
-    Mapping, descriptions, ends_in_file, format_numbers, generic_markers, path_subst,
-    replace_after, strip_path_elements, titles, to_lowercase,
+    Marker, descriptions, ends_in_file, expand, format_numbers, lowercase_braced,
+    strip_path_elements, tidy_joints, titles,
 };
 
 /// Content type a sorter is restricted to (sabnzbd's numeric `sort_type` codes).
@@ -414,68 +414,66 @@ fn build_layout(sel: &Selection<'_>, meta: &JobMeta<'_>) -> SortLayout {
         is_season_pack = false;
     }
 
-    let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
-    let mut mapping: Mapping = vec![
-        pair("%title", &title.plain),
-        pair("%.title", &title.dots),
-        pair("%_title", &title.underscores),
-        pair("%t", &title.plain),
-        pair("%.t", &title.dots),
-        pair("%_t", &title.underscores),
-        pair("%sN", &title.plain),
-        pair("%s.N", &title.dots),
-        pair("%s_N", &title.underscores),
-        pair("%sn", &title_case.plain),
-        pair("%s.n", &title_case.dots),
-        pair("%s_n", &title_case.underscores),
-        pair("%dn", &sel.job_name),
-        pair("%r", g.screen_size.as_deref().unwrap_or("")),
-        pair("%year", &year),
-        pair("%y", &year),
-        pair("%decade", &decade),
-        pair("%0decade", &decade_two),
-        pair("%en", &ep_name.plain),
-        pair("%e.n", &ep_name.dots),
-        pair("%e_n", &ep_name.underscores),
-    ];
-    // Legacy %desc: only meaningful for dated shows with an episode name.
-    mapping.push(if sel.kind == JobKind::Date && !ep_name.plain.is_empty() {
-        pair("%desc", &ep_name.plain)
+    // Value of each marker. Episode numbers are held back while the season-pack file name
+    // is built, so that it keeps them as markers for the per-file rename.
+    let desc = if sel.kind == JobKind::Date {
+        ep_name.plain.as_str()
     } else {
-        pair("%desc", "")
-    });
-    mapping.extend([
-        pair("%s", &season),
-        pair("%0s", &season_two),
-        pair("%m", &month),
-        pair("%0m", &month_two),
-        pair("%d", &day),
-        pair("%0d", &day_two),
-    ]);
-    // Generic %GI<prop> markers; the episode property waits until after season pack handling.
-    for (marker, spacer, prop) in generic_markers(&sort_string) {
-        if prop != "episode" {
-            let mut value = g.property(&prop).unwrap_or_default();
-            if !spacer.is_empty() {
-                value = value.replace(' ', &spacer);
-            }
-            mapping.push((marker, value));
+        ""
+    };
+    let value_of = |marker: &Marker<'_>, with_episode: bool| -> Option<String> {
+        if marker.is_episode() && !with_episode {
+            return None;
         }
-    }
+        let text = match *marker {
+            Marker::Guessed {
+                property: "episode",
+                ..
+            } => episode.as_str(),
+            Marker::Guessed { spacer, property } => {
+                let v = g.property(property).unwrap_or_default();
+                return Some(match spacer {
+                    Some(c) => v.replace(' ', &c.to_string()),
+                    None => v,
+                });
+            }
+            Marker::Fixed(m) => match m {
+                "%title" | "%t" | "%sN" => title.plain.as_str(),
+                "%.title" | "%.t" | "%s.N" => title.dots.as_str(),
+                "%_title" | "%_t" | "%s_N" => title.underscores.as_str(),
+                "%sn" => title_case.plain.as_str(),
+                "%s.n" => title_case.dots.as_str(),
+                "%s_n" => title_case.underscores.as_str(),
+                "%dn" => sel.job_name.as_str(),
+                "%r" => g.screen_size.as_deref().unwrap_or(""),
+                "%year" | "%y" => year.as_str(),
+                "%decade" => decade.as_str(),
+                "%0decade" => decade_two.as_str(),
+                "%en" => ep_name.plain.as_str(),
+                "%e.n" => ep_name.dots.as_str(),
+                "%e_n" => ep_name.underscores.as_str(),
+                // Legacy: only dated shows have a description.
+                "%desc" => desc,
+                "%s" => season.as_str(),
+                "%0s" => season_two.as_str(),
+                "%m" => month.as_str(),
+                "%0m" => month_two.as_str(),
+                "%d" => day.as_str(),
+                "%0d" => day_two.as_str(),
+                "%e" => episode.as_str(),
+                "%0e" => episode_two.as_str(),
+                // `%fn`, `%ext` (and anything else) are filled in per file later.
+                _ => return None,
+            },
+        };
+        Some(text.to_owned())
+    };
     if is_season_pack {
-        season_pack_name = replace_after(&path_subst(&season_pack_name, &mapping));
+        season_pack_name = tidy_joints(&expand(&season_pack_name, |m| value_of(m, false)));
     }
-    // Episode numbers must come last (after %en and the season pack name).
-    mapping.extend([
-        pair("%e", &episode),
-        pair("%0e", &episode_two),
-        pair("%GI<episode>", &episode),
-        pair("%G.I<episode>", &episode),
-        pair("%G_I<episode>", &episode),
-    ]);
 
-    let path = replace_after(&path_subst(&sort_string, &mapping));
-    let path = strip_path_elements(&to_lowercase(&path));
+    let path = tidy_joints(&expand(&sort_string, |m| value_of(m, true)));
+    let path = strip_path_elements(&lowercase_braced(&path));
     let path = if path == "." { String::new() } else { path };
 
     let (dir, filename) = if extension {
