@@ -190,6 +190,20 @@ Build locally with `docker build -t fenzbd .` (BuildKit; both architectures are 
 
 ## Development
 
+Run the API and the UI together with [Tilt](https://tilt.dev) (`brew install tilt`):
+
+```sh
+tilt up
+```
+
+- UI with hot reload: http://127.0.0.1:5173
+- API: http://127.0.0.1:8090 (rebuilt and restarted when `crates/` changes; set `FENZBD_DEV_PORT` for another port)
+- Config and data live in `.dev/`; delete it to start fresh. The dev proxy adds the API key from `.dev/sabnzbd.ini`.
+
+`pnpm -C web dev` on its own runs the UI against mock data.
+
+Checks:
+
 ```sh
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
