@@ -666,7 +666,7 @@ impl Notifier {
         }
     }
 
-    /// "SABnzbd failed to fetch an NZB".
+    /// "Could not fetch NZB".
     pub async fn badfetch_mail(&self, msg: &str, url: &str) {
         let cfg = self.inner.config.get();
         let mut v = Vars::new();
