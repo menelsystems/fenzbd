@@ -49,7 +49,7 @@ describe(QueuePage, () => {
   it("reorders with the keyboard", async () => {
     const user = userEvent.setup();
     renderWithProviders(<QueuePage />, "/queue");
-    const grip = await screen.findByRole("button", { name: `Reorder ${TERN}: arrow keys` });
+    const grip = await screen.findByRole("button", { name: `Reorder ${TERN}` });
     grip.focus();
     await user.keyboard("{ArrowUp}");
     await waitFor(() => {

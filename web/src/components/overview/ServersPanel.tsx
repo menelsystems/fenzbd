@@ -13,7 +13,7 @@ export function ServersPanel({ servers, colorOf, now }: ServersPanelProps) {
         Servers
       </h2>
       {servers.length === 0 ? (
-        <p className="m-0 text-[13px] text-muted">No servers</p>
+        <p className="m-0 text-[13px] text-muted">Empty</p>
       ) : (
         <ul className="m-0 list-none p-0">
           {servers.map((server, index) => (

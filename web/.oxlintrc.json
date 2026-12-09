@@ -25,6 +25,20 @@
     "max-params": ["error", 4],
     "max-lines": ["error", { "max": 450, "skipBlankLines": true, "skipComments": true }],
     "no-void": ["error", { "allowAsStatement": true }],
+    "no-magic-numbers": [
+      "error",
+      {
+        "ignore": [-1, 0, 1, 2, 100, 1000, 1024],
+        "ignoreArrayIndexes": true,
+        "ignoreDefaultValues": true,
+        "ignoreTypeIndexes": true,
+        "ignoreEnums": true,
+        "ignoreNumericLiteralTypes": true,
+        "ignoreReadonlyClassProperties": true,
+        "enforceConst": true,
+        "detectObjects": false
+      }
+    ],
     "typescript/consistent-type-definitions": ["error", "type"],
     "import/consistent-type-specifier-style": ["error", "prefer-top-level"],
     "import/max-dependencies": ["error", { "max": 20 }],
@@ -60,14 +74,17 @@
     "no-undefined": "off",
     // Object keys follow the API contract and reading order, not the alphabet.
     "sort-keys": "off",
-    // Pixel sizes, byte units and HTTP codes read better inline; named where they carry meaning.
-    "no-magic-numbers": "off",
     // These three ban ES2018+ syntax (spread, async/await, ?.) that the ES2022 target has.
     "oxc/no-rest-spread-properties": "off",
     "oxc/no-async-await": "off",
     "oxc/no-optional-chaining": "off"
   },
   "overrides": [
+    {
+      // Fixtures and expectations are literal data.
+      "files": ["src/mocks/**", "src/**/*.test.ts", "src/**/*.test.tsx"],
+      "rules": { "no-magic-numbers": "off" }
+    },
     {
       "files": ["src/routes/**"],
       "rules": { "unicorn/filename-case": "off" }

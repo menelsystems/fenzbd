@@ -54,7 +54,7 @@ export function ScheduleSection() {
     <section aria-label="Scheduling" className="flex flex-col gap-3">
       <h2 className="label m-0">Scheduling</h2>
       {lines.length === 0 ? (
-        <p className="panel m-0 py-10 text-center text-[13px] text-muted">None</p>
+        <p className="panel m-0 py-10 text-center text-[13px] text-muted">Empty</p>
       ) : (
         <ul className="panel m-0 list-none p-0">
           {lines.map((line) => {

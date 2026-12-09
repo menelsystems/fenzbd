@@ -26,6 +26,21 @@ describe(OverviewPage, () => {
     expect(screen.getByText("unpack RAR (12 volumes) → tv/Saltmarsh/Season 1/ → notify-plex.sh")).toBeInTheDocument();
   });
 
+  it("inspects the article map from the keyboard", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<OverviewPage />);
+    const map = await screen.findByRole("slider", { name: "1,600 articles" });
+    map.focus();
+    await user.keyboard("{End}");
+
+    // Without layout (jsdom) the width is 0, so squares may stand for several articles.
+    expect(map.getAttribute("aria-valuetext")).toMatch(/1,600 · waiting$/u);
+
+    await user.keyboard("{Home}");
+
+    expect(map.getAttribute("aria-valuetext")).toMatch(/^#1\b.* · Provider [AB]$/u);
+  });
+
   it("shows a penalised server tersely and retries it", async () => {
     const user = userEvent.setup();
     renderWithProviders(<OverviewPage />);

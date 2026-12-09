@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { HistoryItem } from "~/api/types";
 import { Table, Td, Th } from "~/components/ui/Table";
-import { resultNote } from "./text";
+import { landedIn, resultNote } from "./text";
 import { categoryLabel, formatBytes } from "~/lib/format";
 
 function ResultCell({ item }: { item: HistoryItem }) {
@@ -27,7 +27,7 @@ export function RecentTable({ items }: { items: HistoryItem[] }) {
         </Link>
       </div>
       {items.length === 0 ? (
-        <p className="m-0 text-[13px] text-muted">Nothing here</p>
+        <p className="m-0 text-[13px] text-muted">Empty</p>
       ) : (
         <Table label="Recently finished" minWidth={760}>
           <thead>
@@ -48,8 +48,9 @@ export function RecentTable({ items }: { items: HistoryItem[] }) {
                 <ResultCell item={item} />
                 <Td
                   className={`mono text-[12px] [overflow-wrap:anywhere] ${item.status === "Failed" ? "text-muted" : ""}`}
+                  title={item.storage}
                 >
-                  {item.storage || "—"}
+                  {item.storage ? landedIn(item.storage) : "—"}
                 </Td>
               </tr>
             ))}

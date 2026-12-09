@@ -1,7 +1,7 @@
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type { FormEvent } from "react";
 import { ConfigFieldInput } from "./ConfigFieldInput";
-import { readFields } from "./config-fields";
+import { currentValues } from "./config-fields";
 import type { FieldSpec } from "./config-fields";
 import { useSaveConfigItem, useTestServer } from "~/api/mutations";
 import type { ConfigItem, TestResult } from "~/api/types";
@@ -28,24 +28,23 @@ function TestLine({ result }: { result: TestResult }) {
 /** Add/edit dialog for one item of a list section (servers, categories, rss, sorters). */
 export function ItemDialog({ section, title, specs, item, name, testable = false, onClose }: ItemDialogProps) {
   const formId = useId();
-  const formRef = useRef<HTMLFormElement | null>(null);
   const save = useSaveConfigItem();
   const test = useTestServer();
   const [result, setResult] = useState<TestResult | null>(null);
-
-  const values = (form: HTMLFormElement): ConfigItem => {
-    const read: ConfigItem = readFields(form, specs);
-    return { ...read, name: name ?? String(read["name"] ?? "") };
+  const [edits, setEdits] = useState<Readonly<Record<string, string>>>({});
+  const shown = currentValues(specs, item, edits);
+  const onValue = (key: string, value: string) => {
+    setEdits((current) => ({ ...current, [key]: value }));
   };
+  const values: ConfigItem = { ...shown, name: name ?? shown["name"] ?? "" };
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    save.mutate({ section, item: values(event.currentTarget) }, { onSuccess: onClose });
+    save.mutate({ section, item: values }, { onSuccess: onClose });
   };
   const runTest = () => {
-    if (formRef.current) {
-      setResult(null);
-      test.mutate(values(formRef.current), { onSuccess: setResult });
-    }
+    setResult(null);
+    test.mutate(values, { onSuccess: setResult });
   };
 
   return (
@@ -67,11 +66,11 @@ export function ItemDialog({ section, title, specs, item, name, testable = false
         </>
       }
     >
-      <form id={formId} ref={formRef} onSubmit={submit} className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
+      <form id={formId} onSubmit={submit} className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
         {specs
           .filter((spec) => spec.key !== "name" || name === null)
           .map((spec) => (
-            <ConfigFieldInput key={spec.key} spec={spec} value={item[spec.key]} />
+            <ConfigFieldInput key={spec.key} spec={spec} value={shown[spec.key] ?? ""} onValue={onValue} />
           ))}
       </form>
       {result ? <TestLine result={result} /> : null}

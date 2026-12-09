@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardDetail, penaltyText, terseDetail } from "./text";
+import { cardDetail, landedIn, penaltyText, terseDetail } from "./text";
 import { overview } from "~/mocks/fixtures";
 
 const NOW = 1_800_000_000_000;
@@ -37,5 +37,13 @@ describe(terseDetail, () => {
 describe(penaltyText, () => {
   it("states the reason and the retry time", () => {
     expect(penaltyText(penalised, NOW)).toBe("481 too many connections — retry in 6m 00s");
+  });
+});
+
+describe(landedIn, () => {
+  it("shows the folder of a single-file job", () => {
+    expect(landedIn("tv/Show.S01E01/show.s01e01.mkv")).toBe("tv/Show.S01E01/");
+    expect(landedIn("tv/Saltmarsh/Season 1/")).toBe("tv/Saltmarsh/Season 1/");
+    expect(landedIn("tv/Show.S01E01.720p")).toBe("tv/Show.S01E01.720p");
   });
 });

@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { decodeStates, describeState, drawGrid, hitTest, layoutGrid } from "./article-grid";
+import {
+  MAX_HEIGHT,
+  aggregateStates,
+  decodeStates,
+  describeState,
+  drawGrid,
+  hitTest,
+  layoutGrid,
+} from "./article-grid";
 
 describe(decodeStates, () => {
   it("reads one byte per article", () => {
@@ -15,6 +23,13 @@ describe(layoutGrid, () => {
 
     expect(layout).toMatchObject({ cell: 9, gap: 3, columns: 83 });
     expect(layout.height).toBeLessThanOrEqual(420);
+  });
+
+  it("groups articles per square when even 2px squares overflow", () => {
+    const layout = layoutGrid(100_000, 200);
+
+    expect(layout.per).toBeGreaterThan(1);
+    expect(layout.height).toBeLessThanOrEqual(MAX_HEIGHT);
   });
 
   it("shrinks squares for 100k articles", () => {
@@ -77,5 +92,11 @@ describe(describeState, () => {
   it("names servers and states", () => {
     expect(describeState(5, name)).toBe("Provider B");
     expect(describeState(2, name)).toBe("missing");
+  });
+});
+
+describe(aggregateStates, () => {
+  it("keeps the most telling state of each group", () => {
+    expect([...aggregateStates(new Uint8Array([4, 4, 2, 0, 1, 4, 0, 0]), 2)]).toStrictEqual([4, 2, 1, 0]);
   });
 });

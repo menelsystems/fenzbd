@@ -26,7 +26,7 @@ export function CurrentJob({ job, progress, now }: CurrentJobProps) {
         <h2 id="h-job" className="label m-0">
           Current Job
         </h2>
-        <p className="m-0 text-[13px] text-muted">Nothing downloading</p>
+        <p className="m-0 text-[13px] text-muted">Empty</p>
       </section>
     );
   }

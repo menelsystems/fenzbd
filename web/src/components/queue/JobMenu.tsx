@@ -9,16 +9,11 @@ import { Menu } from "~/components/ui/Menu";
 import type { MenuItem } from "~/components/ui/Menu";
 import { categoryLabel } from "~/lib/format";
 import { JOB_PP, JOB_PRIORITIES } from "~/lib/options";
+import { useQueueContext } from "./queue-context";
 import { priorityLabel } from "./queue-model";
 
-type JobMenuProps = {
-  slot: QueueSlot;
-  lastIndex: number;
-  onRename: () => void;
-  onDelete: () => void;
-};
-
-export function JobMenu({ slot, lastIndex, onRename, onDelete }: JobMenuProps) {
+export function JobMenu({ slot }: { slot: QueueSlot }) {
+  const { lastIndex, openPanel } = useQueueContext();
   const { data: cats = [] } = useQuery(catsQuery);
   const action = useJobAction();
   const id = slot.nzo_id;
@@ -50,8 +45,21 @@ export function JobMenu({ slot, lastIndex, onRename, onDelete }: JobMenuProps) {
       onSelect: run({ kind: "pp", ids: [id], pp: option.value }),
     })),
     { kind: "heading", label: "Job" },
-    { kind: "item", label: "Rename…", onSelect: onRename },
-    { kind: "item", label: "Delete…", danger: true, onSelect: onDelete },
+    {
+      kind: "item",
+      label: "Rename…",
+      onSelect: () => {
+        openPanel("rename", slot);
+      },
+    },
+    {
+      kind: "item",
+      label: "Delete…",
+      danger: true,
+      onSelect: () => {
+        openPanel("delete", slot);
+      },
+    },
   ];
   return (
     <Menu

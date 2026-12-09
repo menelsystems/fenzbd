@@ -4,12 +4,10 @@ import { HistoryRow } from "./HistoryRow";
 import { useHistoryAction } from "~/api/mutations";
 import { historyQuery } from "~/api/queries";
 import { Button } from "~/components/ui/Button";
-import { inputClass } from "~/components/ui/styles";
 import { Pager } from "~/components/ui/Pager";
 import { QueryState } from "~/components/ui/QueryState";
-import { nextSearch } from "~/lib/search";
-
-const HISTORY_PAGE_SIZE = 30;
+import { SearchInput } from "~/components/ui/SearchInput";
+import { HISTORY_PAGE_SIZE, historyParams, nextSearch } from "~/lib/search";
 
 const STATUSES = [
   { value: "", label: "All" },
@@ -21,13 +19,7 @@ export function HistoryPage() {
   const { query = "", page = 1, status = "" } = useSearch({ strict: false });
   const navigate = useNavigate();
   const action = useHistoryAction();
-  const {
-    data: history,
-    error,
-    refetch,
-  } = useQuery(
-    historyQuery({ start: (page - 1) * HISTORY_PAGE_SIZE, limit: HISTORY_PAGE_SIZE, search: query, status }),
-  );
+  const { data: history, error, refetch } = useQuery(historyQuery(historyParams({ query, page, status })));
   const go = (next: { query?: string; page?: number; status?: string }, replace = false) => {
     void navigate({ to: "/history", search: nextSearch({ query, page: 1, status, ...next }), replace });
   };
@@ -54,15 +46,12 @@ export function HistoryPage() {
             </button>
           ))}
         </fieldset>
-        <input
-          type="search"
-          aria-label="Search history"
-          placeholder="Search"
+        <SearchInput
+          label="Search history"
           value={query}
-          onChange={(event) => {
-            go({ query: event.currentTarget.value }, true);
+          onSearch={(value) => {
+            go({ query: value }, true);
           }}
-          className={`${inputClass} sm:w-64`}
         />
         <Button
           onClick={() => {
@@ -75,7 +64,7 @@ export function HistoryPage() {
       {history ? (
         <>
           {history.slots.length === 0 ? (
-            <p className="panel m-0 py-16 text-center text-[13px] text-muted">Nothing here</p>
+            <p className="panel m-0 py-16 text-center text-[13px] text-muted">Empty</p>
           ) : (
             <ul aria-label="History" className="panel m-0 list-none overflow-hidden p-0">
               {history.slots.map((slot) => (

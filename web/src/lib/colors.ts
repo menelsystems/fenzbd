@@ -22,8 +22,20 @@ export function serverColor(index: number): string {
 
 export type ColorOf = (id: string, fallbackIndex: number) => string;
 
-/** Colours servers by their position in `servers` so every panel agrees. */
+const colorCache = new Map<string, ColorOf>();
+
+/**
+ * Colours servers by their position in `servers` so every panel agrees. The function is
+ * cached per server list, so it keeps its identity across polls (no canvas repaint).
+ */
 export function colorsFor(servers: readonly { id: string }[]): ColorOf {
+  const signature = servers.map((server) => server.id).join("\u0000");
+  const cached = colorCache.get(signature);
+  if (cached) {
+    return cached;
+  }
   const index = new Map(servers.map((server, position) => [server.id, position]));
-  return (id, fallbackIndex) => serverColor(index.get(id) ?? fallbackIndex);
+  const colorOf: ColorOf = (id, fallbackIndex) => serverColor(index.get(id) ?? fallbackIndex);
+  colorCache.set(signature, colorOf);
+  return colorOf;
 }

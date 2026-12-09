@@ -1,9 +1,6 @@
-import { useState } from "react";
 import type { DragEvent, KeyboardEvent } from "react";
-import { DeleteJobsDialog } from "./DeleteJobsDialog";
-import { JobDrawer } from "./JobDrawer";
 import { JobMenu } from "./JobMenu";
-import { RenameDialog } from "./RenameDialog";
+import { useQueueContext } from "./queue-context";
 import { isPaused, priorityLabel, slotProgress } from "./queue-model";
 import { useJobAction } from "~/api/mutations";
 import type { QueueSlot } from "~/api/types";
@@ -26,15 +23,12 @@ export type RowDrag = {
 
 type QueueRowProps = {
   slot: QueueSlot;
-  lastIndex: number;
   selected: boolean;
   onToggle: (id: string, on: boolean) => void;
   drag: RowDrag;
 };
 
 const ARROW_STEP: Partial<Record<string, -1 | 1>> = { ArrowUp: -1, ArrowDown: 1 };
-
-type Panel = "details" | "rename" | "delete" | null;
 
 const MARK_CLASS = {
   before: "shadow-[inset_0_2px_0_var(--color-primary)]",
@@ -48,16 +42,13 @@ function statusClass(slot: QueueSlot): string {
   return isPaused(slot) ? "text-backup" : "text-muted";
 }
 
-export function QueueRow({ slot, lastIndex, selected, onToggle, drag }: QueueRowProps) {
-  const [panel, setPanel] = useState<Panel>(null);
+export function QueueRow({ slot, selected, onToggle, drag }: QueueRowProps) {
+  const { openPanel } = useQueueContext();
   const action = useJobAction();
   const id = slot.nzo_id;
   const paused = isPaused(slot);
   const priority = priorityLabel(slot);
   const left = parseTimeLeft(slot.timeleft);
-  const close = () => {
-    setPanel(null);
-  };
 
   const onGripKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     const step = ARROW_STEP[event.key];
@@ -112,7 +103,7 @@ export function QueueRow({ slot, lastIndex, selected, onToggle, drag }: QueueRow
       />
       <button
         type="button"
-        aria-label={`Reorder ${slot.filename}: arrow keys`}
+        aria-label={`Reorder ${slot.filename}`}
         aria-keyshortcuts="ArrowUp ArrowDown"
         onKeyDown={onGripKey}
         className="grid size-7 cursor-grab place-items-center rounded text-muted hover:text-fg"
@@ -123,7 +114,7 @@ export function QueueRow({ slot, lastIndex, selected, onToggle, drag }: QueueRow
         <button
           type="button"
           onClick={() => {
-            setPanel("details");
+            openPanel("details", slot);
           }}
           className="mono cursor-pointer truncate text-left text-[13px] text-fg hover:underline"
           title={slot.filename}
@@ -168,36 +159,8 @@ export function QueueRow({ slot, lastIndex, selected, onToggle, drag }: QueueRow
         >
           {paused ? <PlayIcon /> : <PauseIcon />}
         </Button>
-        <JobMenu
-          slot={slot}
-          lastIndex={lastIndex}
-          onRename={() => {
-            setPanel("rename");
-          }}
-          onDelete={() => {
-            setPanel("delete");
-          }}
-        />
+        <JobMenu slot={slot} />
       </div>
-      {panel === "details" ? <JobDrawer slot={slot} onClose={close} /> : null}
-      {panel === "rename" ? (
-        <RenameDialog
-          name={slot.filename}
-          onClose={close}
-          onRename={(name) => {
-            action.mutate({ kind: "rename", ids: [id], name });
-          }}
-        />
-      ) : null}
-      {panel === "delete" ? (
-        <DeleteJobsDialog
-          names={[slot.filename]}
-          onClose={close}
-          onConfirm={(deleteFiles) => {
-            action.mutate({ kind: "delete", ids: [id], deleteFiles });
-          }}
-        />
-      ) : null}
     </li>
   );
 }

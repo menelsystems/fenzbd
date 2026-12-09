@@ -2,12 +2,14 @@ import type { SpeedHistory } from "~/api/types";
 
 export const CHART_WIDTH = 1000;
 export const CHART_HEIGHT = 160;
-const TOP_PAD = 10;
+export const TOP_PAD = 10;
 const MIB = 1024 * 1024;
+// oxlint-disable-next-line no-magic-numbers -- the preset values are the data
 const NICE_STEPS = [1, 2, 2.5, 5, 10] as const;
+const DECIMAL = 10;
 export const TICKS = 4;
 /** The window the chart spans, in samples (10 minutes at 5 s). */
-const WINDOW_SAMPLES = 120;
+export const WINDOW_SAMPLES = 120;
 
 /** Rounds `value` (MB/s) up to a value divisible into `TICKS` round steps. */
 export function niceMax(value: number): number {
@@ -15,8 +17,8 @@ export function niceMax(value: number): number {
     return TICKS;
   }
   const rawStep = value / TICKS;
-  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
-  const step = NICE_STEPS.find((candidate) => candidate * magnitude >= rawStep) ?? 10;
+  const magnitude = DECIMAL ** Math.floor(Math.log10(rawStep));
+  const step = NICE_STEPS.find((candidate) => candidate * magnitude >= rawStep) ?? DECIMAL;
   return step * magnitude * TICKS;
 }
 

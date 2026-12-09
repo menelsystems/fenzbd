@@ -1,19 +1,24 @@
-import { CHART_HEIGHT, CHART_WIDTH, TICKS, stackSpeed } from "./speed-chart-geometry";
+import { CHART_HEIGHT, CHART_WIDTH, TICKS, TOP_PAD, WINDOW_SAMPLES, stackSpeed } from "./speed-chart-geometry";
 import type { SpeedHistory } from "~/api/types";
 
 type SpeedChartProps = { history: SpeedHistory; colorOf: (id: string, index: number) => string };
 
 const GRID = Array.from({ length: TICKS }, (_, index) => {
-  const y = 10 + (index * (CHART_HEIGHT - 10)) / TICKS;
+  const y = TOP_PAD + (index * (CHART_HEIGHT - TOP_PAD)) / TICKS;
   return `M0,${y.toFixed(1)}H${CHART_WIDTH}`;
 }).join("");
+
+const MINUTE_MS = 60_000;
+/** The design's fills: a light primary wash, stronger backups stacked on top. */
+const PRIMARY_OPACITY = 0.22;
+const BACKUP_OPACITY = 0.55;
 
 const formatTick = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1));
 
 export function SpeedChart({ history, colorOf }: SpeedChartProps) {
   const chart = stackSpeed(history);
   const ticks = Array.from({ length: TICKS + 1 }, (_, index) => (chart.max * (TICKS - index)) / TICKS);
-  const minutes = Math.round((history.interval_ms * 119) / 60_000) || 10;
+  const minutes = Math.round((history.interval_ms * (WINDOW_SAMPLES - 1)) / MINUTE_MS);
   return (
     <section aria-label="Speed" className="panel flex flex-col gap-2 px-5 pt-4.5 pb-3">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] text-muted">
@@ -46,7 +51,12 @@ export function SpeedChart({ history, colorOf }: SpeedChartProps) {
           {chart.areas.map((area, index) => {
             const server = history.servers[index];
             return server ? (
-              <path key={server.id} d={area} fill={colorOf(server.id, index)} fillOpacity={index === 0 ? 0.22 : 0.55} />
+              <path
+                key={server.id}
+                d={area}
+                fill={colorOf(server.id, index)}
+                fillOpacity={index === 0 ? PRIMARY_OPACITY : BACKUP_OPACITY}
+              />
             ) : null;
           })}
           <path

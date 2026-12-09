@@ -10,6 +10,7 @@ import { Menu } from "~/components/ui/Menu";
 import type { MenuItem } from "~/components/ui/Menu";
 import { formatDuration } from "~/lib/format";
 
+// oxlint-disable-next-line no-magic-numbers -- the preset values are the data
 const PRESETS = [5, 15, 30, 60] as const;
 
 export function PauseControl() {

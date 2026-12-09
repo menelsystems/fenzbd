@@ -1,5 +1,7 @@
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"] as const;
 const KIB = 1024;
+/** Below this, one more decimal keeps three significant digits. */
+const TEN = 10;
 
 /** Binary-prefixed size with three significant digits: `2.31 GB`, `612 MB`, `0 B`. */
 export function formatBytes(bytes: number): string {
@@ -15,7 +17,7 @@ export function formatBytes(bytes: number): string {
   let digits = 2;
   if (value >= 100 || unit === 0) {
     digits = 0;
-  } else if (value >= 10) {
+  } else if (value >= TEN) {
     digits = 1;
   }
   return `${value.toFixed(digits)} ${UNITS[unit] ?? "B"}`;
@@ -97,7 +99,7 @@ export function formatCount(value: number): string {
 /** Percent with one decimal below 10%: `0.7%`, `12%`. */
 export function formatPercent(fraction: number): string {
   const pct = Math.max(0, fraction) * 100;
-  return pct < 10 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
+  return pct < TEN ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
 }
 
 /** Local date and time for a ms timestamp: `2026-12-08 14:03`. */

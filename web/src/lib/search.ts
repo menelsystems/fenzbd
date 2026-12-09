@@ -23,3 +23,23 @@ export function validateListSearch(search: Record<string, unknown>): ListSearch 
 export function nextSearch(values: { query: string; page: number; status?: string }): ListSearch {
   return validateListSearch(values);
 }
+
+export const QUEUE_PAGE_SIZE = 50;
+export const HISTORY_PAGE_SIZE = 30;
+
+/** `queueQuery` parameters for a validated search (shared by the page and its loader). */
+export function queueParams(search: ListSearch) {
+  const page = search.page ?? 1;
+  return { start: (page - 1) * QUEUE_PAGE_SIZE, limit: QUEUE_PAGE_SIZE, search: search.query ?? "" };
+}
+
+/** `historyQuery` parameters for a validated search. */
+export function historyParams(search: ListSearch) {
+  const page = search.page ?? 1;
+  return {
+    start: (page - 1) * HISTORY_PAGE_SIZE,
+    limit: HISTORY_PAGE_SIZE,
+    search: search.query ?? "",
+    status: search.status ?? "",
+  };
+}

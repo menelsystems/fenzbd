@@ -1,0 +1,10 @@
+{
+  "ignore": {
+    "overrides": [
+      {
+        "files": ["src/mocks/**", "src/**/*.test.ts", "src/**/*.test.tsx"],
+        "rules": ["eslint/no-magic-numbers"]
+      }
+    ]
+  }
+}

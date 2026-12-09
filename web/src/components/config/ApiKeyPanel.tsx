@@ -5,6 +5,9 @@ import { Button } from "~/components/ui/Button";
 import { ConfirmDialog } from "~/components/ui/ConfirmDialog";
 import { toast } from "~/lib/toast-store";
 
+/** SABnzbd api keys are 32 hex characters. */
+const MASK_LENGTH = 32;
+
 export function ApiKeyPanel() {
   const regenerate = useRegenerateApiKey();
   const [shown, setShown] = useState(false);
@@ -23,7 +26,7 @@ export function ApiKeyPanel() {
     <section aria-label="API key" className="panel flex flex-col gap-3 p-5">
       <h2 className="label m-0">API key</h2>
       <code className="mono rounded-md border border-line-strong bg-ground px-3 py-2 text-[13px] break-all">
-        {shown ? key || "—" : "•".repeat(32)}
+        {shown ? key || "—" : "•".repeat(MASK_LENGTH)}
       </code>
       <div className="flex flex-wrap gap-2">
         <Button

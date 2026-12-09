@@ -18,7 +18,7 @@ function FileTable({ nzoId }: { nzoId: string }) {
     return <p className="m-0 text-[13px] text-muted">Loading</p>;
   }
   if (!files || files.length === 0) {
-    return <p className="m-0 text-[13px] text-muted">No files</p>;
+    return <p className="m-0 text-[13px] text-muted">Empty</p>;
   }
   return (
     <Table label="Files" minWidth={520}>

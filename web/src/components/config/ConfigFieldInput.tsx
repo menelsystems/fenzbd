@@ -1,12 +1,21 @@
-import { displayValue, isOn } from "./config-fields";
 import type { FieldSpec } from "./config-fields";
-import type { ConfigValue } from "~/api/types";
 import { CheckField, SelectField, TextField } from "~/components/ui/fields";
 
-/** One uncontrolled input named after its config key; read back with `readFields`. */
-export function ConfigFieldInput({ spec, value }: { spec: FieldSpec; value: ConfigValue | undefined }) {
+type ConfigFieldInputProps = { spec: FieldSpec; value: string; onValue: (key: string, value: string) => void };
+
+/** One controlled input for a config key; booleans are "1"/"0". */
+export function ConfigFieldInput({ spec, value, onValue }: ConfigFieldInputProps) {
   if (spec.type === "bool") {
-    return <CheckField label={spec.label} name={spec.key} defaultChecked={isOn(value)} />;
+    return (
+      <CheckField
+        label={spec.label}
+        name={spec.key}
+        checked={value === "1"}
+        onChange={(event) => {
+          onValue(spec.key, event.currentTarget.checked ? "1" : "0");
+        }}
+      />
+    );
   }
   if (spec.type === "select") {
     return (
@@ -14,7 +23,10 @@ export function ConfigFieldInput({ spec, value }: { spec: FieldSpec; value: Conf
         label={spec.label}
         name={spec.key}
         options={[...(spec.options ?? [])]}
-        defaultValue={displayValue(value)}
+        value={value}
+        onChange={(event) => {
+          onValue(spec.key, event.currentTarget.value);
+        }}
       />
     );
   }
@@ -23,7 +35,10 @@ export function ConfigFieldInput({ spec, value }: { spec: FieldSpec; value: Conf
       label={spec.label}
       name={spec.key}
       type={spec.type === "list" ? "text" : spec.type}
-      defaultValue={displayValue(value)}
+      value={value}
+      onChange={(event) => {
+        onValue(spec.key, event.currentTarget.value);
+      }}
       autoComplete="off"
       spellCheck={false}
     />

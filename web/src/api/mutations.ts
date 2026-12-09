@@ -141,7 +141,11 @@ export function useJobAction() {
     onError: (_error, _action, snapshot) => {
       optimistic.rollback(snapshot);
     },
-    onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: keys.queue() }),
+        client.invalidateQueries({ queryKey: keys.overview() }),
+      ]),
   });
 }
 
@@ -163,7 +167,11 @@ export function useGlobalPause() {
         client.setQueryData(keys.overview(), previous);
       }
     },
-    onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: keys.overview() }),
+        client.invalidateQueries({ queryKey: keys.queue() }),
+      ]),
   });
 }
 
@@ -171,7 +179,11 @@ export function useSpeedLimit() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (value: string) => sab("config", { name: "speedlimit", value }),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: keys.overview() }),
+        client.invalidateQueries({ queryKey: keys.queue() }),
+      ]),
   });
 }
 
@@ -206,12 +218,13 @@ export function useAddNzb() {
     },
     onSuccess: (result) => {
       const count = result.nzo_ids.length;
-      toast(
-        result.status ? `Added ${count} job${count === 1 ? "" : "s"}` : "Not added",
-        result.status ? "info" : "error",
-      );
+      toast(`Added ${count} job${count === 1 ? "" : "s"}`);
     },
-    onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: keys.queue() }),
+        client.invalidateQueries({ queryKey: keys.overview() }),
+      ]),
   });
 }
 
@@ -237,7 +250,11 @@ export function useHistoryAction() {
         archive: action.archive,
       });
     },
-    onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: keys.history() }),
+        client.invalidateQueries({ queryKey: keys.overview() }),
+      ]),
   });
 }
 
@@ -280,7 +297,11 @@ export function useSaveConfigItem() {
       }
       return sab("set_config", params);
     },
-    onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: keys.config() }),
+        client.invalidateQueries({ queryKey: keys.overview() }),
+      ]),
   });
 }
 
@@ -288,7 +309,11 @@ export function useDeleteConfigItem() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ section, name }: { section: string; name: string }) => sab("del_config", { section, keyword: name }),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: keys.config() }),
+        client.invalidateQueries({ queryKey: keys.overview() }),
+      ]),
   });
 }
 

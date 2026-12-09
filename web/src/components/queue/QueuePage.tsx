@@ -6,12 +6,10 @@ import { QueueList } from "./QueueList";
 import { queueQuery } from "~/api/queries";
 import { useAddNzbDialog } from "~/components/layout/add-context";
 import { Button } from "~/components/ui/Button";
-import { inputClass } from "~/components/ui/styles";
 import { Pager } from "~/components/ui/Pager";
 import { QueryState } from "~/components/ui/QueryState";
-import { nextSearch } from "~/lib/search";
-
-const QUEUE_PAGE_SIZE = 50;
+import { SearchInput } from "~/components/ui/SearchInput";
+import { QUEUE_PAGE_SIZE, nextSearch, queueParams } from "~/lib/search";
 
 export function QueuePage() {
   const { query = "", page = 1 } = useSearch({ strict: false });
@@ -19,11 +17,7 @@ export function QueuePage() {
   const { openAdd } = useAddNzbDialog();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [announcement, setAnnouncement] = useState("");
-  const {
-    data: queue,
-    error,
-    refetch,
-  } = useQuery(queueQuery({ start: (page - 1) * QUEUE_PAGE_SIZE, limit: QUEUE_PAGE_SIZE, search: query }));
+  const { data: queue, error, refetch } = useQuery(queueQuery(queueParams({ query, page })));
 
   if (!queue) {
     return <QueryState error={error} onRetry={refetch} />;
@@ -65,16 +59,12 @@ export function QueuePage() {
         <h1 className="label m-0">Queue</h1>
         <span className="mono text-[12px] text-muted">{queue.noofslots}</span>
         <span className="flex-1" />
-        <input
-          type="search"
-          aria-label="Search queue"
-          placeholder="Search"
+        <SearchInput
+          label="Search queue"
           value={query}
-          onChange={(event) => {
-            const { value } = event.currentTarget;
+          onSearch={(value) => {
             void navigate({ to: "/queue", search: nextSearch({ query: value, page: 1 }), replace: true });
           }}
-          className={`${inputClass} sm:w-64`}
         />
       </div>
       {selected.length > 0 ? (
@@ -87,7 +77,7 @@ export function QueuePage() {
       ) : null}
       {queue.slots.length === 0 ? (
         <div className="panel flex flex-col items-center gap-3 py-16 text-center">
-          <p className="m-0 text-[13px] text-muted">{query ? "No matches" : "Queue empty"}</p>
+          <p className="m-0 text-[13px] text-muted">Empty</p>
           <Button
             size="sm"
             onClick={() => {

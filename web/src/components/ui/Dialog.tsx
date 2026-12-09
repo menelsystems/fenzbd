@@ -13,10 +13,22 @@ type DialogProps = {
   drawer?: boolean;
 };
 
-function openModal(node: HTMLDialogElement | null): void {
-  if (node && !node.open && typeof node.showModal === "function") {
+/**
+ * Opens the dialog on mount. On unmount (any close path: Cancel, Save, Escape) it is closed
+ * while still attached, so the browser returns focus to the element that opened it.
+ */
+function openModal(node: HTMLDialogElement | null): (() => void) | undefined {
+  if (!node || typeof node.showModal !== "function") {
+    return undefined;
+  }
+  if (!node.open) {
     node.showModal();
   }
+  return () => {
+    if (node.open) {
+      node.close();
+    }
+  };
 }
 
 /**

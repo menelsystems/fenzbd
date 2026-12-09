@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { nextIndex } from "./menu-keys";
 
 export type MenuItem =
   | { kind: "heading"; label: string }
@@ -13,22 +14,24 @@ type MenuProps = {
   align?: "start" | "end";
 };
 
-function focusSibling(event: KeyboardEvent<HTMLDivElement>, step: number): void {
-  const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[role^=menuitem]")];
-  if (items.length === 0) {
-    return;
-  }
-  const index = items.indexOf(document.activeElement as HTMLButtonElement);
-  const next = items.at((index + step) % items.length) ?? items[0];
-  next?.focus();
-  event.preventDefault();
+function menuItems(menu: HTMLDivElement): HTMLButtonElement[] {
+  return [...menu.querySelectorAll<HTMLButtonElement>("[role^=menuitem]")];
 }
 
 function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-  if (event.key === "ArrowDown") {
-    focusSibling(event, 1);
-  } else if (event.key === "ArrowUp") {
-    focusSibling(event, -1);
+  const menu = event.currentTarget;
+  if (event.key === "Tab") {
+    // Tab leaves the menu: close it and let focus move on.
+    menu.hidePopover();
+    return;
+  }
+  const items = menuItems(menu);
+  const active = document.activeElement;
+  const current = items.indexOf(active as HTMLButtonElement);
+  const next = nextIndex(event.key, current, items.length);
+  if (next !== null) {
+    event.preventDefault();
+    items[next]?.focus();
   }
 }
 

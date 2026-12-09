@@ -1,5 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { QueueContext } from "./queue-context";
+import type { PanelKind } from "./queue-context";
 import { dropIndex, stepIndex } from "./queue-model";
+import { QueuePanels } from "./QueuePanels";
+import type { OpenPanel } from "./QueuePanels";
 import { QueueRow } from "./QueueRow";
 import type { DropMark, RowDrag } from "./QueueRow";
 import { useJobAction } from "~/api/mutations";
@@ -24,7 +28,17 @@ function dropMark(drag: DragState | null, id: string): DropMark {
 
 export function QueueList({ slots, lastIndex, selected, onToggle, onAnnounce }: QueueListProps) {
   const [drag, setDrag] = useState<DragState | null>(null);
+  const [panel, setPanel] = useState<OpenPanel | null>(null);
   const action = useJobAction();
+  const context = useMemo(
+    () => ({
+      lastIndex,
+      openPanel: (kind: PanelKind, slot: QueueSlot) => {
+        setPanel({ kind, slot });
+      },
+    }),
+    [lastIndex],
+  );
 
   const move = (id: string, to: number) => {
     action.mutate({ kind: "move", ids: [id], to });
@@ -64,17 +78,27 @@ export function QueueList({ slots, lastIndex, selected, onToggle, onAnnounce }: 
   });
 
   return (
-    <ul aria-label="Queue" className="panel m-0 list-none overflow-hidden p-0">
-      {slots.map((slot) => (
-        <QueueRow
-          key={slot.nzo_id}
-          slot={slot}
-          lastIndex={lastIndex}
-          selected={selected.has(slot.nzo_id)}
-          onToggle={onToggle}
-          drag={rowDrag(slot)}
+    <QueueContext value={context}>
+      <ul aria-label="Queue" className="panel m-0 list-none overflow-hidden p-0">
+        {slots.map((slot) => (
+          <QueueRow
+            key={slot.nzo_id}
+            slot={slot}
+            selected={selected.has(slot.nzo_id)}
+            onToggle={onToggle}
+            drag={rowDrag(slot)}
+          />
+        ))}
+      </ul>
+      {panel ? (
+        <QueuePanels
+          panel={panel}
+          slots={slots}
+          onClose={() => {
+            setPanel(null);
+          }}
         />
-      ))}
-    </ul>
+      ) : null}
+    </QueueContext>
   );
 }

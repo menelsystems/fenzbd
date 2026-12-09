@@ -66,7 +66,7 @@ export function ListSection({
         </Button>
       </div>
       {items === null ? <QueryState error={error} onRetry={refetch} /> : null}
-      {items?.length === 0 ? <p className="panel m-0 py-10 text-center text-[13px] text-muted">None</p> : null}
+      {items?.length === 0 ? <p className="panel m-0 py-10 text-center text-[13px] text-muted">Empty</p> : null}
       {items && items.length > 0 ? (
         <ul className="panel m-0 list-none p-0">
           {items.map((item) => {

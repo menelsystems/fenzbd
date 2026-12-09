@@ -14,7 +14,8 @@ export function decodeStates(base64: string): Uint8Array {
   return out;
 }
 
-export type GridLayout = { cell: number; gap: number; columns: number; rows: number; height: number };
+/** `per` articles share one square once even 2px squares would exceed the height cap. */
+export type GridLayout = { cell: number; gap: number; columns: number; rows: number; height: number; per: number };
 
 /** Cell sizes from the design's 9px squares down to 2px for very large jobs. */
 const SIZES = [
@@ -25,22 +26,66 @@ const SIZES = [
   { cell: 2, gap: 0 },
 ] as const;
 
-const MAX_HEIGHT = 420;
+export const MAX_HEIGHT = 420;
+/** Squares this small are filled, not outlined. */
+const MIN_OUTLINED_CELL = 4;
+const OUTLINE_WIDTH = 1.5;
+const EDGE_WIDTH = 1;
 
-/** Picks the largest cell size whose grid fits under `MAX_HEIGHT` for `count` articles. */
+type Size = { cell: number; gap: number };
+
+function fit(count: number, width: number, { cell, gap }: Size, per: number): GridLayout {
+  const pitch = cell + gap;
+  const columns = Math.max(1, Math.floor((width + gap) / pitch));
+  const rows = Math.ceil(Math.ceil(count / per) / columns);
+  return { cell, gap, columns, rows, height: Math.max(0, rows * pitch - gap), per };
+}
+
+/**
+ * Picks the largest square whose grid fits under `MAX_HEIGHT`; when even 2px squares do not
+ * fit (narrow screens, huge jobs), each square stands for `per` consecutive articles.
+ */
 export function layoutGrid(count: number, width: number): GridLayout {
-  let chosen: GridLayout | null = null;
   for (const size of SIZES) {
-    const pitch = size.cell + size.gap;
-    const columns = Math.max(1, Math.floor((width + size.gap) / pitch));
-    const rows = Math.ceil(count / columns);
-    const height = Math.max(0, rows * pitch - size.gap);
-    chosen = { ...size, columns, rows, height };
-    if (height <= MAX_HEIGHT) {
-      return chosen;
+    const layout = fit(count, width, size, 1);
+    if (layout.height <= MAX_HEIGHT) {
+      return layout;
     }
   }
-  return chosen ?? { cell: 9, gap: 3, columns: 1, rows: count, height: count * 12 };
+  const smallest = SIZES.at(-1) ?? SIZES[0];
+  const { columns } = fit(count, width, smallest, 1);
+  const capacity = Math.max(1, columns * Math.floor(MAX_HEIGHT / (smallest.cell + smallest.gap)));
+  const per = Math.max(1, Math.ceil(count / capacity));
+  return fit(count, width, smallest, per);
+}
+
+/** Rank used when several articles share a square: the most telling state wins. */
+const RANK_ORDER = [STATE_WAITING, STATE_DONE_UNKNOWN, STATE_IN_FLIGHT, STATE_MISSING] as const;
+
+function rank(state: number): number {
+  // Server-delivered states (4 + idx) rank with "done".
+  const known = (RANK_ORDER as readonly number[]).indexOf(state);
+  return known === -1 ? RANK_ORDER.indexOf(STATE_DONE_UNKNOWN) : known;
+}
+
+/** One state per square: missing beats in flight beats done beats waiting. */
+export function aggregateStates(states: Uint8Array, per: number): Uint8Array {
+  if (per <= 1) {
+    return states;
+  }
+  const out = new Uint8Array(Math.ceil(states.length / per));
+  for (let cell = 0; cell < out.length; cell += 1) {
+    let best = states[cell * per] ?? STATE_WAITING;
+    const end = Math.min(states.length, (cell + 1) * per);
+    for (let index = cell * per + 1; index < end; index += 1) {
+      const state = states[index] ?? STATE_WAITING;
+      if (rank(state) > rank(best)) {
+        best = state;
+      }
+    }
+    out[cell] = best;
+  }
+  return out;
 }
 
 /** Article index under a point in CSS pixels, or null between cells / past the end. */
@@ -92,8 +137,8 @@ export function drawGrid(
 ): void {
   const { cell, gap, columns } = layout;
   const pitch = cell + gap;
-  const outline = cell >= 4;
-  ctx.lineWidth = 1.5;
+  const outline = cell >= MIN_OUTLINED_CELL;
+  ctx.lineWidth = OUTLINE_WIDTH;
   let current = "";
   for (let index = 0; index < states.length; index += 1) {
     const state = states[index] ?? STATE_WAITING;
@@ -101,7 +146,7 @@ export function drawGrid(
     const y = Math.floor(index / columns) * pitch;
     if (state === STATE_MISSING && outline) {
       ctx.strokeStyle = palette.missing;
-      ctx.strokeRect(x + 0.75, y + 0.75, cell - 1.5, cell - 1.5);
+      ctx.strokeRect(x + OUTLINE_WIDTH / 2, y + OUTLINE_WIDTH / 2, cell - OUTLINE_WIDTH, cell - OUTLINE_WIDTH);
     } else {
       const color = cellColor(state, palette);
       // Only touch fillStyle when the colour changes: runs of one server are common.
@@ -112,7 +157,7 @@ export function drawGrid(
       ctx.fillRect(x, y, cell, cell);
       if (state === STATE_IN_FLIGHT && outline) {
         ctx.strokeStyle = palette.inFlightEdge;
-        ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1);
+        ctx.strokeRect(x + EDGE_WIDTH / 2, y + EDGE_WIDTH / 2, cell - EDGE_WIDTH, cell - EDGE_WIDTH);
       }
     }
   }

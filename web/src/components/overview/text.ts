@@ -67,3 +67,15 @@ export function resultNote(item: HistoryItem): string {
   }
   return item.repaired_blocks ? `repaired ${formatCount(item.repaired_blocks)} blocks` : "";
 }
+
+/** Extensions that mark a path as a file rather than a release folder (`Show.720p` is a folder). */
+const FILE_EXTENSION =
+  /\.(?:mkv|mp4|m4v|avi|mov|wmv|ts|m2ts|iso|img|flac|mp3|m4a|aac|ogg|opus|wav|epub|pdf|cbz|cbr|zip|rar|7z|bin|exe|dmg|nfo|srt)$/iu;
+
+/** The folder a job landed in: single-file jobs report the file, so show its folder. */
+export function landedIn(storage: string): string {
+  const trimmed = storage.replace(/\/+$/u, "");
+  const slash = trimmed.lastIndexOf("/");
+  const last = trimmed.slice(slash + 1);
+  return slash > 0 && FILE_EXTENSION.test(last) ? `${trimmed.slice(0, slash)}/` : storage;
+}

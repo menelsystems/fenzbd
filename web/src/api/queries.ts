@@ -40,21 +40,28 @@ export const versionQuery = queryOptions({
   retry: false,
 });
 
-let dashboardApi: boolean | null = null;
+/** When `/fenzbd/v1/overview` last answered "not available" (ms), so it is re-probed now and then. */
+let dashboardMissingSince: number | null = null;
+const REDETECT_MS = 60_000;
+
+function dashboardWorthTrying(now: number): boolean {
+  return dashboardMissingSince === null || now - dashboardMissingSince > REDETECT_MS;
+}
 
 export const overviewQuery = queryOptions({
   queryKey: keys.overview(),
   queryFn: async ({ signal }): Promise<Overview> => {
-    if (dashboardApi !== false) {
+    const now = Date.now();
+    if (dashboardWorthTrying(now)) {
       try {
         const overview = await fenzbd<Overview>("overview", signal);
-        dashboardApi = true;
+        dashboardMissingSince = null;
         return overview;
       } catch (error) {
         if (!isNotAvailable(error)) {
           throw error;
         }
-        dashboardApi = false;
+        dashboardMissingSince = now;
       }
     }
     return overviewFromSab(signal);

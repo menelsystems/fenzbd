@@ -16,6 +16,8 @@ export class ApiError extends Error {
   }
 }
 
+const NOT_FOUND = 404;
+
 export function isNotAvailable(error: unknown): boolean {
   return error instanceof ApiError && error.notAvailable;
 }
@@ -49,9 +51,17 @@ function toSearchParams(params: Params): URLSearchParams {
   return out;
 }
 
+/** The api key travels in `X-Api-Key` (never in a URL); the CSRF token pairs with a session. */
 function authHeaders(): Record<string, string> {
-  const { csrf } = runtime();
-  return csrf ? { "X-SABnzbd-CSRF": csrf } : {};
+  const { apikey, csrf } = runtime();
+  const headers: Record<string, string> = {};
+  if (apikey) {
+    headers["X-Api-Key"] = apikey;
+  }
+  if (csrf) {
+    headers["X-SABnzbd-CSRF"] = csrf;
+  }
+  return headers;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -67,8 +77,8 @@ async function readFailure(response: Response): Promise<ApiError> {
 export type CallOptions = { files?: File[]; signal?: AbortSignal };
 
 function send(mode: string, params: Params, options: CallOptions): Promise<Response> {
-  const { apikey, base } = runtime();
-  const body = toSearchParams({ mode, output: "json", apikey: apikey || undefined, ...params });
+  const { base } = runtime();
+  const body = toSearchParams({ mode, output: "json", ...params });
   const url = `${base}/api`;
   const init: RequestInit = { cache: "no-store", headers: authHeaders() };
   if (options.signal) {
@@ -91,8 +101,9 @@ function send(mode: string, params: Params, options: CallOptions): Promise<Respo
 }
 
 /**
- * Calls the SABnzbd `/api`. Reads go out as GET; mutations as a urlencoded POST body so the
- * api key never lands in a URL; uploads as multipart (`nzbfile`).
+ * Calls the SABnzbd `/api`. Reads go out as GET, mutations as a urlencoded POST, uploads as
+ * multipart (`nzbfile`); credentials are headers in every case. A `{"status": false}` reply,
+ * with or without `error`, is a failure.
  */
 export async function sab<Result>(mode: string, params: Params = {}, options: CallOptions = {}): Promise<Result> {
   const response = await send(mode, params, options);
@@ -100,8 +111,9 @@ export async function sab<Result>(mode: string, params: Params = {}, options: Ca
     throw await readFailure(response);
   }
   const json: unknown = await response.json();
-  if (isRecord(json) && json["status"] === false && typeof json["error"] === "string") {
-    throw new ApiError(json["error"]);
+  if (isRecord(json) && json["status"] === false) {
+    const action = typeof params["name"] === "string" ? `${mode} ${params["name"]}` : mode;
+    throw new ApiError(typeof json["error"] === "string" ? json["error"] : `${action} failed`);
   }
   // The SABnzbd API has no schema; callers name the shape they expect.
   return json as Result;
@@ -109,18 +121,15 @@ export async function sab<Result>(mode: string, params: Params = {}, options: Ca
 
 /** GETs a `/fenzbd/v1` JSON endpoint. */
 export async function fenzbd<Result>(path: string, signal?: AbortSignal): Promise<Result> {
-  const { apikey, base } = runtime();
+  const { base } = runtime();
   const headers: Record<string, string> = { Accept: "application/json", ...authHeaders() };
-  if (apikey) {
-    headers["X-Api-Key"] = apikey;
-  }
   const init: RequestInit = { cache: "no-store", headers };
   if (signal) {
     init.signal = signal;
   }
   const response = await fetch(`${base}/fenzbd/v1/${path}`, { ...init, redirect: "error" });
   const type = response.headers.get("content-type") ?? "";
-  if (response.status === 404 || (response.ok && !type.includes("json"))) {
+  if (response.status === NOT_FOUND || (response.ok && !type.includes("json"))) {
     throw new ApiError(`fenzbd/v1/${path} not available`, response.status, true);
   }
   if (!response.ok) {

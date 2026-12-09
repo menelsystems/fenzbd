@@ -12,6 +12,7 @@ import { Menu } from "~/components/ui/Menu";
 import type { MenuItem } from "~/components/ui/Menu";
 import { formatSpeed } from "~/lib/format";
 
+// oxlint-disable-next-line no-magic-numbers -- the preset values are the data
 const PRESETS_MB = [5, 10, 25, 50, 100] as const;
 
 function CustomLimitDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (value: string) => void }) {

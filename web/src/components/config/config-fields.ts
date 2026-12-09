@@ -52,39 +52,50 @@ export function isOn(value: ConfigValue | undefined): boolean {
   return value === true || value === 1 || value === "1";
 }
 
-/** Reads `specs` from a form as the strings `set_config` expects. */
-export function readFields(form: HTMLFormElement, specs: readonly FieldSpec[]): Record<string, string> {
-  const data = new FormData(form);
+/** A stored value as the string the form edits and `set_config` takes. */
+export function formValue(spec: FieldSpec, value: ConfigValue | undefined): string {
+  if (spec.type === "bool") {
+    return isOn(value) ? "1" : "0";
+  }
+  return spec.type === "list" ? displayValue(value).replaceAll(", ", ",") : displayValue(value);
+}
+
+/** Normalises what the user typed (lists lose blanks and stray spaces). */
+function normalise(spec: FieldSpec, raw: string): string {
+  if (spec.type !== "list") {
+    return raw;
+  }
+  return raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(",");
+}
+
+/** Current form values: stored values overlaid with the user's edits. */
+export function currentValues(
+  specs: readonly FieldSpec[],
+  item: ConfigItem,
+  edits: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return Object.fromEntries(specs.map((spec) => [spec.key, edits[spec.key] ?? formValue(spec, item[spec.key])]));
+}
+
+/** Edited keys whose value differs from the stored one; masked passwords count as unchanged. */
+export function pendingChanges(
+  specs: readonly FieldSpec[],
+  item: ConfigItem,
+  edits: Readonly<Record<string, string>>,
+): Record<string, string> {
   const out: Record<string, string> = {};
   for (const spec of specs) {
-    const raw = data.get(spec.key);
-    if (spec.type === "bool") {
-      out[spec.key] = raw === null ? "0" : "1";
-    } else if (spec.type === "list") {
-      out[spec.key] =
-        typeof raw === "string"
-          ? raw
-              .split(",")
-              .map((part) => part.trim())
-              .filter(Boolean)
-              .join(",")
-          : "";
-    } else {
-      out[spec.key] = typeof raw === "string" ? raw : "";
+    const edit = edits[spec.key];
+    if (edit !== undefined && !/^\*+$/u.test(edit)) {
+      const value = normalise(spec, edit);
+      if (value !== formValue(spec, item[spec.key])) {
+        out[spec.key] = value;
+      }
     }
   }
   return out;
-}
-
-/** Keys whose form value differs from the stored one. Masked passwords count as unchanged. */
-export function changedKeys(item: ConfigItem, values: Record<string, string>): string[] {
-  return Object.entries(values)
-    .filter(([key, value]) => {
-      const stored = displayValue(item[key]).replaceAll(", ", ",");
-      if (/^\*+$/u.test(value)) {
-        return false;
-      }
-      return stored !== value;
-    })
-    .map(([key]) => key);
 }
