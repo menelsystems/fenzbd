@@ -131,18 +131,18 @@ fn par2cmdline_packets_parse_to_spec_values() {
             let f = idx.files.iter().find(|f| &f.name == name).unwrap();
             assert_eq!(f.size, data.len() as u64);
             assert_eq!(f.crc32, Some(crc32fast::hash(data)), "{name}");
-            assert_eq!(
-                f.hash16k,
-                md5(&data[..data.len().min(16 * 1024)]),
-                "{name}"
-            );
+            assert_eq!(f.hash16k, md5(&data[..data.len().min(16 * 1024)]), "{name}");
             assert_eq!(
                 f.slice_count,
                 Some(data.len().div_ceil(set.slice as usize) as u32)
             );
             let entry = loaded.files.iter().find(|e| &e.name == name).unwrap();
             assert_eq!(entry.md5, md5(data));
-            assert_eq!(entry.id.to_string(), hex(&spec_file_id(name, data)), "{name}");
+            assert_eq!(
+                entry.id.to_string(),
+                hex(&spec_file_id(name, data)),
+                "{name}"
+            );
         }
 
         let total: u32 = par2s
@@ -227,7 +227,14 @@ fn par2cmdline_recovery_data_repairs_scattered_damage() {
     let par2s = files_with_ext(dir, "par2");
     let loaded = RecoverySet::load(&par2s).unwrap();
     let extras = candidate_extra_files(&loaded, dir).unwrap();
-    let report = verify(&loaded, dir, &extras, &VerifyOptions::default(), &NoProgress).unwrap();
+    let report = verify(
+        &loaded,
+        dir,
+        &extras,
+        &VerifyOptions::default(),
+        &NoProgress,
+    )
+    .unwrap();
     assert_eq!(report.blocks_needed, 4);
     repair(&loaded, &report, &RepairOptions::default(), &NoProgress).unwrap();
     for (name, data) in &set.files {

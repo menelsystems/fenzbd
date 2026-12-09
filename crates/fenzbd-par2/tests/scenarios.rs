@@ -220,7 +220,11 @@ fn unicode_filename_packet_names_the_file() {
     // NFD is normalised to NFC
     let (_d, p) = write_tmp(
         "u.par2",
-        &[valid.clone(), mk(&utf16("Smo\u{308}rga\u{30a}sbord menu.bin"))].concat(),
+        &[
+            valid.clone(),
+            mk(&utf16("Smo\u{308}rga\u{30a}sbord menu.bin")),
+        ]
+        .concat(),
     );
     assert_eq!(index(&p).files[0].name, "Smörgåsbord menu.bin");
     // Not UTF-16 (a lone surrogate): discarded
@@ -345,11 +349,16 @@ fn rar_set_with_misnamed_damaged_and_missing_volumes_is_repaired() {
 /// One file covered by par2, then cut into numbered pieces and removed.
 fn split_set(dir: &Path) -> Vec<u8> {
     let whole = random_bytes(10_500, 7);
-    build(dir, "movie.bin.par2", &[("movie.bin", whole.clone())], |o| {
-        o.slices = SliceSpec::Size(500);
-        o.recovery_slices = 5;
-        o.layout = VolumeLayout::Uniform(1);
-    });
+    build(
+        dir,
+        "movie.bin.par2",
+        &[("movie.bin", whole.clone())],
+        |o| {
+            o.slices = SliceSpec::Size(500);
+            o.recovery_slices = 5;
+            o.layout = VolumeLayout::Uniform(1);
+        },
+    );
     std::fs::remove_file(dir.join("movie.bin")).unwrap();
     for (i, piece) in whole.chunks(1_000).enumerate() {
         std::fs::write(dir.join(format!("movie.bin.{:03}", i + 1)), piece).unwrap();
@@ -410,12 +419,17 @@ fn singular_set(with_spare: bool) -> (tempfile::TempDir, Vec<u8>) {
     let original = random_bytes(192, 2024);
     let make = |first: u32, count: u32| {
         let work = tempfile::tempdir().unwrap();
-        let written = build(work.path(), "grid.par2", &[("grid.bin", original.clone())], |o| {
-            o.slices = SliceSpec::Size(64);
-            o.recovery_slices = count;
-            o.first_exponent = first;
-            o.layout = VolumeLayout::Uniform(1);
-        });
+        let written = build(
+            work.path(),
+            "grid.par2",
+            &[("grid.bin", original.clone())],
+            |o| {
+                o.slices = SliceSpec::Size(64);
+                o.recovery_slices = count;
+                o.first_exponent = first;
+                o.layout = VolumeLayout::Uniform(1);
+            },
+        );
         for p in written {
             std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
         }
