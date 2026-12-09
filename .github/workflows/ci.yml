@@ -107,6 +107,54 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --workspace --no-deps
 
+  docker:
+    name: docker (build + size budget)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # amd64 uncompressed image size budget (docker image inspect .Size), in bytes (measured + ~20%).
+    env:
+      MAX_IMAGE_BYTES: "21700000"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # Only build when the image inputs changed (always on pushes to main).
+      - name: Did Dockerfile, crates or web change?
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BASE"...HEAD | grep -Eq '^(Dockerfile|\.github/workflows/ci\.yml|\.dockerignore|Cargo\.(toml|lock)|rust-toolchain\.toml|crates/|web/)'; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.changes.outputs.build == 'true'
+      - name: Build image (linux/amd64, not pushed)
+        if: steps.changes.outputs.build == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: fenzbd:ci
+          cache-from: type=gha,scope=ci-docker
+          cache-to: type=gha,scope=ci-docker,mode=max
+      - name: Smoke test and size budget
+        if: steps.changes.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          docker run --rm fenzbd:ci --version
+          size=$(docker image inspect fenzbd:ci --format '{{.Size}}')
+          echo "image size: $size bytes (budget $MAX_IMAGE_BYTES)"
+          echo "### Image size (amd64): $((size / 1024)) KiB of $((MAX_IMAGE_BYTES / 1024)) KiB budget" >> "$GITHUB_STEP_SUMMARY"
+          [ "$size" -le "$MAX_IMAGE_BYTES" ] || { echo "image exceeds size budget" >&2; exit 1; }
+
   licenses:
     name: licenses (cargo-deny)
     runs-on: ubuntu-latest
@@ -119,7 +167,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [fmt, clippy, web, test, docs, licenses]
+    needs: [fmt, clippy, web, test, docs, licenses, docker]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed

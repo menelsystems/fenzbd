@@ -26,6 +26,7 @@ pub mod convert;
 pub mod daemon;
 mod dashboard;
 pub mod glue;
+pub mod healthcheck;
 pub mod logging;
 pub mod tls;
 

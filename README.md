@@ -49,7 +49,7 @@ cargo install --path crates/fenzbd      # installs `fenzbd`
 # or: cargo build --release -p fenzbd   # binary in target/release/fenzbd
 ```
 
-Runtime requirement: `unrar` on `PATH` for RAR archives. Everything else (par2, 7z, zip) is built in.
+Runtime requirement: `unrar` on `PATH` (or `FENZBD_UNRAR`) for RAR archives. Everything else (par2, 7z, zip) is built in.
 
 ## Run
 
@@ -106,6 +106,58 @@ Type=forking
 PIDFile=/run/fenzbd.pid
 ExecStart=/usr/local/bin/fenzbd -d -f /var/lib/fenzbd/sabnzbd.ini --pidfile /run/fenzbd.pid
 ```
+
+## Docker
+
+Multi-arch (`linux/amd64`, `linux/arm64`) images are published to `ghcr.io/menelsystems/fenzbd` from each GitHub Release. The image is `FROM scratch`: one static `fenzbd`, a static `unrar`, zoneinfo, and nothing else (no shell, no package manager).
+
+```sh
+docker run -d --name fenzbd \
+  --user 1000:1000 \
+  -p 8080:8080 \
+  -e TZ=Europe/Berlin \
+  -v ./config:/config \
+  -v ./downloads:/downloads \
+  ghcr.io/menelsystems/fenzbd:latest
+```
+
+```yaml
+services:
+  fenzbd:
+    image: ghcr.io/menelsystems/fenzbd:latest   # or pin a version / digest
+    user: "1000:1000"
+    ports: ["8080:8080"]
+    environment:
+      TZ: Europe/Berlin
+    volumes:
+      - ./config:/config
+      - ./downloads:/downloads
+    restart: unless-stopped
+```
+
+- **Volumes**: `/config` holds `sabnzbd.ini`, the queue database and logs; `/downloads` is the working area. Point your existing `sabnzbd.ini` folders at paths under `/downloads` (for example `/downloads/incomplete` and `/downloads/complete`), and use the same mount paths in Sonarr/Radarr.
+- **Port**: 8080 (`-s 0.0.0.0:8080` is part of the entrypoint). Extra flags can be appended to `docker run`, for example `... fenzbd:latest -p` to start paused.
+- **User**: there is no `PUID`/`PGID` handling (no shell or init to apply it). The image runs as uid/gid 65532. To use your own ids, pass `--user UID:GID` (or `user:` in compose) and make sure the mounted directories are writable by that user. The numeric id does not need an `/etc/passwd` entry.
+- **Time zone**: set `TZ` (for example `Europe/Berlin`); the scheduler uses local time. All zones are included (compact TZif format).
+- **RAR**: the bundled `unrar` is built from RARLAB's freeware source and found through `FENZBD_UNRAR=/usr/bin/unrar`. RARLAB's licence allows free redistribution of the `unrar` binary.
+- **Health check**: the image runs `fenzbd healthcheck` (an HTTP GET of `/api?mode=version` on port 8080). If you change the listen port with `-s`, set `FENZBD_HEALTHCHECK_ADDR=127.0.0.1:<port>` or override the healthcheck.
+
+### Verify the image
+
+Release images are signed and attested by this repository's release workflow. Check before you run them (see [`docs/RELEASING.md`](docs/RELEASING.md) for why this matters and for Kubernetes admission policies):
+
+```sh
+gh attestation verify oci://ghcr.io/menelsystems/fenzbd:<tag> \
+  --repo menelsystems/fenzbd \
+  --signer-workflow menelsystems/fenzbd/.github/workflows/release.yml
+
+cosign verify \
+  --certificate-identity-regexp '^https://github.com/menelsystems/fenzbd/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/menelsystems/fenzbd:<tag>
+```
+
+Build locally with `docker build -t fenzbd .` (BuildKit; both architectures are cross-compiled without emulation).
 
 ## Migrating from SABnzbd
 

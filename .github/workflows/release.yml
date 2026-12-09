@@ -1,0 +1,215 @@
+name: Release
+
+# Images and binaries are published ONLY from a published GitHub Release (a `v*` tag, which the
+# repository ruleset restricts to admins). There is deliberately no workflow_dispatch and no
+# push trigger. See docs/RELEASING.md.
+on:
+  release:
+    types: [published]
+
+# Nothing by default; each job asks for exactly what it needs.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/menelsystems/fenzbd
+
+jobs:
+  publish:
+    name: build, push, sign, attest
+    # Forks must never run this (they cannot push to our registry anyway).
+    if: github.repository == 'menelsystems/fenzbd'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # Deployment-protected: only `v*` tags may deploy to this environment.
+    environment:
+      name: release
+      url: https://github.com/menelsystems/fenzbd/pkgs/container/fenzbd
+    permissions:
+      contents: write # upload the binary tarballs to the Release
+      packages: write # push to ghcr.io
+      id-token: write # keyless cosign + Sigstore attestations (OIDC)
+      attestations: write # actions/attest-*
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout the released commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The exact commit the release event fired for (immune to the tag being moved).
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check tag matches the crate version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "tag $TAG is not vMAJOR.MINOR.PATCH[-pre]" >&2; exit 1; }
+          crate=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml)
+          [[ "${TAG#v}" == "$crate" ]] || { echo "tag $TAG != workspace version $crate" >&2; exit 1; }
+
+      # The web UI is built inside the Dockerfile (`web` stage: pnpm install --frozen-lockfile
+      # --ignore-scripts, pnpm -C web build -> web/dist/client), so the binaries and the image
+      # embed exactly the same assets.
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Static binaries for both architectures, compiled by the same Dockerfile stages
+      # (and from the same BuildKit cache) as the image below.
+      - name: Build static binaries (linux x86_64 + aarch64, musl)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: binaries
+          outputs: type=local,dest=out
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=release
+          cache-to: type=gha,scope=release,mode=max
+
+      - name: Package binaries
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          for arch in x86_64 aarch64; do
+            name="fenzbd-${TAG}-linux-${arch}-musl"
+            mkdir -p "stage/$name"
+            install -m 0755 "out/$arch/fenzbd" "out/$arch/unrar" "stage/$name/"
+            cp LICENSE* README.md "stage/$name/" 2>/dev/null || cp README.md "stage/$name/"
+            tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='@0' \
+              -C stage -czf "dist/$name.tar.gz" "$name"
+          done
+          (cd dist && sha256sum -- *.tar.gz > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
+            type=sha
+
+      - name: Build and push image (linux/amd64, linux/arm64)
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=release
+          cache-to: type=gha,scope=release,mode=max
+
+      - name: Attest image provenance (GitHub, pushed to the registry)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      # BuildKit already attached an SPDX SBOM per platform. Each SBOM describes one platform
+      # image, so it is attested against that platform's manifest digest (not the index).
+      - name: Extract SBOMs and per-platform manifest digests
+        id: sbom
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          raw=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw)
+          for p in amd64 arm64; do
+            docker buildx imagetools inspect "$IMAGE@$DIGEST" \
+              --format "{{ json (index .SBOM \"linux/$p\").SPDX }}" > "sbom-$p.spdx.json"
+            test -s "sbom-$p.spdx.json"
+            d=$(jq -r --arg a "$p" '.manifests[] | select(.platform.os=="linux" and .platform.architecture==$a) | .digest' <<<"$raw")
+            [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no manifest digest for $p" >&2; exit 1; }
+            echo "$p=$d" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Attest SBOM (linux/amd64)
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.sbom.outputs.amd64 }}
+          sbom-path: sbom-amd64.spdx.json
+          push-to-registry: true
+
+      - name: Attest SBOM (linux/arm64)
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.sbom.outputs.arm64 }}
+          sbom-path: sbom-arm64.spdx.json
+          push-to-registry: true
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign the image digest (cosign keyless)
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+
+      - name: Attest binary provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.tar.gz
+
+      - name: Upload binaries to the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/*.tar.gz dist/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+
+  verify:
+    name: verify what was published
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Log in to ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify attestation, signature and run the image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF: ${{ env.IMAGE }}@${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          gh attestation verify "oci://$REF" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          cosign verify \
+            --certificate-identity-regexp '^https://github\.com/menelsystems/fenzbd/\.github/workflows/release\.yml@refs/tags/v[0-9][^@]*$' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "$REF" > /dev/null
+          docker run --rm "$REF" --version

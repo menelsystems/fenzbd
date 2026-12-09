@@ -1,0 +1,15 @@
+**/target
+.git
+.github
+.claude
+**/node_modules
+web/dist
+web/.output
+web/.vinxi
+*.md
+!README.md
+docs
+Dockerfile
+.dockerignore
+.DS_Store
+*.swp
