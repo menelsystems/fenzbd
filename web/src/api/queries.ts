@@ -9,7 +9,7 @@ import type {
   JobFile,
   Overview,
   Queue,
-  Version,
+  VersionInfo,
 } from "./types";
 
 export const FAST_POLL_MS = 1000;
@@ -37,7 +37,7 @@ export const versionQuery = queryOptions({
   queryKey: keys.version(),
   queryFn: async ({ signal }) => {
     try {
-      return await fenzbd<Version>("version", signal);
+      return await fenzbd<VersionInfo>("version", signal);
     } catch (error) {
       if (error instanceof NotAvailableError) {
         return null;

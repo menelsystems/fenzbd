@@ -1,127 +1,31 @@
 /*
- * Types for `/fenzbd/v1` exactly as specified in docs/design/dashboard-api.md, plus the
- * subset of the SABnzbd `/api` shapes the UI reads (docs/spec/api.md). The `/fenzbd/v1`
- * types will be replaced by the ts-rs output in `./generated/`.
+ * `/fenzbd/v1` types come from the ts-rs output in `./generated` (never edited by hand); the
+ * SABnzbd `/api` shapes the UI reads (docs/spec/api.md) are declared here.
  */
 
-// ---- /fenzbd/v1 ------------------------------------------------------------------------
-
-export type Overview = {
-  speed_bps: number;
-  remaining_bytes: number;
-  timeleft_secs: number | null;
-  today_bytes: number;
-  free_bytes: { incomplete: number; complete: number };
-  paused: boolean;
-  paused_until: number | null;
-  speed_limit_bps: number | null;
-  speed_history: SpeedHistory;
-  servers: ServerLive[];
-  current_job: CurrentJob | null;
-  pipeline: Pipeline;
-  done_today: { completed: number; failed: number; repaired: number };
-  recent: HistoryItem[];
-};
-
-export type SpeedHistory = {
-  interval_ms: number;
-  servers: { id: string; display_name: string }[];
-  samples: { t: number; bps: number[] }[];
-};
-
-export type ServerState = "active" | "idle" | "penalised" | "disabled";
-
-export type ServerLive = {
-  id: string;
-  display_name: string;
-  priority: number;
-  optional: boolean;
-  required: boolean;
-  enabled: boolean;
-  state: ServerState;
-  reason: string | null;
-  retry_at: number | null;
-  connections_busy: number;
-  connections_total: number;
-  bps: number;
-  bytes_today: number;
-  articles_today: number;
-  missing_today: number;
-};
-
-export type CurrentJob = {
-  nzo_id: string;
-  name: string;
-  category: string;
-  size_bytes: number;
-  file_count: number;
-  article_count: number;
-  articles_done: number;
-  added_at: number;
-};
-
-export type PriorityName = "Force" | "Repair" | "High" | "Normal" | "Low" | "Paused";
-
-export type JobCard = {
-  nzo_id: string;
-  name: string;
-  category: string;
-  size_bytes: number;
-  priority: PriorityName;
-  progress: number | null;
-  eta_secs: number | null;
-  detail: string | null;
-  waiting_until: number | null;
-};
-
-export type Pipeline = {
-  queued: JobCard[];
-  queued_total: number;
-  downloading: JobCard[];
-  repair: JobCard[];
-  unpack: JobCard[];
-  finishing: JobCard[];
-};
-
-export type HistoryItem = {
-  nzo_id: string;
-  name: string;
-  category: string;
-  size_bytes: number;
-  status: "Completed" | "Failed";
-  fail_message: string;
-  repaired_blocks: number | null;
-  storage: string;
-  completed_at: number;
-};
-
-export type ArticleMap = {
-  nzo_id: string;
-  article_count: number;
-  servers: { idx: number; id: string; display_name: string }[];
-  states: string;
-  counts: {
-    waiting: number;
-    in_flight: number;
-    missing: number;
-    done: number;
-    by_server: number[];
-  };
-  repair: {
-    missing_articles: number;
-    blocks_needed: number;
-    blocks_available: number;
-    volumes_postponed: number;
-  };
-  next: {
-    archive: "rar" | "7z" | "zip" | null;
-    archive_volumes: number;
-    sort_target: string | null;
-    script: string | null;
-  };
-};
-
-export type Version = { version: string; api_version: number };
+export type {
+  ArchiveKind,
+  ArticleCounts,
+  ArticleMap,
+  ArticleServer,
+  CurrentJob,
+  DoneToday,
+  FreeBytes,
+  HistoryItem,
+  HistoryStatus,
+  JobCard,
+  JobPriority,
+  NextSteps,
+  Overview,
+  Pipeline,
+  RepairOutlook,
+  ServerLive,
+  ServerLiveState,
+  SpeedHistory,
+  SpeedSample,
+  SpeedServer,
+  VersionInfo,
+} from "./generated";
 
 // ---- SABnzbd /api ------------------------------------------------------------------------
 

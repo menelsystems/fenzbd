@@ -26,7 +26,7 @@ export function HistoryPage() {
     historyQuery({ start: (page - 1) * HISTORY_PAGE_SIZE, limit: HISTORY_PAGE_SIZE, search: q, status }),
   );
   const go = (next: { q?: string; page?: number; status?: string }, replace = false) => {
-    void navigate({ search: nextSearch({ q, page: 1, status, ...next }), replace });
+    void navigate({ to: "/history", search: nextSearch({ q, page: 1, status, ...next }), replace });
   };
 
   return (

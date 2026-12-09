@@ -70,7 +70,8 @@ export function QueuePage() {
           placeholder="Search"
           value={q}
           onChange={(event) => {
-            void navigate({ search: nextSearch({ q: event.currentTarget.value, page: 1 }), replace: true });
+            const value = event.currentTarget.value;
+            void navigate({ to: "/queue", search: nextSearch({ q: value, page: 1 }), replace: true });
           }}
           className={`${inputClass} w-64 max-w-full`}
         />
@@ -109,7 +110,7 @@ export function QueuePage() {
         pageSize={QUEUE_PAGE_SIZE}
         total={queue.noofslots}
         onPage={(next) => {
-          void navigate({ search: nextSearch({ q, page: next }) });
+          void navigate({ to: "/queue", search: nextSearch({ q, page: next }) });
         }}
       />
       <p role="status" aria-live="polite" className="sr-only">

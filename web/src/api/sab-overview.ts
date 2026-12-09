@@ -11,7 +11,7 @@ import type {
   HistorySlot,
   JobCard,
   Overview,
-  PriorityName,
+  JobPriority,
   Queue,
   QueueSlot,
   ServerLive,
@@ -38,9 +38,9 @@ export function parseUnits(text: string): number {
 
 const PRIORITIES = new Set<string>(["Force", "Repair", "High", "Normal", "Low", "Paused"]);
 
-function priorityName(value: string | number): PriorityName {
+function priorityName(value: string | number): JobPriority {
   const name = String(value);
-  return PRIORITIES.has(name) ? (name as PriorityName) : "Normal";
+  return PRIORITIES.has(name) ? (name as JobPriority) : "Normal";
 }
 
 function slotCard(slot: QueueSlot): JobCard {

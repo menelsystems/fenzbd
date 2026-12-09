@@ -30,12 +30,21 @@ function RepairRow({ repair }: { repair: ArticleMap["repair"] }) {
         <div style={{ width: `${neededPct}%`, background: "var(--color-missing)" }} />
         <div className="flex-1 bg-idle" />
       </div>
-      <span className="text-[12.5px] text-muted">
-        <span className="mono text-fg">{formatCount(repair.missing_articles)}</span> missing ≈{" "}
-        <span className="mono text-fg">{formatCount(needed)}</span> blocks ·{" "}
-        <span className={`mono ${short ? "text-bad" : "text-fg"}`}>{formatCount(repair.blocks_available)}</span> available in{" "}
-        {repair.volumes_postponed} volumes
-      </span>
+      {repair.missing_articles === 0 ? (
+        <span className="text-[12.5px] text-muted">None missing</span>
+      ) : (
+        <span className="text-[12.5px] text-muted">
+          <span className="mono text-fg">{formatCount(repair.missing_articles)}</span> missing ≈{" "}
+          <span className="mono text-fg">{formatCount(needed)}</span> blocks
+          {repair.volumes_postponed > 0 ? (
+            <>
+              {" "}
+              · <span className={`mono ${short ? "text-bad" : "text-fg"}`}>{formatCount(repair.blocks_available)}</span> available in{" "}
+              {repair.volumes_postponed} volumes
+            </>
+          ) : null}
+        </span>
+      )}
     </div>
   );
 }

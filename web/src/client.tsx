@@ -6,7 +6,7 @@ import { hydrateRoot } from "react-dom/client";
 async function startMocks(): Promise<void> {
   if (import.meta.env.DEV && !import.meta.env["VITE_FENZBD_URL"]) {
     const { worker } = await import("./mocks/browser");
-    await worker.start({ onUnhandledRequest: "bypass", quiet: true });
+    await worker.start({ onUnhandledFrame: "bypass", quiet: true });
   }
 }
 

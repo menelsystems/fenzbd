@@ -15,7 +15,7 @@ HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
 HTMLCanvasElement.prototype.getContext = () => null;
 
 beforeAll(() => {
-  server.listen({ onUnhandledRequest: "error" });
+  server.listen({ onUnhandledFrame: "error" });
 });
 
 afterEach(() => {
