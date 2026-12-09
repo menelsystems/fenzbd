@@ -1,5 +1,9 @@
 # sabnzbd.ini compatibility spec
 
+> Written in our own words from reading SABnzbd's behaviour. `file:line` references point into the
+> SABnzbd source tree used for comparison and are kept for traceability only; no SABnzbd code is
+> reproduced here, and fenzbd contains none.
+
 Source: SABnzbd (Python) at `ref/sabnzbd/` (paths below relative to it). `cfg.py`=sabnzbd/cfg.py, `config.py`=sabnzbd/config.py, `const`=sabnzbd/constants.py. CONFIG_VERSION = 19 (const:21).
 All claims cite file:line. Statements marked (configobj) come from the third-party `configobj` library (not in the ref tree) and are from knowledge of its source, not verifiable here.
 

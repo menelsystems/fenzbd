@@ -1,5 +1,9 @@
 # SABnzbd post-processing: behavioural spec
 
+> Written in our own words from reading SABnzbd's behaviour. `file:line` references point into the
+> SABnzbd source tree used for comparison and are kept for traceability only; no SABnzbd code is
+> reproduced here, and fenzbd contains none.
+
 Source root: `sabnzbd/` of the reference tree. Citations are `file:line`. `pp` = postproc.py, `nu` = newsunpack.py,
 `p2f` = par2file.py, `p2r` = par2repair.py, `du` = directunpacker.py, `deo` = deobfuscate_filenames.py,
 `fs` = filesystem.py, `misc` = misc.py, `sort` = sorting.py, `cfg` = cfg.py.
@@ -173,25 +177,8 @@ Command (not RAR_PROBLEM, i.e. unrar >= 5.50, or macOS/Windows):
 - `ignore_unrar_dates` inserts `-tsm-` at index 3; `unrar_parameters` tokens inserted before the last two args (only `-mlp` valid; Windows `-om`, `-ri`).
 - RAR_PROBLEM (old/non-original unrar, < 5.50): `unrar <action> -idp <overwrite> <pw> <rar> <dir>` only.
 - Run with `nice`/`ionice` prefixes (config `nice`,`ionice`), stderr merged into stdout, stdin PIPE. Output read char by char, split at space/newline.
-Line parsing (in this precedence), failing lines kill the process (`terminate`, 10s then `kill`; `kill` directly if requires_kill) and return `(fail, [], [])`:
-| Line test | fail | fail_msg / `Unpack:[set]` text |
-|---|---|---|
-| startswith `Extracting from` | - | collect volume name; action `NN/MM <time left>` |
-| contains `recovery volumes found` | - | enter recovery (ignore "Cannot find volume") |
-| startswith `Reconstruct` | - | leave recovery |
-| startswith `Cannot find volume` (not in recovery) | 1 | `Unpacking failed, unable to find <filename(line[19:])>` |
-| endswith `- CRC failed` | 2 | `Unpacking failed, CRC error` (old unrar = wrong pw) |
-| startswith `File too large` | 1 | `Unpacking failed, file too large for filesystem (FAT?)` |
-| startswith `Write error` | 1 | `Unpacking failed, write error or disk is full? <line[11:]>` |
-| startswith `There is not enough space on the disk` | 1 + kill | `Unpacking failed, disk full` |
-| startswith `Cannot create` | see below | |
-| startswith `ERROR: ` | 1 | the line verbatim |
-| contains `The specified password is incorrect` / `Incorrect password` / (`ncrypted file` and (`CRC failed` or `Checksum error`)) | 2 | `Unpacking failed, archive requires a password` |
-| contains `is not RAR archive` | 3 | `Unusable RAR file` |
-| contains `checksum error` or `Unexpected end of archive` | 3 | `Corrupt RAR file` |
-| regex `^(Extracting|Creating|...)\s+(.*?)\s+OK\s*$` | - | add `real_path(extract_dir, name)`; with flat_unpack only the basename |
-| (partial line) endswith `[R]etry, [A]bort ` | 1 | `Unpacking failed, write error or disk is full? <line>`; write `A\n` to stdin |
-`Cannot create`: read next line; if it starts `Invalid argument` or `The filename, directory name, or volume label syntax`, read one more; if that starts `WARNING: Attempting to correct` continue (unrar fixes the name). Otherwise fail=1 with `Unpacking failed, write error or disk is full? <line>` and kill.
+Output handling: unrar's console lines are classified as they arrive; the first failure kills the process. Recognised, most specific first: the `Extracting from <volume>` header (collect volume, progress); `N recovery volumes found` and `Reconstruct...` (start/end of recovery, during which missing-volume complaints are ignored); `Cannot find volume <name>` (fail 1, "Unpacking failed, unable to find <name>"); `<file> - CRC failed` (fail 2, "Unpacking failed, CRC error"; old unrar uses it for wrong passwords); `File too large` (fail 1, file too large for filesystem); `Write error` (fail 1, write error or disk full); `There is not enough space on the disk` (fail 1, disk full); `Cannot create <path>` (see below); `ERROR: ...` (fail 1, the line itself); the wrong-password wordings of unrar 3.x-5.x (fail 2, "Unpacking failed, archive requires a password"); `... is not RAR archive` (fail 3, "Unusable RAR file"); checksum errors and `Unexpected end of archive` (fail 3, "Corrupt RAR file"); and per-file progress lines `Extracting|Creating|... <name> OK` (collect the extracted name). An `[R]etry, [A]bort` prompt after a write error is answered with abort (fail 1).
+After `Cannot create`, up to two system explanations (Linux "Invalid argument", Windows "The filename, directory name, or volume label syntax...") may follow; if unrar then says it is correcting the name, extraction continues, otherwise it fails as a write error.
 Success: `Unpack: [set] Unpacked N files/folders in <time>`; volume list via `rar_volumelist` (rarfile parse, merged with printed volumes). `fail_msg` set on every failure line via `nzo.fail_msg`.
 Note: "...ncrypted file" line variants documented in nu:877-881 (unrar 3.x/4.x/5.x).
 ### 3.6 7z / zip (`unseven`, `seven_extract_core`, nu:947-1079)
@@ -223,18 +210,8 @@ Input list of files (dedupe, existing only), `usefulname = nzo.final_name`.
 3. `get_biggest_file`: sort by size desc; if `size0 / size1 > 3` -> biggest; exactly 1 file -> it; else none. (Ratio computed only if >=2 files; size1==0 -> exception -> treated as 1 file check: falls to `len==1` else None.) Need none -> return.
 4. Skip if biggest ext (lowercased) in `.vob .rar .par2 .mts .m2ts .cpi .clpi .mpl .mpls .bdm .bdmv`; skip if not `is_probably_obfuscated(biggest)`.
 5. Rename biggest to `<dir>/<usefulname><ext>` (unique). Then for each other file whose full path startswith `splitext(biggest)[0]` (old base path, e.g. `/d/myiso`): `new = <dir>/<usefulname><remaining ending>` (e.g. `-sample.iso`, `.dut.srt`) unique-ified. Info `Deobfuscate: Deobfuscate renamed %d file(s)` (counts all).
-### 4.3 `is_probably_obfuscated(name)` (deo:109-172)
-`base = splitext(basename)[0]`. Evaluate in order:
-1. `^[a-f0-9]{32}$` -> True
-2. `^[a-f0-9.]{40,}$` -> True
-3. contains `[a-f0-9]{30}` AND >=2 matches of `\[\w+\]` -> True
-4. starts with `abc.xyz` -> True
-5. counts: decimals (`str.isnumeric`), upper, lower, spacesdots (`space . _`).
-   - upper>=2 and lower>=2 and spacesdots>=1 -> False
-   - spacesdots>=3 -> False
-   - upper+lower>=4 and decimals>=4 and spacesdots>=1 -> False
-   - first char upper and lower>2 and upper/lower <= 0.25 -> False
-6. default True. (Unicode-aware isupper/islower.)
+### 4.3 Obfuscated-name heuristic (deo:109-172)
+Same rules as engine spec §2.7: clearly machine-made names (MD5-like hex, long hex-and-dot strings, long hex runs with two or more `[tag]` groups, `abc.xyz` prefix) are obfuscated; otherwise a name is readable only when its letters, digits and separators (space, dot, underscore) show word structure; the default is obfuscated. Case tests are Unicode-aware.
 ### 4.4 `deobfuscate_subtitles` (deo:325)
 If any `.srt` (case-sensitive `endswith(".srt")`) and a clearly biggest file exists: for each srt whose path-without-ext does NOT start with biggest's path-without-ext: new name `<biggest_without_ext>.<srt filename>` (unique). Info `Deobfuscate: Deobfuscate renamed %d subtitle file(s)`.
 
@@ -246,7 +223,8 @@ Fields per sorter section `[[name]]`: `order` (int 0-100), `min_size` (str, defa
 ### 5.2 Matching (sort:104-174)
 Iterate sorters ordered by `order`. Candidate if `is_active`, `sort_string` non-empty, `sort_cats` non-empty and the job cat (ci) in it (or `force`). Guess once. Job `type`: guessit `episode` -> `date` if guess has `date` else `tv`; else guessit type (`movie`, or our `unknown`). If sorter `sort_type` non-empty and neither the job type nor `all`(0) is in it -> next sorter. First match wins. `rename_limit = from_units(min_size)`.
 Season pack: type tv, `enable_season_sorting`, guess has a single (non-list) `season`, and episode absent OR a list.
-### 5.3 Tokens (`construct_path` sort:287-427). Substitution is positional, first matching key in list order wins; `%ext` is never matched by `%e`.
+### 5.3 Tokens (`construct_path` sort:287-427)
+Markers are replaced where they occur; where one marker is a prefix of another (`%t`/`%title`, `%e`/`%en`) the longer one is meant, and `%ext` is never read as `%e` followed by `xt`. Unknown `%x` text stays as written; values are not expanded again.
 | Token(s) | Value |
 |---|---|
 | `%title`, `%t`, `%sN` | title (as-is) |
@@ -266,10 +244,9 @@ Season pack: type tv, `enable_season_sorting`, guess has a single (non-list) `se
 | `%fn` | original filename without extension (file level; also kept literal in dir part and replaced in eval) |
 | `%ext` | original extension without dot (file-level) |
 | `%1` | multipart index (only in `_rename_sequential`) |
-Note: `%t` etc. must come after `%title` in list (prefix problem) - preserve the mapping order exactly; unknown `%x` stays verbatim.
-Title: nzo `propername` meta (sanitised) else guess title else jobname (`.`,`_`->space, strip whitespace `._-`). Titlecase variants (`%sn`...): `str.title()`, `'S`->`'s`, words `the of and at vs a an but nor for on so yet with` lowercased (word-bounded), `III II IV` uppercase, first letter capitalised; guess `country` appended `" CC"`. Dots form: `" - "`->`-`, space/`_`/`(`/`)`->`.`, collapse `..`, rstrip `.`. Underscore form: space/`.`->`_`, collapse, rstrip `_`.
-Post-processing of the string (sort:405-427): `REPLACE_AFTER = {"()":"", "..":".", "__":"_", "  ":" ", " .%ext":".%ext"}` applied in dict order (single pass each); then lowercase `{...}` groups (strip remaining braces); strip whitespace and `_` per path element (plus `.` on Windows), drop empty/`.`/`..` elements; if string ends in file marker split off `filename_set`; remove accidental leading `/` unless sort string had one; normpath.
-`ends_in_file`: regex `\.%ext}?$` or `%fn}?$` (ci). If the sort string ends with `.%ext` it is stripped. Otherwise no file renaming (`rename_files` False).
+Title: NZB `propername` meta (sanitised), else the guessed title, else the job name with `.`/`_` turned into spaces and surrounding whitespace, dots, underscores and dashes removed. Title-cased variants (`%sn`, ...): every letter after a non-letter upper case and the rest lower case (`'S` back to `'s`); except for the first word, the small words the/of/and/at/vs/a/an/but/nor/for/on/so/yet/with are lower case and the numerals II/III/IV upper case; the first letter is upper case. A guessed country is appended after a space. Dots form: ` - ` becomes `-`; spaces, `_`, `(` and `)` become dots; runs of dots collapse and trailing dots go. Underscore form: spaces and dots become `_`, runs collapse, trailing ones go.
+After expansion (sort:405-427): an empty `()` is removed, then doubled dots, doubled underscores and doubled spaces are reduced (one pass each), and a space before `.%ext` is dropped. Text in `{...}` is lower-cased and all braces removed. Each path element is stripped of whitespace and `_` (also `.` on Windows); empty, `.` and `..` elements are dropped. If the string ends in a file marker the last element is the file name. A leading `/` that appears only because a leading marker expanded to nothing is removed.
+The string names files when it ends in `.%ext` or `%fn`, optionally followed by one `}`, in any case; a trailing `.%ext` is removed before expansion. Otherwise files are not renamed.
 ### 5.4 Guessing (`guess_what`, sort:674-736) - uses the Python `guessit` library
 Features used: type (episode/movie), title, year, season, episode (int or list), episode_title, date, screen_size, video_codec, audio_codec, release_group, country, other (`Proper`), website, container, color_depth, any `%GI<prop>` property. Options: `excludes=["part"]`, `date_year_first=True`, `expected_title=[]`. Steps: strip password (`scan_password`); prefix `FIX` if name starts with a digit (strip from title after); anime-style number in `episode_title` with a season -> episode; force `season=1` for episode without date; type movie -> `unknown` if (title with whitespace/`_.-()[]{}` removed == name stripped likewise) or release_group has whitespace/punctuation or none of year/screen_size/video_codec present or (URL ending .nzb with container nzb). A Rust port needs a guessit-equivalent (e.g. a port of its regex rules); fidelity is the biggest risk.
 `Sorter.is_proper()`: guess `other` contains `Proper` (guessit also reports Real/Repack there).
