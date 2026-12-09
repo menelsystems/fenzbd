@@ -12,7 +12,12 @@ export function formatBytes(bytes: number): string {
     value /= KIB;
     unit += 1;
   }
-  const digits = value >= 100 || unit === 0 ? 0 : value >= 10 ? 1 : 2;
+  let digits = 2;
+  if (value >= 100 || unit === 0) {
+    digits = 0;
+  } else if (value >= 10) {
+    digits = 1;
+  }
   return `${value.toFixed(digits)} ${UNITS[unit] ?? "B"}`;
 }
 

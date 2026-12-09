@@ -1,8 +1,15 @@
-import { type DragEvent, type ReactNode, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import type { DragEvent, ReactNode } from "react";
 import { AddNzbContext } from "./add-context";
 import { AddNzbDialog } from "./AddNzbDialog";
 
 const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+
+function onDragOver(event: DragEvent): void {
+  if (hasFiles(event)) {
+    event.preventDefault();
+  }
+}
 
 /** Holds the Add NZB dialog and accepts NZB files dropped anywhere on the page. */
 export function AddNzbProvider({ children }: { children: ReactNode }) {
@@ -20,11 +27,6 @@ export function AddNzbProvider({ children }: { children: ReactNode }) {
   const onDragEnter = (event: DragEvent) => {
     if (hasFiles(event)) {
       setDragging(true);
-    }
-  };
-  const onDragOver = (event: DragEvent) => {
-    if (hasFiles(event)) {
-      event.preventDefault();
     }
   };
   const onDragLeave = () => {

@@ -10,8 +10,8 @@ import type {
   HistoryItem,
   HistorySlot,
   JobCard,
-  Overview,
   JobPriority,
+  Overview,
   Queue,
   QueueSlot,
   ServerLive,
@@ -156,7 +156,7 @@ export function buildOverview(queue: Queue, history: History, status: FullStatus
   const finished = history.slots.filter((slot) => slot.status === "Completed" || slot.status === "Failed");
   const midnight = startOfToday(now);
   const today = finished.filter((slot) => slot.completed * 1000 >= midnight);
-  const first = downloading[0];
+  const [first] = downloading;
   const limit = Number(queue.speedlimit_abs);
   return {
     speed_bps: speed,

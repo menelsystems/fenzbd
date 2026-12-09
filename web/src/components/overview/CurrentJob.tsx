@@ -51,7 +51,11 @@ export function CurrentJob({ job, progress, now }: CurrentJobProps) {
           ) : null}
         </div>
       </div>
-      {hasArticles ? <ArticleDetails nzoId={job.nzo_id} /> : <ProgressBar value={fraction} label={`${job.name} progress`} color="var(--color-primary)" />}
+      {hasArticles ? (
+        <ArticleDetails nzoId={job.nzo_id} />
+      ) : (
+        <ProgressBar value={fraction} label={`${job.name} progress`} color="var(--color-primary)" />
+      )}
     </section>
   );
 }

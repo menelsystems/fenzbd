@@ -1,22 +1,6 @@
 import type { ArticleMap } from "~/api/types";
+import { thenSteps } from "./outlook";
 import { formatCount } from "~/lib/format";
-
-const ARCHIVE_LABEL = { rar: "RAR", "7z": "7z", zip: "ZIP" } as const;
-
-export function thenSteps(next: ArticleMap["next"]): string[] {
-  const steps: string[] = [];
-  if (next.archive) {
-    const volumes = next.archive_volumes > 1 ? ` (${next.archive_volumes} volumes)` : "";
-    steps.push(`unpack ${ARCHIVE_LABEL[next.archive]}${volumes}`);
-  }
-  if (next.sort_target) {
-    steps.push(next.sort_target);
-  }
-  if (next.script) {
-    steps.push(next.script);
-  }
-  return steps;
-}
 
 function RepairRow({ repair }: { repair: ArticleMap["repair"] }) {
   const needed = repair.blocks_needed;
@@ -39,8 +23,10 @@ function RepairRow({ repair }: { repair: ArticleMap["repair"] }) {
           {repair.volumes_postponed > 0 ? (
             <>
               {" "}
-              · <span className={`mono ${short ? "text-bad" : "text-fg"}`}>{formatCount(repair.blocks_available)}</span> available in{" "}
-              {repair.volumes_postponed} volumes
+              · <span className={`mono ${short ? "text-bad" : "text-fg"}`}>
+                {formatCount(repair.blocks_available)}
+              </span>{" "}
+              available in {repair.volumes_postponed} volumes
             </>
           ) : null}
         </span>

@@ -44,7 +44,13 @@ export function parseSchedule(line: string): Schedule | null {
 }
 
 export function formatSchedule(schedule: Schedule): string {
-  const parts = [schedule.enabled ? "1" : "0", String(schedule.minute), String(schedule.hour), schedule.days, schedule.action];
+  const parts = [
+    schedule.enabled ? "1" : "0",
+    String(schedule.minute),
+    String(schedule.hour),
+    schedule.days,
+    schedule.action,
+  ];
   if (schedule.arg) {
     parts.push(schedule.arg);
   }

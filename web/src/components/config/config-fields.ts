@@ -61,7 +61,14 @@ export function readFields(form: HTMLFormElement, specs: readonly FieldSpec[]): 
     if (spec.type === "bool") {
       out[spec.key] = raw === null ? "0" : "1";
     } else if (spec.type === "list") {
-      out[spec.key] = typeof raw === "string" ? raw.split(",").map((part) => part.trim()).filter(Boolean).join(",") : "";
+      out[spec.key] =
+        typeof raw === "string"
+          ? raw
+              .split(",")
+              .map((part) => part.trim())
+              .filter(Boolean)
+              .join(",")
+          : "";
     } else {
       out[spec.key] = typeof raw === "string" ? raw : "";
     }

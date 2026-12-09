@@ -4,12 +4,12 @@ import { HistoryRow } from "./HistoryRow";
 import { useHistoryAction } from "~/api/mutations";
 import { historyQuery } from "~/api/queries";
 import { Button } from "~/components/ui/Button";
-import { inputClass } from "~/components/ui/fields";
+import { inputClass } from "~/components/ui/styles";
 import { Pager } from "~/components/ui/Pager";
 import { QueryState } from "~/components/ui/QueryState";
 import { nextSearch } from "~/lib/search";
 
-export const HISTORY_PAGE_SIZE = 30;
+const HISTORY_PAGE_SIZE = 30;
 
 const STATUSES = [
   { value: "", label: "All" },
@@ -17,16 +17,19 @@ const STATUSES = [
   { value: "Failed", label: "Failed" },
 ] as const;
 
-
 export function HistoryPage() {
-  const { q = "", page = 1, status = "" } = useSearch({ strict: false });
+  const { q: query = "", page = 1, status = "" } = useSearch({ strict: false });
   const navigate = useNavigate();
   const action = useHistoryAction();
-  const { data: history, error, refetch } = useQuery(
-    historyQuery({ start: (page - 1) * HISTORY_PAGE_SIZE, limit: HISTORY_PAGE_SIZE, search: q, status }),
+  const {
+    data: history,
+    error,
+    refetch,
+  } = useQuery(
+    historyQuery({ start: (page - 1) * HISTORY_PAGE_SIZE, limit: HISTORY_PAGE_SIZE, search: query, status }),
   );
   const go = (next: { q?: string; page?: number; status?: string }, replace = false) => {
-    void navigate({ to: "/history", search: nextSearch({ q, page: 1, status, ...next }), replace });
+    void navigate({ to: "/history", search: nextSearch({ q: query, page: 1, status, ...next }), replace });
   };
 
   return (
@@ -35,7 +38,8 @@ export function HistoryPage() {
         <h1 className="label m-0">History</h1>
         {history ? <span className="mono text-[12px] text-muted">{history.noofslots}</span> : null}
         <span className="flex-1" />
-        <div role="group" aria-label="Status" className="inline-flex rounded-md border border-line-strong p-0.5">
+        <fieldset className="m-0 inline-flex rounded-md border border-line-strong p-0.5">
+          <legend className="sr-only">Status</legend>
           {STATUSES.map((option) => (
             <button
               key={option.value}
@@ -49,12 +53,12 @@ export function HistoryPage() {
               {option.label}
             </button>
           ))}
-        </div>
+        </fieldset>
         <input
           type="search"
           aria-label="Search history"
           placeholder="Search"
-          value={q}
+          value={query}
           onChange={(event) => {
             go({ q: event.currentTarget.value }, true);
           }}

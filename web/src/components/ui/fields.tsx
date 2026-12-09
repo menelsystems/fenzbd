@@ -1,9 +1,6 @@
-import { type InputHTMLAttributes, type SelectHTMLAttributes, useId } from "react";
-
-export const inputClass =
-  "h-9 w-full rounded-md border border-line-strong bg-ground px-3 text-[13px] text-fg placeholder:text-muted/70";
-
-const labelClass = "text-[11px] font-medium tracking-[.08em] text-muted uppercase";
+import { useId } from "react";
+import type { InputHTMLAttributes, SelectHTMLAttributes } from "react";
+import { inputClass, labelClass } from "./styles";
 
 type TextFieldProps = InputHTMLAttributes<HTMLInputElement> & { label: string };
 

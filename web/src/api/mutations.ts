@@ -1,5 +1,7 @@
-import { type QueryKey, useMutation, useQueryClient } from "@tanstack/react-query";
-import { type Params, sab } from "./client";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { QueryKey } from "@tanstack/react-query";
+import { sab } from "./client";
+import type { Params } from "./client";
 import { keys } from "./queries";
 import { setApiKey } from "./runtime";
 import type { ConfigItem, Overview, Queue, QueueSlot, TestResult } from "./types";
@@ -150,9 +152,7 @@ export function useGlobalPause() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (action: GlobalPause) =>
-      action.kind === "pause_for"
-        ? sab("config", { name: "set_pause", value: action.minutes })
-        : sab(action.kind),
+      action.kind === "pause_for" ? sab("config", { name: "set_pause", value: action.minutes }) : sab(action.kind),
     onMutate: async (action) => {
       await client.cancelQueries({ queryKey: keys.overview() });
       const previous = client.getQueryData<Overview>(keys.overview());
@@ -199,7 +199,7 @@ function addParams(add: AddNzb): Params {
 export function useAddNzb() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (add: AddNzb) => {
+    mutationFn: (add: AddNzb) => {
       if (add.files && add.files.length > 0) {
         return sab<{ status: boolean; nzo_ids: string[] }>("addfile", addParams(add), { files: add.files });
       }
@@ -207,7 +207,10 @@ export function useAddNzb() {
     },
     onSuccess: (result) => {
       const count = result.nzo_ids.length;
-      toast(result.status ? `Added ${count} job${count === 1 ? "" : "s"}` : "Not added", result.status ? "info" : "error");
+      toast(
+        result.status ? `Added ${count} job${count === 1 ? "" : "s"}` : "Not added",
+        result.status ? "info" : "error",
+      );
     },
     onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
   });
@@ -248,6 +251,22 @@ export function useSetConfig() {
   });
 }
 
+type ConfigChange = { section: string; keyword: string; value: string };
+
+/** Applies several `set_config` changes one after another (each call rewrites the ini). */
+export function useSetConfigMany() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (changes: ConfigChange[]) => {
+      for (const change of changes) {
+        // oxlint-disable-next-line no-await-in-loop -- sequential on purpose: each call rewrites the ini
+        await sab("set_config", change);
+      }
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: keys.config() }),
+  });
+}
+
 /** Creates or updates an item of a list section (servers, categories, rss, sorters). */
 export function useSaveConfigItem() {
   const client = useQueryClient();
@@ -266,8 +285,7 @@ export function useSaveConfigItem() {
 export function useDeleteConfigItem() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ section, name }: { section: string; name: string }) =>
-      sab("del_config", { section, keyword: name }),
+    mutationFn: ({ section, name }: { section: string; name: string }) => sab("del_config", { section, keyword: name }),
     onSettled: () => client.invalidateQueries({ queryKey: keys.all }),
   });
 }

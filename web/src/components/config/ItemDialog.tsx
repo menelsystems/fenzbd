@@ -1,6 +1,8 @@
-import { type FormEvent, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import { ConfigFieldInput } from "./ConfigFieldInput";
-import { type FieldSpec, readFields } from "./config-fields";
+import { readFields } from "./config-fields";
+import type { FieldSpec } from "./config-fields";
 import { useSaveConfigItem, useTestServer } from "~/api/mutations";
 import type { ConfigItem, TestResult } from "~/api/types";
 import { Button } from "~/components/ui/Button";
@@ -19,9 +21,7 @@ type ItemDialogProps = {
 
 function TestLine({ result }: { result: TestResult }) {
   return (
-    <p role="status" className={`m-0 mt-4 text-[12.5px] ${result.result ? "text-fg" : "text-bad"}`}>
-      {result.message}
-    </p>
+    <output className={`mt-4 block text-[12.5px] ${result.result ? "text-fg" : "text-bad"}`}>{result.message}</output>
   );
 }
 

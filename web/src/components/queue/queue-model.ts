@@ -1,7 +1,12 @@
 import type { QueueSlot } from "~/api/types";
 
 /** Absolute queue index for `mode=switch` when dropping `dragId` before/after `targetId`. */
-export function dropIndex(slots: readonly QueueSlot[], dragId: string, targetId: string, after: boolean): number | null {
+export function dropIndex(
+  slots: readonly QueueSlot[],
+  dragId: string,
+  targetId: string,
+  after: boolean,
+): number | null {
   const from = slots.findIndex((slot) => slot.nzo_id === dragId);
   const to = slots.findIndex((slot) => slot.nzo_id === targetId);
   const target = slots[to];

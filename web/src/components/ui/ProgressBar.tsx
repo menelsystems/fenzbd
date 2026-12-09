@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 type ProgressBarProps = {
   value: number;
   label: string;
@@ -5,20 +7,17 @@ type ProgressBarProps = {
   height?: number;
 };
 
-/** Thin bar for a 0..1 fraction. */
+/** Thin native `<progress>` for a 0..1 fraction, coloured through `--bar`. */
 export function ProgressBar({ value, label, color = "var(--color-fg)", height = 4 }: ProgressBarProps) {
-  const pct = Math.round(Math.min(1, Math.max(0, value)) * 100);
+  const fraction = Math.min(1, Math.max(0, value));
+  const style = { "--bar": color, height } as CSSProperties;
   return (
-    <div
-      role="progressbar"
+    <progress
       aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={pct}
-      className="overflow-hidden rounded-full bg-track"
-      style={{ height }}
-    >
-      <div className="h-full transition-[width] duration-500" style={{ width: `${pct}%`, background: color }} />
-    </div>
+      max={1}
+      value={fraction}
+      style={style}
+      className="block w-full appearance-none overflow-hidden rounded-full border-0 bg-track [&::-moz-progress-bar]:bg-(--bar) [&::-webkit-progress-bar]:bg-track [&::-webkit-progress-value]:bg-(--bar) [&::-webkit-progress-value]:transition-[width] [&::-webkit-progress-value]:duration-500"
+    />
   );
 }

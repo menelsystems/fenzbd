@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll } from "vitest";
 import { resetMockState } from "~/mocks/handlers";
 import { server } from "~/mocks/node";
 
-// jsdom has neither <dialog> modality nor a 2D canvas.
+// Jsdom has neither <dialog> modality nor a 2D canvas.
 HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
   this.setAttribute("open", "");
 };

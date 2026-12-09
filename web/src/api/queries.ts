@@ -1,16 +1,7 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
-import { NotAvailableError, fenzbd, sab } from "./client";
+import { fenzbd, isNotAvailable, sab } from "./client";
 import { overviewFromSab } from "./sab-overview";
-import type {
-  ArticleMap,
-  ConfigTree,
-  FullStatus,
-  History,
-  JobFile,
-  Overview,
-  Queue,
-  VersionInfo,
-} from "./types";
+import type { ArticleMap, ConfigTree, FullStatus, History, JobFile, Overview, Queue, VersionInfo } from "./types";
 
 export const FAST_POLL_MS = 1000;
 export const HISTORY_POLL_MS = 5000;
@@ -39,7 +30,7 @@ export const versionQuery = queryOptions({
     try {
       return await fenzbd<VersionInfo>("version", signal);
     } catch (error) {
-      if (error instanceof NotAvailableError) {
+      if (isNotAvailable(error)) {
         return null;
       }
       throw error;
@@ -60,7 +51,7 @@ export const overviewQuery = queryOptions({
         dashboardApi = true;
         return overview;
       } catch (error) {
-        if (!(error instanceof NotAvailableError)) {
+        if (!isNotAvailable(error)) {
           throw error;
         }
         dashboardApi = false;
@@ -117,7 +108,7 @@ export const articlesQuery = (nzoId: string) =>
       try {
         return await fenzbd<ArticleMap>(`jobs/${encodeURIComponent(nzoId)}/articles`, signal);
       } catch (error) {
-        if (error instanceof NotAvailableError) {
+        if (isNotAvailable(error)) {
           return null;
         }
         throw error;

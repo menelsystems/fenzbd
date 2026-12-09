@@ -1,14 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import type { HistoryItem } from "~/api/types";
 import { Table, Td, Th } from "~/components/ui/Table";
-import { categoryLabel, formatBytes, formatCount } from "~/lib/format";
-
-export function resultNote(item: HistoryItem): string {
-  if (item.status === "Failed") {
-    return item.fail_message;
-  }
-  return item.repaired_blocks ? `repaired ${formatCount(item.repaired_blocks)} blocks` : "";
-}
+import { resultNote } from "./text";
+import { categoryLabel, formatBytes } from "~/lib/format";
 
 function ResultCell({ item }: { item: HistoryItem }) {
   const note = resultNote(item);
@@ -52,7 +46,9 @@ export function RecentTable({ items }: { items: HistoryItem[] }) {
                 <Td>{categoryLabel(item.category)}</Td>
                 <Td className="mono">{formatBytes(item.size_bytes)}</Td>
                 <ResultCell item={item} />
-                <Td className={`mono text-[12px] [overflow-wrap:anywhere] ${item.status === "Failed" ? "text-muted" : ""}`}>
+                <Td
+                  className={`mono text-[12px] [overflow-wrap:anywhere] ${item.status === "Failed" ? "text-muted" : ""}`}
+                >
                   {item.storage || "—"}
                 </Td>
               </tr>

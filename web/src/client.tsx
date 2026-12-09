@@ -10,13 +10,13 @@ async function startMocks(): Promise<void> {
   }
 }
 
-void startMocks().then(() => {
-  startTransition(() => {
-    hydrateRoot(
-      document,
-      <StrictMode>
-        <StartClient />
-      </StrictMode>,
-    );
-  });
+await startMocks();
+
+startTransition(() => {
+  hydrateRoot(
+    document,
+    <StrictMode>
+      <StartClient />
+    </StrictMode>,
+  );
 });

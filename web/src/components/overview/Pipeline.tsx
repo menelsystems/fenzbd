@@ -1,12 +1,16 @@
 import type { ReactNode } from "react";
-import { type CardStage, PipelineCard } from "./PipelineCard";
+import { PipelineCard } from "./PipelineCard";
+import type { CardStage } from "./text";
 import type { JobCard, Overview } from "~/api/types";
 
 type LaneProps = { title: string; count: number; children: ReactNode };
 
 function Lane({ title, count, children }: LaneProps) {
   return (
-    <section aria-label={title} className="flex min-h-37.5 flex-col gap-2.5 rounded-lg border border-line bg-surface p-3.5">
+    <section
+      aria-label={title}
+      className="flex min-h-37.5 flex-col gap-2.5 rounded-lg border border-line bg-surface p-3.5"
+    >
       <div className="flex justify-between">
         <h3 className="label m-0">{title}</h3>
         <span className="mono text-[12px] text-muted">{count}</span>

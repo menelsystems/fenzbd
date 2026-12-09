@@ -7,17 +7,18 @@ import { state } from "~/mocks/handlers";
 import { server } from "~/mocks/node";
 import { renderWithProviders } from "~/test/render";
 
-describe("AddNzbDialog", () => {
+describe(AddNzbDialog, () => {
   it("adds by URL", async () => {
     const user = userEvent.setup();
-    const onClose = vi.fn();
+    const onClose = vi.fn<() => void>();
     renderWithProviders(<AddNzbDialog initialFiles={[]} onClose={onClose} />);
     await user.click(await screen.findByRole("radio", { name: "URL" }));
     await user.type(screen.getByRole("textbox", { name: "URL" }), "https://indexer.example/get/1.nzb");
     await user.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => {
-      expect(onClose).toHaveBeenCalledOnce();
+      expect(onClose).toHaveBeenCalledTimes(1);
     });
+
     expect(state.calls).toContain("addurl https://indexer.example/get/1.nzb");
   });
 
@@ -25,15 +26,17 @@ describe("AddNzbDialog", () => {
     const user = userEvent.setup();
     const file = new File(["<nzb/>"], "show.nzb", { type: "application/x-nzb" });
     const uploads: string[] = [];
-    // jsdom's multipart bodies are opaque to undici, so check the request shape instead.
+    // Jsdom's multipart bodies are opaque to undici, so check the request shape instead.
     server.use(
       http.post("*/api", ({ request }) => {
-        uploads.push(request.headers.get("content-type") ?? "");
+        uploads.push(String(request.headers.get("content-type")));
         return HttpResponse.json({ status: true, nzo_ids: ["SABnzbd_nzo_x"] });
       }),
     );
-    renderWithProviders(<AddNzbDialog initialFiles={[file]} onClose={vi.fn()} />);
-    expect(await screen.findByText("show.nzb")).toBeInTheDocument();
+    renderWithProviders(<AddNzbDialog initialFiles={[file]} onClose={vi.fn<() => void>()} />);
+
+    await expect(screen.findByText("show.nzb")).resolves.toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => {
       expect(uploads[0]).toMatch(/^multipart\/form-data/u);

@@ -23,7 +23,9 @@ export function ServersPanel({ servers, colorOf, now }: ServersPanelProps) {
               color={colorOf(server.id, index)}
               now={now}
               retrying={unblock.isPending && unblock.variables === server.id}
-              onRetry={unblock.mutate}
+              onRetry={(id) => {
+                unblock.mutate(id);
+              }}
             />
           ))}
         </ul>

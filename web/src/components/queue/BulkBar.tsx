@@ -4,7 +4,8 @@ import { DeleteJobsDialog } from "./DeleteJobsDialog";
 import { useJobAction } from "~/api/mutations";
 import { catsQuery } from "~/api/queries";
 import type { QueueSlot } from "~/api/types";
-import { Button, buttonClass } from "~/components/ui/Button";
+import { Button } from "~/components/ui/Button";
+import { buttonClass } from "~/components/ui/button-class";
 import { ChevronIcon } from "~/components/ui/icons";
 import { Menu } from "~/components/ui/Menu";
 import { categoryLabel } from "~/lib/format";
@@ -19,7 +20,11 @@ export function BulkBar({ selected, onClear }: BulkBarProps) {
   const ids = selected.map((slot) => slot.nzo_id);
   const menuTrigger = buttonClass("default", "sm");
   return (
-    <div role="toolbar" aria-label="Selected jobs" className="flex flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-raised px-3 py-2">
+    <div
+      role="toolbar"
+      aria-label="Selected jobs"
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-raised px-3 py-2"
+    >
       <span className="mono mr-2 text-[12.5px]">{selected.length} selected</span>
       <Button
         size="sm"

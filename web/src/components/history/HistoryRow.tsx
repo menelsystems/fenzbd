@@ -93,7 +93,9 @@ export function HistoryRow({ slot }: { slot: HistorySlot }) {
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="mono truncate text-[13px] text-fg">{slot.name}</span>
           <span className="truncate text-[12px] text-muted">
-            {[categoryLabel(slot.category), slot.status === "Failed" ? slot.fail_message : slot.action_line].filter(Boolean).join(" · ")}
+            {[categoryLabel(slot.category), slot.status === "Failed" ? slot.fail_message : slot.action_line]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
         </span>
         <span className={`text-[12.5px] ${statusClass(slot.status)}`}>{slot.status}</span>

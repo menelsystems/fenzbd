@@ -25,7 +25,9 @@ export function Hero({ overview }: { overview: Overview }) {
           {heading(overview)}
         </h1>
         <div className="flex items-baseline gap-2.5">
-          <span className="mono text-[56px] leading-none font-medium tracking-[-0.03em]">{formatMbps(overview.speed_bps)}</span>
+          <span className="mono text-[56px] leading-none font-medium tracking-[-0.03em]">
+            {formatMbps(overview.speed_bps)}
+          </span>
           <span className="mono text-[18px] text-muted">MB/s</span>
         </div>
       </div>

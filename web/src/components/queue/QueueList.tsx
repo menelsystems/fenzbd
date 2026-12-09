@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { dropIndex, stepIndex } from "./queue-model";
-import { QueueRow, type RowDrag } from "./QueueRow";
+import { QueueRow } from "./QueueRow";
+import type { DropMark, RowDrag } from "./QueueRow";
 import { useJobAction } from "~/api/mutations";
 import type { QueueSlot } from "~/api/types";
 
@@ -14,6 +15,13 @@ type QueueListProps = {
 
 type DragState = { id: string; overId: string | null; after: boolean };
 
+function dropMark(drag: DragState | null, id: string): DropMark {
+  if (!drag || drag.overId !== id || drag.id === id) {
+    return null;
+  }
+  return drag.after ? "after" : "before";
+}
+
 export function QueueList({ slots, lastIndex, selected, onToggle, onAnnounce }: QueueListProps) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const action = useJobAction();
@@ -25,13 +33,15 @@ export function QueueList({ slots, lastIndex, selected, onToggle, onAnnounce }: 
   };
 
   const rowDrag = (slot: QueueSlot): RowDrag => ({
-    mark: drag && drag.overId === slot.nzo_id && drag.id !== slot.nzo_id ? (drag.after ? "after" : "before") : null,
+    mark: dropMark(drag, slot.nzo_id),
     dragging: drag?.id === slot.nzo_id,
     onDragStart: (id) => {
       setDrag({ id, overId: null, after: false });
     },
     onDragOver: (overId, after) => {
-      setDrag((current) => (current && (current.overId !== overId || current.after !== after) ? { ...current, overId, after } : current));
+      setDrag((current) =>
+        current && (current.overId !== overId || current.after !== after) ? { ...current, overId, after } : current,
+      );
     },
     onDrop: () => {
       if (drag?.overId) {

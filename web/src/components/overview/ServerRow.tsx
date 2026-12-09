@@ -1,7 +1,8 @@
 import type { ServerLive } from "~/api/types";
 import { Button } from "~/components/ui/Button";
 import { IDLE_KEY } from "~/lib/colors";
-import { formatBytes, formatDuration, formatPercent, formatSpeed } from "~/lib/format";
+import { penaltyText, serverRole } from "./text";
+import { formatBytes, formatPercent, formatSpeed } from "~/lib/format";
 
 const MAX_PIPS = 100;
 
@@ -13,32 +14,11 @@ type ServerRowProps = {
   retrying: boolean;
 };
 
-export function serverRole(server: ServerLive): string {
-  const parts = [`priority ${server.priority}`];
-  if (server.required) {
-    parts.push("required");
-  } else if (server.optional) {
-    parts.push("optional");
-  }
-  if (!server.enabled) {
-    parts.push("off");
-  }
-  return parts.join(" · ");
-}
-
-export function penaltyText(server: ServerLive, now: number): string {
-  const reason = server.reason ?? "unavailable";
-  if (server.retry_at === null) {
-    return reason;
-  }
-  return `${reason} — retry in ${formatDuration(Math.max(0, (server.retry_at - now) / 1000))}`;
-}
-
 function Pips({ busy, total, color }: { busy: number; total: number; color: string }) {
   const shown = Math.min(total, MAX_PIPS);
   const lit = Math.round((busy / Math.max(1, total)) * shown);
   return (
-    <div className="flex flex-wrap gap-0.75" role="img" aria-label={`${busy} of ${total} connections busy`}>
+    <div className="flex flex-wrap gap-0.75" aria-hidden="true">
       {Array.from({ length: shown }, (_, index) => (
         <span
           // Pips are positional and never reorder.
@@ -59,7 +39,10 @@ export function ServerRow({ server, color, now, onRetry, retrying }: ServerRowPr
   return (
     <li className="flex flex-col gap-2.5 border-b border-line py-3.5 last:border-b-0">
       <div className="flex items-baseline gap-2.5">
-        <span className="inline-block size-2.5 shrink-0 rounded-[2px]" style={{ background: live ? color : IDLE_KEY }} />
+        <span
+          className="inline-block size-2.5 shrink-0 rounded-[2px]"
+          style={{ background: live ? color : IDLE_KEY }}
+        />
         <span className="min-w-0 truncate font-medium">{server.display_name}</span>
         <span className="mono text-[11.5px] whitespace-nowrap text-muted">{serverRole(server)}</span>
         <span className="flex-1" />

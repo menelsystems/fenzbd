@@ -21,73 +21,73 @@ function Svg({ size = 14, children }: IconProps & { children: ReactNode }) {
   );
 }
 
-export function PlusIcon(props: IconProps) {
+export function PlusIcon({ size = 14 }: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg size={size}>
       <path d="M7 2v10M2 7h10" />
     </Svg>
   );
 }
 
-export function PauseIcon(props: IconProps) {
+export function PauseIcon({ size = 14 }: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg size={size}>
       <path d="M4.5 2.5v9M9.5 2.5v9" />
     </Svg>
   );
 }
 
-export function PlayIcon(props: IconProps) {
+export function PlayIcon({ size = 14 }: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg size={size}>
       <path d="M4 2.5v9l7-4.5z" />
     </Svg>
   );
 }
 
-export function GaugeIcon(props: IconProps) {
+export function GaugeIcon({ size = 14 }: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg size={size}>
       <path d="M2 10a5 5 0 1 1 10 0M7 10l2.5-3" />
     </Svg>
   );
 }
 
-export function GripIcon(props: IconProps) {
+export function GripIcon({ size = 14 }: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg size={size}>
       <path d="M5 3h.01M9 3h.01M5 7h.01M9 7h.01M5 11h.01M9 11h.01" strokeWidth="2.2" />
     </Svg>
   );
 }
 
-export function MoreIcon(props: IconProps) {
+export function MoreIcon({ size = 14 }: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg size={size}>
       <path d="M3 7h.01M7 7h.01M11 7h.01" strokeWidth="2.4" />
     </Svg>
   );
 }
 
-export function CloseIcon(props: IconProps) {
+export function CloseIcon({ size = 14 }: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg size={size}>
       <path d="M3 3l8 8M11 3l-8 8" />
     </Svg>
   );
 }
 
-export function ChevronIcon(props: IconProps) {
+export function ChevronIcon({ size = 14 }: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg size={size}>
       <path d="M4 5.5l3 3 3-3" />
     </Svg>
   );
 }
 
-export function TrashIcon(props: IconProps) {
+export function TrashIcon({ size = 14 }: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg size={size}>
       <path d="M2.5 4h9M5.5 4V2.5h3V4M3.5 4l.6 7.5h5.8l.6-7.5" />
     </Svg>
   );

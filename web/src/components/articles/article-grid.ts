@@ -48,7 +48,13 @@ export function hitTest(layout: GridLayout, count: number, x: number, y: number)
   const pitch = layout.cell + layout.gap;
   const column = Math.floor(x / pitch);
   const row = Math.floor(y / pitch);
-  if (column < 0 || row < 0 || column >= layout.columns || x - column * pitch > layout.cell || y - row * pitch > layout.cell) {
+  if (
+    column < 0 ||
+    row < 0 ||
+    column >= layout.columns ||
+    x - column * pitch > layout.cell ||
+    y - row * pitch > layout.cell
+  ) {
     return null;
   }
   const index = row * layout.columns + column;
@@ -64,8 +70,26 @@ export type Palette = {
   server: (index: number) => string;
 };
 
+function cellColor(state: number, palette: Palette): string {
+  if (state === STATE_IN_FLIGHT) {
+    return palette.inFlight;
+  }
+  if (state === STATE_MISSING) {
+    return palette.missing;
+  }
+  if (state === STATE_DONE_UNKNOWN) {
+    return palette.doneUnknown;
+  }
+  return state >= STATE_SERVER_BASE ? palette.server(state - STATE_SERVER_BASE) : palette.waiting;
+}
+
 /** Draws every article as one square; `ctx` is already scaled for devicePixelRatio. */
-export function drawGrid(ctx: CanvasRenderingContext2D, states: Uint8Array, layout: GridLayout, palette: Palette): void {
+export function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  states: Uint8Array,
+  layout: GridLayout,
+  palette: Palette,
+): void {
   const { cell, gap, columns } = layout;
   const pitch = cell + gap;
   const outline = cell >= 4;
@@ -78,26 +102,18 @@ export function drawGrid(ctx: CanvasRenderingContext2D, states: Uint8Array, layo
     if (state === STATE_MISSING && outline) {
       ctx.strokeStyle = palette.missing;
       ctx.strokeRect(x + 0.75, y + 0.75, cell - 1.5, cell - 1.5);
-      continue;
-    }
-    let color = palette.waiting;
-    if (state === STATE_IN_FLIGHT) {
-      color = palette.inFlight;
-    } else if (state === STATE_MISSING) {
-      color = palette.missing;
-    } else if (state === STATE_DONE_UNKNOWN) {
-      color = palette.doneUnknown;
-    } else if (state >= STATE_SERVER_BASE) {
-      color = palette.server(state - STATE_SERVER_BASE);
-    }
-    if (color !== current) {
-      ctx.fillStyle = color;
-      current = color;
-    }
-    ctx.fillRect(x, y, cell, cell);
-    if (state === STATE_IN_FLIGHT && outline) {
-      ctx.strokeStyle = palette.inFlightEdge;
-      ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1);
+    } else {
+      const color = cellColor(state, palette);
+      // Only touch fillStyle when the colour changes: runs of one server are common.
+      if (color !== current) {
+        ctx.fillStyle = color;
+        current = color;
+      }
+      ctx.fillRect(x, y, cell, cell);
+      if (state === STATE_IN_FLIGHT && outline) {
+        ctx.strokeStyle = palette.inFlightEdge;
+        ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1);
+      }
     }
   }
 }

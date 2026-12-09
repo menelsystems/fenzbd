@@ -3,7 +3,7 @@ import { niceMax, stackSpeed } from "./speed-chart-geometry";
 
 const MIB = 1024 * 1024;
 
-describe("niceMax", () => {
+describe(niceMax, () => {
   it("rounds up to four round ticks", () => {
     expect(niceMax(47)).toBe(80);
     expect(niceMax(60)).toBe(80);
@@ -12,7 +12,7 @@ describe("niceMax", () => {
   });
 });
 
-describe("stackSpeed", () => {
+describe(stackSpeed, () => {
   it("stacks one area per server on top of the previous", () => {
     const chart = stackSpeed({
       interval_ms: 5000,
@@ -25,6 +25,7 @@ describe("stackSpeed", () => {
         { t: 5000, bps: [20 * MIB, 20 * MIB] },
       ],
     });
+
     expect(chart.areas).toHaveLength(2);
     expect(chart.peakMbps).toBe(40);
     expect(chart.nowMbps).toBe(40);
@@ -36,6 +37,7 @@ describe("stackSpeed", () => {
 
   it("handles an empty history", () => {
     const chart = stackSpeed({ interval_ms: 5000, servers: [{ id: "a", display_name: "A" }], samples: [] });
+
     expect(chart.areas).toStrictEqual([""]);
     expect(chart.top).toBe("");
   });

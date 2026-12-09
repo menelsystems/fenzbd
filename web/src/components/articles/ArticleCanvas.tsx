@@ -1,7 +1,10 @@
-import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Palette, decodeStates, describeState, drawGrid, hitTest, layoutGrid } from "./article-grid";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent } from "react";
+import { decodeStates, describeState, drawGrid, hitTest, layoutGrid } from "./article-grid";
+import type { Palette } from "./article-grid";
 import type { ArticleMap } from "~/api/types";
-import { IN_FLIGHT_FILL, MISSING_COLOR, UNKNOWN_DONE_FILL, WAITING_FILL, type ColorOf } from "~/lib/colors";
+import { IN_FLIGHT_FILL, MISSING_COLOR, UNKNOWN_DONE_FILL, WAITING_FILL } from "~/lib/colors";
+import type { ColorOf } from "~/lib/colors";
 import { formatCount } from "~/lib/format";
 
 type Hover = { index: number; x: number; y: number };

@@ -1,7 +1,6 @@
 import { ApiKeyPanel } from "./ApiKeyPanel";
 import { FlatSectionForm } from "./FlatSectionForm";
 import { ListSection } from "./ListSection";
-import { ScheduleSection } from "./ScheduleSection";
 import {
   CATEGORY_DEFAULTS,
   CATEGORY_SPECS,
@@ -14,7 +13,6 @@ import {
   categorySummary,
   rssSummary,
 } from "./sections";
-import { ServersSection } from "~/components/servers/ServersSection";
 
 export function GeneralConfig() {
   return (
@@ -41,7 +39,9 @@ export function CategoriesConfig() {
 }
 
 export function RssConfig() {
-  return <ListSection section="rss" title="RSS" noun="feed" specs={RSS_SPECS} defaults={RSS_DEFAULTS} summary={rssSummary} />;
+  return (
+    <ListSection section="rss" title="RSS" noun="feed" specs={RSS_SPECS} defaults={RSS_DEFAULTS} summary={rssSummary} />
+  );
 }
 
 export function NotificationsConfig() {
@@ -49,25 +49,13 @@ export function NotificationsConfig() {
     <>
       <FlatSectionForm section="misc" title="Email" specs={EMAIL_SPECS} />
       {NOTIFIER_SECTIONS.map((notifier) => (
-        <FlatSectionForm key={notifier.section} section={notifier.section} title={notifier.title} prefix={`${notifier.section}_`} />
+        <FlatSectionForm
+          key={notifier.section}
+          section={notifier.section}
+          title={notifier.title}
+          prefix={`${notifier.section}_`}
+        />
       ))}
     </>
   );
-}
-
-export const CONFIG_SECTIONS = {
-  general: { label: "General", component: GeneralConfig },
-  servers: { label: "Servers", component: ServersSection },
-  categories: { label: "Categories", component: CategoriesConfig },
-  rss: { label: "RSS", component: RssConfig },
-  scheduling: { label: "Scheduling", component: ScheduleSection },
-  notifications: { label: "Notifications", component: NotificationsConfig },
-} as const;
-
-export type ConfigSectionId = keyof typeof CONFIG_SECTIONS;
-
-export const CONFIG_SECTION_IDS: readonly ConfigSectionId[] = ["general", "servers", "categories", "rss", "scheduling", "notifications"];
-
-export function isConfigSection(value: string): value is ConfigSectionId {
-  return Object.hasOwn(CONFIG_SECTIONS, value);
 }

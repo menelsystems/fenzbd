@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
+import type { ReactNode } from "react";
 import type { FieldSpec } from "./config-fields";
 import { ItemDialog } from "./ItemDialog";
 import { useDeleteConfigItem } from "~/api/mutations";
@@ -23,6 +24,8 @@ export type ListSectionProps = {
   protectedNames?: readonly string[];
 };
 
+const NONE: readonly string[] = [];
+
 type Editing = { item: ConfigItem; name: string | null };
 
 function itemName(item: ConfigItem): string {
@@ -39,7 +42,7 @@ export function ListSection({
   label = itemName,
   extra,
   testable = false,
-  protectedNames = [],
+  protectedNames = NONE,
 }: ListSectionProps) {
   const { data, error, refetch } = useQuery(configQuery(section));
   const remove = useDeleteConfigItem();
@@ -68,7 +71,10 @@ export function ListSection({
           {items.map((item) => {
             const name = itemName(item);
             return (
-              <li key={name} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3.5 last:border-b-0">
+              <li
+                key={name}
+                className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3.5 last:border-b-0"
+              >
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="font-medium">{label(item)}</span>
                   <span className="mono truncate text-[12px] text-muted">{summary(item)}</span>

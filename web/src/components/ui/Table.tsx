@@ -24,7 +24,10 @@ export function Th({ className = "", children, ...rest }: ThHTMLAttributes<HTMLT
 
 export function Td({ className = "", children, ...rest }: TdHTMLAttributes<HTMLTableCellElement>) {
   return (
-    <td className={`border-b border-line-soft py-3 pr-4 align-top text-dim group-last:border-b-0 group-hover:bg-row ${className}`} {...rest}>
+    <td
+      className={`border-b border-line-soft py-3 pr-4 align-top text-dim group-last:border-b-0 group-hover:bg-row ${className}`}
+      {...rest}
+    >
       {children}
     </td>
   );

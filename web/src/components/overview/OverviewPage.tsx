@@ -16,7 +16,8 @@ export function OverviewPage() {
   }
   const colorOf = colorsFor(overview.servers);
   const current = overview.current_job;
-  const fallbackProgress = overview.pipeline.downloading.find((card) => card.nzo_id === current?.nzo_id)?.progress ?? null;
+  const fallbackProgress =
+    overview.pipeline.downloading.find((card) => card.nzo_id === current?.nzo_id)?.progress ?? null;
   return (
     <>
       <section aria-labelledby="h-now" className="flex flex-col gap-4.5">

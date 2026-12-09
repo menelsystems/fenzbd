@@ -3,9 +3,11 @@ import { useState } from "react";
 import { MinutesDialog } from "./MinutesDialog";
 import { useGlobalPause } from "~/api/mutations";
 import { overviewQuery } from "~/api/queries";
-import { Button, buttonClass } from "~/components/ui/Button";
+import { Button } from "~/components/ui/Button";
+import { buttonClass } from "~/components/ui/button-class";
 import { ChevronIcon, PauseIcon, PlayIcon } from "~/components/ui/icons";
-import { Menu, type MenuItem } from "~/components/ui/Menu";
+import { Menu } from "~/components/ui/Menu";
+import type { MenuItem } from "~/components/ui/Menu";
 import { formatDuration } from "~/lib/format";
 
 const PRESETS = [5, 15, 30, 60] as const;

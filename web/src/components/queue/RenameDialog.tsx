@@ -1,4 +1,5 @@
-import { type FormEvent, useId } from "react";
+import { useId } from "react";
+import type { FormEvent } from "react";
 import { Button } from "~/components/ui/Button";
 import { Dialog } from "~/components/ui/Dialog";
 import { TextField } from "~/components/ui/fields";

@@ -5,7 +5,11 @@ import { dismissToast, getToasts, subscribeToasts } from "~/lib/toast-store";
 export function Toaster() {
   const toasts = useSyncExternalStore(subscribeToasts, getToasts, getToasts);
   return (
-    <section aria-label="Notifications" aria-live="polite" className="fixed right-4 bottom-4 z-50 flex w-[min(380px,calc(100vw-32px))] flex-col gap-2">
+    <section
+      aria-label="Notifications"
+      aria-live="polite"
+      className="fixed right-4 bottom-4 z-50 flex w-[min(380px,calc(100vw-32px))] flex-col gap-2"
+    >
       {toasts.map((item) => (
         <div
           key={item.id}

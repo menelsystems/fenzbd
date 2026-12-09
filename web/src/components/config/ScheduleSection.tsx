@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { ACTION_OPTIONS, DAY_OPTIONS, describeSchedule, formatSchedule, parseSchedule } from "./schedule";
+import type { Schedule } from "./schedule";
 import { useSetConfig } from "~/api/mutations";
 import { configQuery } from "~/api/queries";
 import { Button } from "~/components/ui/Button";
@@ -15,6 +16,23 @@ function readLines(misc: unknown): string[] {
   return Array.isArray(lines) ? lines.filter((line): line is string => typeof line === "string") : [];
 }
 
+function field(form: FormData, name: string, fallback: string): string {
+  const value = form.get(name);
+  return typeof value === "string" ? value : fallback;
+}
+
+function readSchedule(form: FormData): Schedule {
+  const [hour = "0", minute = "0"] = field(form, "time", "00:00").split(":");
+  return {
+    enabled: true,
+    hour: Number(hour),
+    minute: Number(minute),
+    days: field(form, "days", "1234567"),
+    action: field(form, "action", "resume"),
+    arg: field(form, "arg", "").trim(),
+  };
+}
+
 export function ScheduleSection() {
   const { data, error, refetch } = useQuery(configQuery("misc"));
   const setConfig = useSetConfig();
@@ -27,19 +45,8 @@ export function ScheduleSection() {
   };
   const add = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const [hour = "0", minute = "0"] = String(form.get("time") ?? "00:00").split(":");
-    store([
-      ...lines,
-      formatSchedule({
-        enabled: true,
-        hour: Number(hour),
-        minute: Number(minute),
-        days: String(form.get("days") ?? "1234567"),
-        action: String(form.get("action") ?? "resume"),
-        arg: String(form.get("arg") ?? "").trim(),
-      }),
-    ]);
+    const line = formatSchedule(readSchedule(new FormData(event.currentTarget)));
+    store([...lines, line]);
     event.currentTarget.reset();
   };
 
@@ -72,7 +79,11 @@ export function ScheduleSection() {
           })}
         </ul>
       )}
-      <form onSubmit={add} aria-label="Add schedule" className="panel grid grid-cols-1 items-end gap-4 p-5 sm:grid-cols-[120px_1fr_1fr_1fr_auto]">
+      <form
+        onSubmit={add}
+        aria-label="Add schedule"
+        className="panel grid grid-cols-1 items-end gap-4 p-5 sm:grid-cols-[120px_1fr_1fr_1fr_auto]"
+      >
         <TextField label="Time" name="time" type="time" defaultValue="06:00" required />
         <SelectField label="Days" name="days" options={[...DAY_OPTIONS]} />
         <SelectField label="Action" name="action" options={[...ACTION_OPTIONS]} />

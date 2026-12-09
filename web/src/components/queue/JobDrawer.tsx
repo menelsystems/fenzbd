@@ -36,7 +36,11 @@ function FileTable({ nzoId }: { nzoId: string }) {
             <Td className="mono text-[12px] [overflow-wrap:anywhere] text-fg">{file.filename}</Td>
             <Td className="mono text-[12px]">{file.mb} MB</Td>
             <Td>
-              <ProgressBar value={fileProgress(file)} label={`${file.filename} progress`} color="var(--color-primary)" />
+              <ProgressBar
+                value={fileProgress(file)}
+                label={`${file.filename} progress`}
+                color="var(--color-primary)"
+              />
             </Td>
             <Td className="text-[12px]">{file.set ? `${file.status} · ${file.set}` : file.status}</Td>
           </tr>

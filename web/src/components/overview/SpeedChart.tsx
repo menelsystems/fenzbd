@@ -27,7 +27,10 @@ export function SpeedChart({ history, colorOf }: SpeedChartProps) {
         ))}
       </div>
       <div className="grid grid-cols-[44px_minmax(0,1fr)] gap-2">
-        <div className="mono flex h-40 flex-col justify-between py-0.5 text-right text-[11px] text-muted" aria-hidden="true">
+        <div
+          className="mono flex h-40 flex-col justify-between py-0.5 text-right text-[11px] text-muted"
+          aria-hidden="true"
+        >
           {ticks.map((tick) => (
             <span key={tick}>{formatTick(tick)}</span>
           ))}
@@ -46,7 +49,13 @@ export function SpeedChart({ history, colorOf }: SpeedChartProps) {
               <path key={server.id} d={area} fill={colorOf(server.id, index)} fillOpacity={index === 0 ? 0.22 : 0.55} />
             ) : null;
           })}
-          <path d={chart.top} fill="none" stroke="var(--color-fg)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+          <path
+            d={chart.top}
+            fill="none"
+            stroke="var(--color-fg)"
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+          />
         </svg>
       </div>
       <div className="mono flex justify-between pl-[52px] text-[11px] text-muted" aria-hidden="true">

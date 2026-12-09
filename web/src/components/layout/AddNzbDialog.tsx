@@ -1,10 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useId, useState } from "react";
-import { type AddNzb, useAddNzb } from "~/api/mutations";
+import { useId, useState } from "react";
+import type { FormEvent } from "react";
+import { useAddNzb } from "~/api/mutations";
+import type { AddNzb } from "~/api/mutations";
 import { catsQuery } from "~/api/queries";
 import { Button } from "~/components/ui/Button";
 import { Dialog } from "~/components/ui/Dialog";
-import { SelectField, TextField, inputClass } from "~/components/ui/fields";
+import { SelectField, TextField } from "~/components/ui/fields";
+import { inputClass } from "~/components/ui/styles";
 import { formatBytes } from "~/lib/format";
 import { PP_OPTIONS, PRIORITY_OPTIONS, categoryOptions } from "~/lib/options";
 
@@ -60,7 +63,11 @@ export function AddNzbDialog({ initialFiles, onClose }: { initialFiles: File[]; 
       }
     >
       <form id={formId} onSubmit={submit} className="flex flex-col gap-4">
-        <div role="radiogroup" aria-label="Source" className="inline-flex w-fit rounded-md border border-line-strong p-0.5">
+        <div
+          role="radiogroup"
+          aria-label="Source"
+          className="inline-flex w-fit rounded-md border border-line-strong p-0.5"
+        >
           {(["file", "url"] as const).map((option) => (
             <label
               key={option}

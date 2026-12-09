@@ -1,27 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
 import { decodeStates, describeState, drawGrid, hitTest, layoutGrid } from "./article-grid";
 
-describe("decodeStates", () => {
+describe(decodeStates, () => {
   it("reads one byte per article", () => {
-    expect([...decodeStates(btoa(String.fromCodePoint(0, 1, 2, 3, 4, 5)))]).toStrictEqual([0, 1, 2, 3, 4, 5]);
+    const encoded = btoa(String.fromCodePoint(0, 1, 2, 3, 4, 5));
+
+    expect([...decodeStates(encoded)]).toStrictEqual([0, 1, 2, 3, 4, 5]);
   });
 });
 
-describe("layoutGrid", () => {
+describe(layoutGrid, () => {
   it("uses 9px squares for a normal job", () => {
     const layout = layoutGrid(1600, 1000);
+
     expect(layout).toMatchObject({ cell: 9, gap: 3, columns: 83 });
     expect(layout.height).toBeLessThanOrEqual(420);
   });
 
   it("shrinks squares for 100k articles", () => {
     const layout = layoutGrid(100_000, 1100);
+
     expect(layout.cell).toBe(2);
     expect(layout.columns).toBe(550);
   });
 });
 
-describe("hitTest", () => {
+describe(hitTest, () => {
   const layout = layoutGrid(100, 120);
 
   it("maps a point to an article index", () => {
@@ -35,9 +39,15 @@ describe("hitTest", () => {
   });
 });
 
-describe("drawGrid", () => {
+describe(drawGrid, () => {
   it("fills one square per article and outlines missing ones", () => {
-    const ctx = { fillRect: vi.fn(), strokeRect: vi.fn(), fillStyle: "", strokeStyle: "", lineWidth: 0 };
+    const ctx = {
+      fillRect: vi.fn<() => void>(),
+      strokeRect: vi.fn<() => void>(),
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 0,
+    };
     const palette = {
       waiting: "w",
       inFlight: "f",
@@ -47,15 +57,24 @@ describe("drawGrid", () => {
       server: (index: number) => `s${index}`,
     };
     drawGrid(ctx as unknown as CanvasRenderingContext2D, new Uint8Array([4, 5, 2, 1, 0]), layoutGrid(5, 200), palette);
+
     expect(ctx.fillRect).toHaveBeenCalledTimes(4);
     // Missing is an outline; in-flight is filled and edged.
     expect(ctx.strokeRect).toHaveBeenCalledTimes(2);
   });
 });
 
-describe("describeState", () => {
+const SERVER_NAMES = new Map([
+  [0, "Provider A"],
+  [1, "Provider B"],
+]);
+
+function name(index: number): string {
+  return SERVER_NAMES.get(index) ?? "?";
+}
+
+describe(describeState, () => {
   it("names servers and states", () => {
-    const name = (index: number) => ["Provider A", "Provider B"][index] ?? "?";
     expect(describeState(5, name)).toBe("Provider B");
     expect(describeState(2, name)).toBe("missing");
   });

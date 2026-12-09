@@ -1,4 +1,5 @@
-import { type DragEvent, type KeyboardEvent, useState } from "react";
+import { useState } from "react";
+import type { DragEvent, KeyboardEvent } from "react";
 import { DeleteJobsDialog } from "./DeleteJobsDialog";
 import { JobDrawer } from "./JobDrawer";
 import { JobMenu } from "./JobMenu";
@@ -31,9 +32,14 @@ type QueueRowProps = {
   drag: RowDrag;
 };
 
+const ARROW_STEP: Partial<Record<string, -1 | 1>> = { ArrowUp: -1, ArrowDown: 1 };
+
 type Panel = "details" | "rename" | "delete" | null;
 
-const MARK_CLASS = { before: "shadow-[inset_0_2px_0_var(--color-primary)]", after: "shadow-[inset_0_-2px_0_var(--color-primary)]" } as const;
+const MARK_CLASS = {
+  before: "shadow-[inset_0_2px_0_var(--color-primary)]",
+  after: "shadow-[inset_0_-2px_0_var(--color-primary)]",
+} as const;
 
 function statusClass(slot: QueueSlot): string {
   if (slot.status === "Downloading") {
@@ -54,8 +60,8 @@ export function QueueRow({ slot, lastIndex, selected, onToggle, drag }: QueueRow
   };
 
   const onGripKey = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-    if (step === 0) {
+    const step = ARROW_STEP[event.key];
+    if (step === undefined) {
       return;
     }
     event.preventDefault();
@@ -75,6 +81,9 @@ export function QueueRow({ slot, lastIndex, selected, onToggle, drag }: QueueRow
   };
 
   return (
+    // Pointer drag-and-drop is an enhancement on the row; the grip button offers the same
+    // reordering from the keyboard (ArrowUp / ArrowDown).
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <li
       draggable
       onDragStart={(event) => {
@@ -87,7 +96,9 @@ export function QueueRow({ slot, lastIndex, selected, onToggle, drag }: QueueRow
         event.preventDefault();
         drag.onDrop();
       }}
-      onDragEnd={drag.onDragEnd}
+      onDragEnd={() => {
+        drag.onDragEnd();
+      }}
       className={`grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-line px-3 py-3 last:border-b-0 sm:grid-cols-[auto_auto_minmax(0,1fr)_minmax(180px,260px)_auto] ${selected ? "bg-raised" : ""} ${drag.dragging ? "opacity-40" : ""} ${drag.mark ? MARK_CLASS[drag.mark] : ""}`}
     >
       <input

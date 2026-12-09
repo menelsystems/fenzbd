@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import type { ArticleMap } from "~/api/types";
-import { IN_FLIGHT_FILL, MISSING_COLOR, UNKNOWN_DONE_FILL, WAITING_FILL, type ColorOf } from "~/lib/colors";
+import { IN_FLIGHT_FILL, MISSING_COLOR, UNKNOWN_DONE_FILL, WAITING_FILL } from "~/lib/colors";
+import type { ColorOf } from "~/lib/colors";
 import { formatCount } from "~/lib/format";
 
 type Entry = { key: string; label: string; count: number; swatch: CSSProperties };
@@ -29,7 +30,10 @@ function entries(map: ArticleMap, colorOf: ColorOf): Entry[] {
 /** Colour key with counts; doubles as the text alternative for the canvas. */
 export function ArticleLegend({ map, colorOf }: { map: ArticleMap; colorOf: ColorOf }) {
   return (
-    <ul aria-label="Articles by state" className="m-0 flex list-none flex-wrap gap-x-5.5 gap-y-2.5 p-0 text-[12.5px] text-muted">
+    <ul
+      aria-label="Articles by state"
+      className="m-0 flex list-none flex-wrap gap-x-5.5 gap-y-2.5 p-0 text-[12.5px] text-muted"
+    >
       {entries(map, colorOf).map((entry) => (
         <li key={entry.key} className="inline-flex items-center gap-1.75">
           <span className="inline-block size-2.5 shrink-0 rounded-[2px] box-border" style={entry.swatch} />

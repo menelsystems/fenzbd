@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { type JobAction, useJobAction } from "~/api/mutations";
+import { useJobAction } from "~/api/mutations";
+import type { JobAction } from "~/api/mutations";
 import { catsQuery } from "~/api/queries";
 import type { QueueSlot } from "~/api/types";
-import { buttonClass } from "~/components/ui/Button";
+import { buttonClass } from "~/components/ui/button-class";
 import { MoreIcon } from "~/components/ui/icons";
-import { Menu, type MenuItem } from "~/components/ui/Menu";
+import { Menu } from "~/components/ui/Menu";
+import type { MenuItem } from "~/components/ui/Menu";
 import { categoryLabel } from "~/lib/format";
 import { JOB_PP, JOB_PRIORITIES } from "~/lib/options";
 import { priorityLabel } from "./queue-model";

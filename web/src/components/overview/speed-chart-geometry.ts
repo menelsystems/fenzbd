@@ -42,13 +42,11 @@ export function stackSpeed(history: SpeedHistory): StackedChart {
   const x = (index: number) => fmt((index / lastIndex) * CHART_WIDTH);
   const y = (mbps: number) => fmt(CHART_HEIGHT - (mbps / max) * (CHART_HEIGHT - TOP_PAD));
 
-  // cumulative[s][i] = MB/s of servers 0..s at sample i
+  // Cumulative[s][i] = MB/s of servers 0..s at sample i
   const cumulative: number[][] = [];
-  let below: number[] = samples.map(() => 0);
   for (let series = 0; series < seriesCount; series += 1) {
-    const level = samples.map((sample, index) => (below[index] ?? 0) + (sample.bps[series] ?? 0) / MIB);
-    cumulative.push(level);
-    below = level;
+    const below = cumulative[series - 1];
+    cumulative.push(samples.map((sample, index) => (below?.[index] ?? 0) + (sample.bps[series] ?? 0) / MIB));
   }
 
   const areas = cumulative.map((level, series) => {

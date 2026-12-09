@@ -1,4 +1,5 @@
-import { type FieldSpec, displayValue, isOn } from "./config-fields";
+import { displayValue, isOn } from "./config-fields";
+import type { FieldSpec } from "./config-fields";
 import type { ConfigValue } from "~/api/types";
 import { CheckField, SelectField, TextField } from "~/components/ui/fields";
 
@@ -8,7 +9,14 @@ export function ConfigFieldInput({ spec, value }: { spec: FieldSpec; value: Conf
     return <CheckField label={spec.label} name={spec.key} defaultChecked={isOn(value)} />;
   }
   if (spec.type === "select") {
-    return <SelectField label={spec.label} name={spec.key} options={[...(spec.options ?? [])]} defaultValue={displayValue(value)} />;
+    return (
+      <SelectField
+        label={spec.label}
+        name={spec.key}
+        options={[...(spec.options ?? [])]}
+        defaultValue={displayValue(value)}
+      />
+    );
   }
   return (
     <TextField

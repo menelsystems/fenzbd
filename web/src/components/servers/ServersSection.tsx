@@ -4,7 +4,7 @@ import { overviewQuery } from "~/api/queries";
 import type { ConfigItem, ServerLive } from "~/api/types";
 import { ListSection } from "~/components/config/ListSection";
 import { SERVER_DEFAULTS, SERVER_SPECS, serverLabel, serverSummary } from "~/components/config/sections";
-import { penaltyText } from "~/components/overview/ServerRow";
+import { penaltyText } from "~/components/overview/text";
 import { Button } from "~/components/ui/Button";
 import { colorsFor } from "~/lib/colors";
 import { formatBytes, formatSpeed } from "~/lib/format";

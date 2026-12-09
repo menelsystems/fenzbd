@@ -1,12 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useId, useState } from "react";
+import { useId, useState } from "react";
+import type { FormEvent } from "react";
 import { useSpeedLimit } from "~/api/mutations";
 import { overviewQuery } from "~/api/queries";
-import { Button, buttonClass } from "~/components/ui/Button";
+import { Button } from "~/components/ui/Button";
+import { buttonClass } from "~/components/ui/button-class";
 import { Dialog } from "~/components/ui/Dialog";
 import { TextField } from "~/components/ui/fields";
 import { GaugeIcon } from "~/components/ui/icons";
-import { Menu, type MenuItem } from "~/components/ui/Menu";
+import { Menu } from "~/components/ui/Menu";
+import type { MenuItem } from "~/components/ui/Menu";
 import { formatSpeed } from "~/lib/format";
 
 const PRESETS_MB = [5, 10, 25, 50, 100] as const;

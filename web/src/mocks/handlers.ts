@@ -1,5 +1,5 @@
 import { HttpResponse, http } from "msw";
-import * as fixtures from "./fixtures";
+import { CONFIG, articleMap, history, historySlots, jobFiles, overview, queue, queueSlots } from "./fixtures";
 import type { HistorySlot, QueueSlot } from "~/api/types";
 
 type MockState = { paused: boolean; slots: QueueSlot[]; history: HistorySlot[]; calls: string[] };
@@ -8,8 +8,8 @@ export const state: MockState = { paused: false, slots: [], history: [], calls: 
 
 export function resetMockState(): void {
   state.paused = false;
-  state.slots = fixtures.queueSlots();
-  state.history = fixtures.historySlots(Date.now());
+  state.slots = queueSlots();
+  state.history = historySlots(Date.now());
   state.calls = [];
 }
 
@@ -44,19 +44,23 @@ function queueAction(params: URLSearchParams): Response {
     return HttpResponse.json({ status: true, nzo_ids: targets });
   }
   if (name === "pause" || name === "resume") {
-    state.slots = state.slots.map((item) => (targets.includes(item.nzo_id) ? { ...item, status: name === "pause" ? "Paused" : "Queued" } : item));
+    state.slots = state.slots.map((item) =>
+      targets.includes(item.nzo_id) ? { ...item, status: name === "pause" ? "Paused" : "Queued" } : item,
+    );
     return HttpResponse.json({ status: true, nzo_ids: targets });
   }
   if (name === "priority") {
     return HttpResponse.json({ position: 0 });
   }
   if (name === "rename") {
-    state.slots = state.slots.map((item) => (targets.includes(item.nzo_id) ? { ...item, filename: params.get("value2") ?? item.filename } : item));
+    state.slots = state.slots.map((item) =>
+      targets.includes(item.nzo_id) ? { ...item, filename: params.get("value2") ?? item.filename } : item,
+    );
     return ok();
   }
   const search = (params.get("search") ?? "").toLowerCase();
   const slots = state.slots.filter((item) => item.filename.toLowerCase().includes(search));
-  return HttpResponse.json({ queue: fixtures.queue(slots, state.paused) });
+  return HttpResponse.json({ queue: queue(slots, state.paused) });
 }
 
 function switchJobs(params: URLSearchParams): Response {
@@ -82,16 +86,19 @@ function historyAction(params: URLSearchParams): Response {
     (item) => item.name.toLowerCase().includes(search) && (status === "" || item.status === status),
   );
   const start = Number(params.get("start") ?? 0);
-  const limit = Number(params.get("limit") ?? 0) || matching.length;
-  return HttpResponse.json({ history: { ...fixtures.history(matching.slice(start, start + limit)), noofslots: matching.length } });
+  const requested = Number(params.get("limit") ?? 0);
+  const limit = requested > 0 ? requested : matching.length;
+  return HttpResponse.json({
+    history: { ...history(matching.slice(start, start + limit)), noofslots: matching.length },
+  });
 }
 
 function getConfig(params: URLSearchParams): Response {
   const section = params.get("section");
   if (section === null) {
-    return HttpResponse.json({ config: fixtures.CONFIG });
+    return HttpResponse.json({ config: CONFIG });
   }
-  const value = fixtures.CONFIG[section];
+  const value = CONFIG[section];
   return HttpResponse.json({ config: value === undefined ? {} : { [section]: value } });
 }
 
@@ -102,7 +109,7 @@ const ROUTES: Record<string, (params: URLSearchParams) => Response> = {
   get_config: getConfig,
   get_cats: () => HttpResponse.json({ categories: ["*", "movies", "tv", "audio", "docs"] }),
   get_scripts: () => HttpResponse.json({ scripts: ["None", "notify-plex.sh"] }),
-  get_files: () => HttpResponse.json({ files: fixtures.jobFiles() }),
+  get_files: () => HttpResponse.json({ files: jobFiles() }),
   version: () => HttpResponse.json({ version: "4.5.0" }),
   pause: () => {
     state.paused = true;
@@ -120,7 +127,7 @@ const ROUTES: Record<string, (params: URLSearchParams) => Response> = {
       : ok(),
 };
 
-async function api({ request }: { request: Request }): Promise<Response> {
+async function respond(request: Request): Promise<Response> {
   const params = await readParams(request);
   const mode = params.get("mode") ?? "";
   state.calls.push([mode, params.get("name"), params.get("value"), params.get("value2")].filter(Boolean).join(" "));
@@ -129,9 +136,9 @@ async function api({ request }: { request: Request }): Promise<Response> {
 }
 
 export const handlers = [
-  http.get("*/api", api),
-  http.post("*/api", api),
+  http.get("*/api", ({ request }) => respond(request)),
+  http.post("*/api", ({ request }) => respond(request)),
   http.get("*/fenzbd/v1/version", () => HttpResponse.json({ version: "0.1.0", api_version: 1 })),
-  http.get("*/fenzbd/v1/overview", () => HttpResponse.json(fixtures.overview(Date.now(), state.paused))),
-  http.get("*/fenzbd/v1/jobs/:id/articles", ({ params }) => HttpResponse.json(fixtures.articleMap(String(params["id"])))),
+  http.get("*/fenzbd/v1/overview", () => HttpResponse.json(overview(Date.now(), state.paused))),
+  http.get("*/fenzbd/v1/jobs/:id/articles", ({ params }) => HttpResponse.json(articleMap(String(params["id"])))),
 ];

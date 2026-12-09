@@ -10,15 +10,14 @@ export function ApiKeyPanel() {
   const [shown, setShown] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const key = regenerate.data ?? runtime().apikey;
-  const copy = () => {
-    navigator.clipboard.writeText(key).then(
-      () => {
-        toast("Copied");
-      },
-      () => {
-        setShown(true);
-      },
-    );
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(key);
+      toast("Copied");
+    } catch {
+      // No clipboard permission: show the key so it can be selected by hand.
+      setShown(true);
+    }
   };
   return (
     <section aria-label="API key" className="panel flex flex-col gap-3 p-5">
@@ -36,7 +35,13 @@ export function ApiKeyPanel() {
         >
           {shown ? "Hide" : "Show"}
         </Button>
-        <Button size="sm" onClick={copy} disabled={!key}>
+        <Button
+          size="sm"
+          onClick={() => {
+            void copy();
+          }}
+          disabled={!key}
+        >
           Copy
         </Button>
         <Button

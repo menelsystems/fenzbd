@@ -8,10 +8,11 @@ import { renderWithProviders } from "~/test/render";
 const FJORD = "Fjordline.2019.2160p.UHD.BluRay.x265-ORCA";
 const TERN = "Arctic.Tern.Migration.2022.1080p.BluRay.x264-SKUA";
 
-describe("QueuePage", () => {
+describe(QueuePage, () => {
   it("lists jobs", async () => {
     renderWithProviders(<QueuePage />, "/queue");
     const list = await screen.findByRole("list", { name: "Queue" });
+
     expect(within(list).getAllByRole("listitem")).toHaveLength(6);
     expect(screen.getByRole("button", { name: FJORD })).toBeInTheDocument();
   });
@@ -22,11 +23,15 @@ describe("QueuePage", () => {
     await user.click(await screen.findByRole("checkbox", { name: `Select ${FJORD}` }));
     await user.click(screen.getByRole("checkbox", { name: `Select ${TERN}` }));
     const bar = screen.getByRole("toolbar", { name: "Selected jobs" });
+
     expect(within(bar).getByText("2 selected")).toBeInTheDocument();
+
     await user.click(within(bar).getByRole("button", { name: "Delete" }));
     const dialog = screen.getByRole("dialog", { name: "Delete 2 jobs" });
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+
     expect(screen.queryByRole("button", { name: FJORD })).not.toBeInTheDocument();
+
     await waitFor(() => {
       expect(state.calls).toContain("queue delete SABnzbd_nzo_fjordline,SABnzbd_nzo_tern");
     });
@@ -36,7 +41,8 @@ describe("QueuePage", () => {
     const user = userEvent.setup();
     renderWithProviders(<QueuePage />, "/queue");
     await user.click(await screen.findByRole("button", { name: `Pause ${FJORD}` }));
-    expect(await screen.findByRole("button", { name: `Resume ${FJORD}` })).toBeInTheDocument();
+
+    await expect(screen.findByRole("button", { name: `Resume ${FJORD}` })).resolves.toBeInTheDocument();
     expect(state.calls).toContain("queue pause SABnzbd_nzo_fjordline");
   });
 
@@ -49,6 +55,7 @@ describe("QueuePage", () => {
     await waitFor(() => {
       expect(state.calls).toContain("switch SABnzbd_nzo_tern 2");
     });
+
     expect(screen.getByRole("status")).toHaveTextContent(`${TERN} moved to position 3`);
   });
 
@@ -57,6 +64,7 @@ describe("QueuePage", () => {
     renderWithProviders(<QueuePage />, "/queue");
     await user.click(await screen.findByRole("button", { name: "Saltmarsh.S01E04.1080p.WEB.h264-KESTREL" }));
     const drawer = screen.getByRole("dialog", { name: "Saltmarsh.S01E04.1080p.WEB.h264-KESTREL" });
-    expect(await within(drawer).findByText("saltmarsh.s01e04.part01.rar")).toBeInTheDocument();
+
+    await expect(within(drawer).findByText("saltmarsh.s01e04.part01.rar")).resolves.toBeInTheDocument();
   });
 });

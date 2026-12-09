@@ -1,4 +1,5 @@
-import { type KeyboardEvent, type ReactNode, useId } from "react";
+import { useId } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
 export type MenuItem =
   | { kind: "heading"; label: string }
@@ -69,7 +70,11 @@ export function Menu({ label, trigger, items, triggerClassName, align = "start" 
       >
         {items.map((item) =>
           item.kind === "heading" ? (
-            <div key={`h-${item.label}`} role="presentation" className="px-2.5 pt-2 pb-1 text-[11px] font-medium tracking-[.08em] text-muted uppercase">
+            <div
+              key={`h-${item.label}`}
+              role="presentation"
+              className="px-2.5 pt-2 pb-1 text-[11px] font-medium tracking-[.08em] text-muted uppercase"
+            >
               {item.label}
             </div>
           ) : (
@@ -80,7 +85,9 @@ export function Menu({ label, trigger, items, triggerClassName, align = "start" 
               aria-checked={item.checked}
               popoverTarget={id}
               popoverTargetAction="hide"
-              onClick={item.onSelect}
+              onClick={() => {
+                item.onSelect();
+              }}
               className={`flex h-8 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left hover:bg-hover focus-visible:bg-hover ${item.danger === true ? "text-bad" : ""}`}
             >
               <span className="w-3 text-primary" aria-hidden="true">

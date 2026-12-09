@@ -1,14 +1,23 @@
 import { runtime } from "./runtime";
 
-/** A transport, auth or `{status:false,error}` failure. */
+/**
+ * A transport, auth or `{status:false,error}` failure. `notAvailable` marks a `/fenzbd/v1`
+ * endpoint the server does not have (plain SABnzbd, older fenzbd, unknown job).
+ */
 export class ApiError extends Error {
   public readonly status: number;
+  public readonly notAvailable: boolean;
 
-  public constructor(message: string, status = 0) {
+  public constructor(message: string, status = 0, notAvailable = false) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.notAvailable = notAvailable;
   }
+}
+
+export function isNotAvailable(error: unknown): boolean {
+  return error instanceof ApiError && error.notAvailable;
 }
 
 export type ParamValue = string | number | boolean | null | undefined;
@@ -31,12 +40,9 @@ const READS = new Set([
 function toSearchParams(params: Params): URLSearchParams {
   const out = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value === null || value === undefined) {
-      continue;
-    }
     if (typeof value === "boolean") {
       out.append(key, value ? "1" : "0");
-    } else {
+    } else if (value !== null && value !== undefined) {
       out.append(key, String(value));
     }
   }
@@ -53,17 +59,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 async function readFailure(response: Response): Promise<ApiError> {
-  const text = (await response.text().catch(() => "")).trim();
+  const body = await response.text().catch(() => "");
+  const text = body.trim();
   return new ApiError(text || `HTTP ${response.status}`, response.status);
 }
 
 export type CallOptions = { files?: File[]; signal?: AbortSignal };
 
-/**
- * Calls the SABnzbd `/api`. Reads go out as GET; mutations as a urlencoded POST body so the
- * api key never lands in a URL; uploads as multipart (`nzbfile`).
- */
-export async function sab<T>(mode: string, params: Params = {}, options: CallOptions = {}): Promise<T> {
+function send(mode: string, params: Params, options: CallOptions): Promise<Response> {
   const { apikey, base } = runtime();
   const body = toSearchParams({ mode, output: "json", apikey: apikey || undefined, ...params });
   const url = `${base}/api`;
@@ -71,7 +74,6 @@ export async function sab<T>(mode: string, params: Params = {}, options: CallOpt
   if (options.signal) {
     init.signal = options.signal;
   }
-  let response: Response;
   if (options.files && options.files.length > 0) {
     const form = new FormData();
     for (const [key, value] of body) {
@@ -80,12 +82,20 @@ export async function sab<T>(mode: string, params: Params = {}, options: CallOpt
     for (const file of options.files) {
       form.append("nzbfile", file, file.name);
     }
-    response = await fetch(url, { ...init, body: form, method: "POST" });
-  } else if (READS.has(mode) && params["name"] === undefined) {
-    response = await fetch(`${url}?${body.toString()}`, init);
-  } else {
-    response = await fetch(url, { ...init, body, method: "POST" });
+    return fetch(url, { ...init, body: form, method: "POST" });
   }
+  if (READS.has(mode) && params["name"] === undefined) {
+    return fetch(`${url}?${body.toString()}`, init);
+  }
+  return fetch(url, { ...init, body, method: "POST" });
+}
+
+/**
+ * Calls the SABnzbd `/api`. Reads go out as GET; mutations as a urlencoded POST body so the
+ * api key never lands in a URL; uploads as multipart (`nzbfile`).
+ */
+export async function sab<Result>(mode: string, params: Params = {}, options: CallOptions = {}): Promise<Result> {
+  const response = await send(mode, params, options);
   if (!response.ok) {
     throw await readFailure(response);
   }
@@ -94,14 +104,11 @@ export async function sab<T>(mode: string, params: Params = {}, options: CallOpt
     throw new ApiError(json["error"]);
   }
   // The SABnzbd API has no schema; callers name the shape they expect.
-  return json as T;
+  return json as Result;
 }
 
-/** Raised when `/fenzbd/v1` is absent (plain SABnzbd or an older fenzbd). */
-export class NotAvailableError extends ApiError {}
-
 /** GETs a `/fenzbd/v1` JSON endpoint. */
-export async function fenzbd<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function fenzbd<Result>(path: string, signal?: AbortSignal): Promise<Result> {
   const { apikey, base } = runtime();
   const headers: Record<string, string> = { Accept: "application/json", ...authHeaders() };
   if (apikey) {
@@ -114,11 +121,12 @@ export async function fenzbd<T>(path: string, signal?: AbortSignal): Promise<T> 
   const response = await fetch(`${base}/fenzbd/v1/${path}`, init);
   const type = response.headers.get("content-type") ?? "";
   if (response.status === 404 || (response.ok && !type.includes("json"))) {
-    throw new NotAvailableError(`fenzbd/v1/${path} not available`, response.status);
+    throw new ApiError(`fenzbd/v1/${path} not available`, response.status, true);
   }
   if (!response.ok) {
     throw await readFailure(response);
   }
-  // Shapes follow docs/design/dashboard-api.md.
-  return (await response.json()) as T;
+  const json: unknown = await response.json();
+  // Shapes follow docs/design/dashboard-api.md (generated types).
+  return json as Result;
 }

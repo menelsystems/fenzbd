@@ -6,23 +6,24 @@ import { QueueList } from "./QueueList";
 import { queueQuery } from "~/api/queries";
 import { useAddNzbDialog } from "~/components/layout/add-context";
 import { Button } from "~/components/ui/Button";
-import { inputClass } from "~/components/ui/fields";
+import { inputClass } from "~/components/ui/styles";
 import { Pager } from "~/components/ui/Pager";
 import { QueryState } from "~/components/ui/QueryState";
 import { nextSearch } from "~/lib/search";
 
-export const QUEUE_PAGE_SIZE = 50;
-
+const QUEUE_PAGE_SIZE = 50;
 
 export function QueuePage() {
-  const { q = "", page = 1 } = useSearch({ strict: false });
+  const { q: query = "", page = 1 } = useSearch({ strict: false });
   const navigate = useNavigate();
   const { openAdd } = useAddNzbDialog();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [announcement, setAnnouncement] = useState("");
-  const { data: queue, error, refetch } = useQuery(
-    queueQuery({ start: (page - 1) * QUEUE_PAGE_SIZE, limit: QUEUE_PAGE_SIZE, search: q }),
-  );
+  const {
+    data: queue,
+    error,
+    refetch,
+  } = useQuery(queueQuery({ start: (page - 1) * QUEUE_PAGE_SIZE, limit: QUEUE_PAGE_SIZE, search: query }));
 
   if (!queue) {
     return <QueryState error={error} onRetry={refetch} />;
@@ -68,9 +69,9 @@ export function QueuePage() {
           type="search"
           aria-label="Search queue"
           placeholder="Search"
-          value={q}
+          value={query}
           onChange={(event) => {
-            const value = event.currentTarget.value;
+            const { value } = event.currentTarget;
             void navigate({ to: "/queue", search: nextSearch({ q: value, page: 1 }), replace: true });
           }}
           className={`${inputClass} w-64 max-w-full`}
@@ -86,7 +87,7 @@ export function QueuePage() {
       ) : null}
       {queue.slots.length === 0 ? (
         <div className="panel flex flex-col items-center gap-3 py-16 text-center">
-          <p className="m-0 text-[13px] text-muted">{q ? "No matches" : "Queue empty"}</p>
+          <p className="m-0 text-[13px] text-muted">{query ? "No matches" : "Queue empty"}</p>
           <Button
             size="sm"
             onClick={() => {
@@ -110,12 +111,12 @@ export function QueuePage() {
         pageSize={QUEUE_PAGE_SIZE}
         total={queue.noofslots}
         onPage={(next) => {
-          void navigate({ to: "/queue", search: nextSearch({ q, page: next }) });
+          void navigate({ to: "/queue", search: nextSearch({ q: query, page: next }) });
         }}
       />
-      <p role="status" aria-live="polite" className="sr-only">
+      <output aria-live="polite" className="sr-only">
         {announcement}
-      </p>
+      </output>
     </>
   );
 }

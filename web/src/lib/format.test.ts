@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { categoryLabel, formatAgo, formatBytes, formatDuration, formatMbps, formatPercent, parseTimeLeft } from "./format";
+import {
+  categoryLabel,
+  formatAgo,
+  formatBytes,
+  formatDuration,
+  formatMbps,
+  formatPercent,
+  parseTimeLeft,
+} from "./format";
 
-describe("formatBytes", () => {
+describe(formatBytes, () => {
   it("keeps three significant digits", () => {
     expect(formatBytes(0)).toBe("0 B");
     expect(formatBytes(612 * 1024 * 1024)).toBe("612 MB");

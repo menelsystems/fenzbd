@@ -43,7 +43,10 @@ export const SERVER_DEFAULTS: ConfigItem = {
 };
 
 export function serverSummary(item: ConfigItem): string {
-  const parts = [`${String(item["host"] ?? "")}:${String(item["port"] ?? "")}`, `${String(item["connections"] ?? 0)} conns`];
+  const parts = [
+    `${String(item["host"] ?? "")}:${String(item["port"] ?? "")}`,
+    `${String(item["connections"] ?? 0)} conns`,
+  ];
   if (item["ssl"] === 1 || item["ssl"] === true) {
     parts.push("SSL");
   }
@@ -122,11 +125,16 @@ export const EMAIL_SPECS: readonly FieldSpec[] = [
   { key: "email_pwd", label: "Password", type: "password" },
   { key: "email_from", label: "From", type: "text" },
   { key: "email_to", label: "To", type: "list" },
-  { key: "email_endjob", label: "On job end", type: "select", options: [
-    { value: "0", label: "Never" },
-    { value: "1", label: "Always" },
-    { value: "2", label: "On failure" },
-  ] },
+  {
+    key: "email_endjob",
+    label: "On job end",
+    type: "select",
+    options: [
+      { value: "0", label: "Never" },
+      { value: "1", label: "Always" },
+      { value: "2", label: "On failure" },
+    ],
+  },
   { key: "email_full", label: "Disk full", type: "bool" },
   { key: "email_rss", label: "RSS", type: "bool" },
 ];
