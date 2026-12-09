@@ -494,7 +494,10 @@ fn check_key(
     let warn = ctx.api_warnings();
     let (api_key, nzb_key) = (&ctx.cfg.misc.api_key, &ctx.cfg.misc.nzb_key);
     // 4. api key
-    if let Some(key) = params.get("apikey") {
+    // `X-Api-Key` is a fenzbd addition (sabnzbd reads only the parameter): it keeps the key
+    // out of URLs and request logs.
+    let header_key = headers.get("x-api-key").and_then(|v| v.to_str().ok());
+    if let Some(key) = params.get("apikey").or(header_key) {
         let nz_ok = level == 1 && ct_eq(key, nzb_key.expose()) && !nzb_key.is_empty();
         if nz_ok || (ct_eq(key, api_key.expose()) && !api_key.is_empty()) {
             return Ok(());
@@ -728,6 +731,14 @@ async fn ui_handler(State(st): State<Shared>, req: Request) -> Response {
     }
     let rel = path.trim_start_matches('/');
     if rel.split('/').any(|c| c == "..") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    // Hashed build assets are public (the login page needs them) and carry no secrets.
+    if rel.starts_with("assets/") {
+        return ui::asset(rel).unwrap_or_else(|| StatusCode::NOT_FOUND.into_response());
+    }
+    // Other server namespaces never fall back to the SPA shell.
+    if ui::is_server_namespace(rel) {
         return StatusCode::NOT_FOUND.into_response();
     }
     // Everything except the login page needs a session when login is configured.

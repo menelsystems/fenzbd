@@ -62,7 +62,7 @@ pub(super) fn render_shell(vars: &ShellVars<'_>) -> String {
         html
     } else {
         // Asset URLs are absolute (`/assets/...`) in attributes and in the router manifest.
-        html.replace("\"/assets/", &format!("\"{}/assets/", vars.base))
+        html.replace("\"/assets/", &format!("\"{}/assets/", escape(vars.base)))
     }
 }
 
@@ -127,10 +127,15 @@ pub(super) fn is_client_route(rel: &str) -> bool {
     if rel.is_empty() || rel == "index.html" || rel == SHELL {
         return true;
     }
-    if rel.starts_with("assets/") || rel.starts_with("fenzbd/") || rel == "api" {
+    if rel.starts_with("assets/") || is_server_namespace(rel) {
         return false;
     }
     !rel.rsplit('/').next().unwrap_or(rel).contains('.')
+}
+
+/// `/api/...` and `/fenzbd/...`: server endpoints, 404 when unknown, never the shell.
+pub(super) fn is_server_namespace(rel: &str) -> bool {
+    rel == "api" || rel.starts_with("api/") || rel == "fenzbd" || rel.starts_with("fenzbd/")
 }
 
 /// A static file from the build, or `None`.
@@ -195,7 +200,9 @@ mod tests {
             "assets/index-abc.js",
             "favicon.ico",
             "fenzbd/v1/nope",
+            "fenzbd",
             "api",
+            "api/whatever",
             "a/b.css",
         ] {
             assert!(!is_client_route(p), "{p}");

@@ -513,3 +513,50 @@ async fn ui_without_login_is_served_directly_and_escapes_key() {
     let r = h.send(Req::get("/")).await;
     assert!(r.body.contains("content=\"a&quot;&lt;b&gt;&amp;\""));
 }
+
+#[tokio::test]
+async fn login_page_assets_load_without_a_session() {
+    let h = Harness::with(|f| {
+        f.configure(|c| {
+            c.misc.username = "alice".into();
+            c.misc.password = "s3cret".into();
+        });
+    });
+    let page = h.send(Req::get("/login")).await;
+    assert_eq!(page.status, StatusCode::OK);
+    // hashed assets are public so the login page can render
+    let missing = h.send(Req::get("/assets/missing-0000.js")).await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+    if let Some(start) = page.body.find("href=\"/assets/") {
+        let href = page.body[start + 6..].split('"').next().unwrap().to_owned();
+        let r = h.send(Req::get(&href)).await;
+        assert_eq!(r.status, StatusCode::OK, "{href}");
+        assert!(r.header("cache-control").contains("immutable"));
+    }
+    // everything else still needs the session
+    let r = h.send(Req::get("/queue")).await;
+    assert_eq!(
+        (r.status, r.header("location")),
+        (StatusCode::FOUND, "/login")
+    );
+    // unknown server paths are 404, never the shell
+    let r = h.send(Req::get("/fenzbd/v2/x")).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = h.send(Req::get("/api/x")).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn api_key_header_is_accepted() {
+    let h = Harness::new();
+    let key = h.fake.api_key();
+    let r = h
+        .send(Req::get("/api?mode=queue&output=json").header("x-api-key", &key))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = h
+        .send(Req::get("/api?mode=queue&output=json").header("x-api-key", "wrong"))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(r.body, "API Key Incorrect");
+}
