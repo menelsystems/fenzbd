@@ -108,6 +108,7 @@ async fn overview_shape() {
             "eta_secs",
             "name",
             "nzo_id",
+            "paused",
             "priority",
             "progress",
             "size_bytes",
@@ -274,4 +275,22 @@ async fn served_under_url_base_too() {
             .await;
         assert_eq!(r.status, StatusCode::OK, "{base}");
     }
+}
+
+#[tokio::test]
+async fn bypassed_login_accepts_the_anonymous_csrf_token() {
+    // No username/password configured: the UI page carries the anonymous token.
+    let h = Harness::new();
+    let page = h.send(get("/")).await;
+    let marker = "<meta name=\"fenzbd-csrf\" content=\"";
+    let start = page.body.find(marker).expect("csrf meta") + marker.len();
+    let token = page.body[start..].split('"').next().unwrap().to_owned();
+    let r = h
+        .send(get("/fenzbd/v1/overview").header("x-sabnzbd-csrf", &token))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = h
+        .send(get("/fenzbd/v1/overview").header("x-sabnzbd-csrf", "bad"))
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
 }

@@ -214,6 +214,7 @@ fn queue_card(s: &QueueSlot, speed_bps: u64, downloading: bool) -> JobCard {
             .then(|| s.bytes_left / speed_bps),
         detail: (s.status == JobStatus::Checking).then(|| "pre-check".to_owned()),
         waiting_until: s.propagate_until.map(|t| t * 1000),
+        paused: s.status == JobStatus::Paused,
     }
 }
 
@@ -233,6 +234,7 @@ fn pp_card(p: &PpSlot) -> JobCard {
             detail
         },
         waiting_until: None,
+        paused: false,
     }
 }
 
@@ -258,13 +260,13 @@ pub(crate) fn pipeline(snap: &QueueSnapshot) -> (Pipeline, Option<CurrentJob>) {
                 }
                 p.downloading.push(queue_card(s, snap.speed_bps, true));
             }
-            JobStatus::Queued | JobStatus::Propagating => {
+            // Everything else (queued, propagating, paused, grabbing, fetching, ...) waits.
+            _ => {
                 p.queued_total += 1;
                 if p.queued.len() < QUEUED_SHOWN {
                     p.queued.push(queue_card(s, snap.speed_bps, false));
                 }
             }
-            _ => {}
         }
     }
     for pp in &snap.post_processing {
@@ -600,7 +602,8 @@ mod tests {
         assert_eq!(p.downloading.len(), 1);
         assert_eq!(p.downloading[0].progress, Some(0.6));
         assert_eq!(p.downloading[0].eta_secs, Some(40));
-        assert_eq!(p.queued_total, 4);
+        assert_eq!(p.queued_total, 5, "the paused job counts too");
+        assert!(!p.queued[0].paused);
         assert_eq!(p.queued.len(), 3);
         assert_eq!(p.queued[1].waiting_until, Some(1_700_000));
         assert_eq!(p.queued[0].eta_secs, None);
@@ -609,6 +612,20 @@ mod tests {
         assert!((p.repair[0].progress.unwrap() - 0.4).abs() < 1e-6);
         assert_eq!(p.unpack[0].detail.as_deref(), Some("Unpacking 3/5"));
         assert_eq!(p.finishing.len(), 1);
+    }
+
+    #[test]
+    fn paused_jobs_are_queued_and_counted() {
+        let snap = QueueSnapshot {
+            slots: vec![slot("p", JobStatus::Paused, 100, 100)],
+            ..QueueSnapshot::default()
+        };
+        let (p, cur) = pipeline(&snap);
+        assert!(cur.is_none());
+        assert_eq!(
+            (p.queued_total, p.queued.len(), p.queued[0].paused),
+            (1, 1, true)
+        );
     }
 
     #[test]

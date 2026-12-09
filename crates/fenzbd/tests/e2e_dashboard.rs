@@ -53,27 +53,56 @@ async fn article_map_and_overview_with_two_servers() {
     let (status, v) = get(&http, &base, "", "/fenzbd/v1/version").await;
     assert_eq!((status, v["api_version"].clone()), (200, Value::from(1)));
 
-    // Wait until both servers have delivered articles of the still-queued job.
+    // Wait (by the mocks' served-article counts) until both servers delivered something,
+    // then pause so the state cannot change while it is inspected.
     let deadline = Instant::now() + Duration::from_secs(60);
+    while servers.primary.stats().articles_served == 0
+        || servers.backup.stats().articles_served == 0
+    {
+        assert!(
+            Instant::now() < deadline,
+            "a server never served an article"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // Pause and let in-flight articles settle. An article a server served just before the
+    // pause may have been cancelled; then resume and look again.
     let map = loop {
-        let (status, map) = get(
-            &http,
-            &base,
-            &key,
-            &format!("/fenzbd/v1/jobs/{id}/articles"),
-        )
-        .await;
-        assert_eq!(status, 200, "{map}");
+        client.get("pause", &[]).await.unwrap();
+        let mut last = Value::Null;
+        let map = loop {
+            let (status, map) = get(
+                &http,
+                &base,
+                &key,
+                &format!("/fenzbd/v1/jobs/{id}/articles"),
+            )
+            .await;
+            assert_eq!(status, 200, "{map}");
+            // Settled: nothing in flight, and the same twice in a row.
+            if map["counts"]["in_flight"] == 0 && map == last {
+                break map;
+            }
+            last = map;
+            assert!(Instant::now() < deadline, "article map never settled");
+            tokio::time::sleep(Duration::from_millis(600)).await; // past the 500 ms map cache
+        };
         let by = &map["counts"]["by_server"];
-        if by[0].as_u64().unwrap_or(0) > 0 && by[1].as_u64().unwrap_or(0) > 0 {
+        if by[0].as_u64().unwrap() > 0 && by[1].as_u64().unwrap() > 0 {
             break map;
         }
         assert!(
             Instant::now() < deadline,
             "no article from both servers: {map}"
         );
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        client.get("resume", &[]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
     };
+    client.get("resume", &[]).await.unwrap();
+    let by = &map["counts"]["by_server"];
+    for (i, srv) in [&servers.primary, &servers.backup].into_iter().enumerate() {
+        assert!(by[i].as_u64().unwrap() <= srv.stats().articles_served);
+    }
     let ids: Vec<&str> = map["servers"]
         .as_array()
         .unwrap()
@@ -92,8 +121,19 @@ async fn article_map_and_overview_with_two_servers() {
     assert!(map["repair"]["volumes_postponed"].as_u64().is_some());
 
     // The overview of the same moment.
-    let (status, ov) = get(&http, &base, &key, "/fenzbd/v1/overview").await;
-    assert_eq!(status, 200, "{ov}");
+    // (The snapshot is published at 4 Hz: wait for the resume to show.)
+    let ov = loop {
+        let (status, ov) = get(&http, &base, &key, "/fenzbd/v1/overview").await;
+        assert_eq!(status, 200, "{ov}");
+        if ov["paused"] == false && !ov["current_job"].is_null() {
+            break ov;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "overview never showed the job: {ov}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
     let history = &ov["speed_history"];
     assert_eq!(history["interval_ms"], 5000);
     let cols: Vec<&str> = history["servers"]

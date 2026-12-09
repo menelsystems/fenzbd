@@ -263,7 +263,11 @@ detail: string | null,
 /**
  * Unix ms; propagation delay.
  */
-waiting_until: number | null, };
+waiting_until: number | null, 
+/**
+ * The job is paused (it waits in `queued` until resumed).
+ */
+paused: boolean, };
 
 export type Pipeline = { 
 /**
