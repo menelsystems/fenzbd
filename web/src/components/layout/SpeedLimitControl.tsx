@@ -1,0 +1,102 @@
+import { useQuery } from "@tanstack/react-query";
+import { type FormEvent, useId, useState } from "react";
+import { useSpeedLimit } from "~/api/mutations";
+import { overviewQuery } from "~/api/queries";
+import { Button, buttonClass } from "~/components/ui/Button";
+import { Dialog } from "~/components/ui/Dialog";
+import { TextField } from "~/components/ui/fields";
+import { GaugeIcon } from "~/components/ui/icons";
+import { Menu, type MenuItem } from "~/components/ui/Menu";
+import { formatSpeed } from "~/lib/format";
+
+const PRESETS_MB = [5, 10, 25, 50, 100] as const;
+
+function CustomLimitDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (value: string) => void }) {
+  const formId = useId();
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = new FormData(event.currentTarget).get("limit");
+    if (typeof value === "string" && value.trim()) {
+      onSubmit(value.trim());
+      onClose();
+    }
+  };
+  return (
+    <Dialog
+      title="Speed limit"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" form={formId} variant="primary">
+            Apply
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={submit}>
+        <TextField label="Limit (2M, 500K, 50%)" name="limit" autoComplete="off" required />
+      </form>
+    </Dialog>
+  );
+}
+
+export function SpeedLimitControl() {
+  const { data: limit } = useQuery({ ...overviewQuery, select: (overview) => overview.speed_limit_bps });
+  const setLimit = useSpeedLimit();
+  const [custom, setCustom] = useState(false);
+  const label = limit ? formatSpeed(limit) : "No limit";
+
+  const items: MenuItem[] = [
+    {
+      kind: "item",
+      label: "No limit",
+      checked: !limit,
+      onSelect: () => {
+        setLimit.mutate("");
+      },
+    },
+    ...PRESETS_MB.map((mb) => ({
+      kind: "item" as const,
+      label: `${mb} MB/s`,
+      checked: limit === mb * 1024 * 1024,
+      onSelect: () => {
+        setLimit.mutate(`${mb}M`);
+      },
+    })),
+    {
+      kind: "item",
+      label: "Custom…",
+      onSelect: () => {
+        setCustom(true);
+      },
+    },
+  ];
+
+  return (
+    <>
+      <Menu
+        label={`Speed limit: ${label}`}
+        align="end"
+        items={items}
+        triggerClassName={buttonClass()}
+        trigger={
+          <>
+            <GaugeIcon />
+            {label}
+          </>
+        }
+      />
+      {custom ? (
+        <CustomLimitDialog
+          onClose={() => {
+            setCustom(false);
+          }}
+          onSubmit={(value) => {
+            setLimit.mutate(value);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

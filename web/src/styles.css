@@ -1,0 +1,86 @@
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+@import "tailwindcss";
+
+@theme {
+  --color-ground: #0f1113;
+  --color-surface: #16191c;
+  --color-raised: #1c2024;
+  --color-hover: #1e2226;
+  --color-row: #14171a;
+  --color-line: #23282d;
+  --color-line-soft: #1f2428;
+  --color-line-strong: #2c3238;
+  --color-track: #22272c;
+  --color-fg: #e8eaec;
+  --color-dim: #c9ced3;
+  --color-muted: #9aa3ac;
+  --color-primary: #5ea3f7;
+  --color-backup: #e9a23b;
+  --color-missing: #f2705e;
+  --color-bad: #f2a898;
+  --color-flight: #2b4a6e;
+  --color-idle: #3a4148;
+
+  --font-sans: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-ground);
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-ground);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline-offset: 0;
+    border-color: var(--color-primary);
+  }
+}
+
+@utility mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@utility label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+@utility panel {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+}
+
+/* Menus without CSS anchor positioning fall back to the viewport centre (top layer). */
+@supports not (position-anchor: --a) {
+  .menu {
+    inset: 0;
+    margin: auto;
+  }
+}

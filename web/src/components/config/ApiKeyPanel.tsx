@@ -1,0 +1,67 @@
+import { useState } from "react";
+import { useRegenerateApiKey } from "~/api/mutations";
+import { runtime } from "~/api/runtime";
+import { Button } from "~/components/ui/Button";
+import { ConfirmDialog } from "~/components/ui/ConfirmDialog";
+import { toast } from "~/lib/toast-store";
+
+export function ApiKeyPanel() {
+  const regenerate = useRegenerateApiKey();
+  const [shown, setShown] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const key = regenerate.data ?? runtime().apikey;
+  const copy = () => {
+    navigator.clipboard.writeText(key).then(
+      () => {
+        toast("Copied");
+      },
+      () => {
+        setShown(true);
+      },
+    );
+  };
+  return (
+    <section aria-label="API key" className="panel flex flex-col gap-3 p-5">
+      <h2 className="label m-0">API key</h2>
+      <code className="mono rounded-md border border-line-strong bg-ground px-3 py-2 text-[13px] break-all">
+        {shown ? key || "—" : "•".repeat(32)}
+      </code>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          aria-pressed={shown}
+          onClick={() => {
+            setShown((value) => !value);
+          }}
+        >
+          {shown ? "Hide" : "Show"}
+        </Button>
+        <Button size="sm" onClick={copy} disabled={!key}>
+          Copy
+        </Button>
+        <Button
+          size="sm"
+          variant="danger"
+          onClick={() => {
+            setConfirming(true);
+          }}
+        >
+          Regenerate
+        </Button>
+      </div>
+      {confirming ? (
+        <ConfirmDialog
+          title="Regenerate API key"
+          detail=""
+          action="Regenerate"
+          onConfirm={() => {
+            regenerate.mutate();
+          }}
+          onClose={() => {
+            setConfirming(false);
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}

@@ -1,0 +1,42 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { AddNzbDialog } from "./AddNzbDialog";
+import { HttpResponse, http } from "msw";
+import { state } from "~/mocks/handlers";
+import { server } from "~/mocks/node";
+import { renderWithProviders } from "~/test/render";
+
+describe("AddNzbDialog", () => {
+  it("adds by URL", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderWithProviders(<AddNzbDialog initialFiles={[]} onClose={onClose} />);
+    await user.click(await screen.findByRole("radio", { name: "URL" }));
+    await user.type(screen.getByRole("textbox", { name: "URL" }), "https://indexer.example/get/1.nzb");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+    expect(state.calls).toContain("addurl https://indexer.example/get/1.nzb");
+  });
+
+  it("uploads dropped files", async () => {
+    const user = userEvent.setup();
+    const file = new File(["<nzb/>"], "show.nzb", { type: "application/x-nzb" });
+    const uploads: string[] = [];
+    // jsdom's multipart bodies are opaque to undici, so check the request shape instead.
+    server.use(
+      http.post("*/api", ({ request }) => {
+        uploads.push(request.headers.get("content-type") ?? "");
+        return HttpResponse.json({ status: true, nzo_ids: ["SABnzbd_nzo_x"] });
+      }),
+    );
+    renderWithProviders(<AddNzbDialog initialFiles={[file]} onClose={vi.fn()} />);
+    expect(await screen.findByText("show.nzb")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(uploads[0]).toMatch(/^multipart\/form-data/u);
+    });
+  });
+});
