@@ -37,6 +37,7 @@
 //! - `meter`: statistics and quota.
 
 mod actor;
+mod article_map;
 pub mod clock;
 pub mod config;
 mod deps;
@@ -59,6 +60,9 @@ mod types;
 mod work;
 
 pub use actor::SwitchWith;
+pub use article_map::{
+    ArchiveType, ArticleCounts, ArticleMapData, MapServer, RepairOutlook,
+};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use config::{
     Category, DupeAction, EngineConfig, QuotaConfig, QuotaPeriod, SortDirection, SortField,

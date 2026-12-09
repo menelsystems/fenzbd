@@ -56,8 +56,29 @@ fn by_code(code: u16, msg: &str) -> Duration {
     }
 }
 
+/// Terse, SABnzbd-style penalty reason: the raw reply (`481 too many connections`), without
+/// any prose around it. Errors that carry no reply fall back to their `Display`.
+pub(crate) fn short_reason(err: &Error) -> String {
+    let (code, message) = match err {
+        Error::Rejected { code, message }
+        | Error::TooManyConnections { code, message }
+        | Error::TooManyIps { code, message }
+        | Error::Auth(
+            AuthError::Rejected { code, message }
+            | AuthError::AccessDenied { code, message }
+            | AuthError::Unexpected { code, message },
+        ) => (*code, message.trim()),
+        other => return other.to_string(),
+    };
+    if message.is_empty() {
+        code.to_string()
+    } else {
+        format!("{code} {message}")
+    }
+}
+
 pub(crate) fn classify(err: &Error) -> Verdict {
-    let reason = err.to_string();
+    let reason = short_reason(err);
     match err {
         Error::TooManyConnections { .. } => Verdict::TooManyConnections {
             wait: PENALTY_LONG,
@@ -135,5 +156,19 @@ mod tests {
             Verdict::TooManyConnections { wait, .. } if wait == PENALTY_LONG
         ));
         assert_eq!(classify(&Error::Timeout), Verdict::Transient);
+    }
+
+    #[test]
+    fn reasons_are_terse() {
+        let e = Error::TooManyConnections {
+            code: 481,
+            message: "too many connections ".into(),
+        };
+        assert_eq!(short_reason(&e), "481 too many connections");
+        let e = Error::Auth(AuthError::Rejected {
+            code: 481,
+            message: String::new(),
+        });
+        assert_eq!(short_reason(&e), "481");
     }
 }

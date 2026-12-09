@@ -70,6 +70,8 @@ pub(crate) struct ServerCtx {
     bytes: Arc<AtomicU64>,
     limiter: Arc<ServerLimiter>,
     active: AtomicUsize,
+    /// Established connections currently working on a batch.
+    busy: AtomicUsize,
     bad_cons: AtomicU32,
     gate: Mutex<Gate>,
     kick: watch::Sender<u64>,
@@ -87,6 +89,7 @@ impl ServerCtx {
             bytes: Arc::clone(&limiter.server_bytes),
             limiter,
             active: AtomicUsize::new(0),
+            busy: AtomicUsize::new(0),
             bad_cons: AtomicU32::new(0),
             gate: Mutex::default(),
             kick: watch::channel(0).0,
@@ -179,6 +182,7 @@ impl ServerCtx {
             idx: self.spec.idx,
             name: self.spec.name.clone(),
             active_connections: self.active.load(Ordering::Relaxed),
+            busy_connections: self.busy.load(Ordering::Relaxed),
             bytes_total: self.bytes.load(Ordering::Relaxed),
             state,
         }
@@ -290,6 +294,22 @@ impl Signals {
 }
 
 // ---- connection --------------------------------------------------------------------
+
+/// Marks a connection busy while a batch is processed.
+struct Busy<'a>(&'a AtomicUsize);
+
+impl<'a> Busy<'a> {
+    fn new(counter: &'a AtomicUsize) -> Self {
+        counter.fetch_add(1, Ordering::Relaxed);
+        Self(counter)
+    }
+}
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 struct Live {
     conn: Connection,
@@ -571,7 +591,10 @@ async fn run_connection<W: WorkSource>(sh: Arc<Shared<W>>, ctx: Arc<ServerCtx>) 
         }
 
         let Some(live) = conn.as_mut() else { continue };
-        match process_batch(&sh, &ctx, &mut sig, live, &guard, batch).await {
+        let busy = Busy::new(&ctx.busy);
+        let ended = process_batch(&sh, &ctx, &mut sig, live, &guard, batch).await;
+        drop(busy);
+        match ended {
             BatchEnd::Done => {}
             BatchEnd::Stopped(Stop::Shutdown) => break,
             BatchEnd::Stopped(Stop::Disconnect | Stop::Gate) => conn = None,
