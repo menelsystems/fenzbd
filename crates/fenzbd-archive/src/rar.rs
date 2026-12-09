@@ -2,9 +2,9 @@
 //!
 //! RAR decompression has no mature pure-Rust implementation, so we run
 //! `unrar x -idp -scf -o+ -ai -p<pw>|-p- -- <first volume> <staging>/` and turn its console
-//! output into typed [`RarEvent`]s (the same lines sabnzbd looks for, across unrar 3.x to
-//! 7.x). The first failure event stops the process; if the process ends without one, the
-//! exit code decides.
+//! output into typed [`RarEvent`]s. The messages recognised are those unrar prints (3.x to
+//! 7.x, in the C locale) for progress, damage, passwords and disk trouble. The first failure
+//! event stops the process; if the process ends without one, the exit code decides.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -68,6 +68,8 @@ pub(crate) enum RarEvent {
     NotRar,
     /// Truncated or damaged archive.
     Corrupt(String),
+    /// Internal: a rule looked at the line but it was not one of its messages.
+    Unrecognised,
 }
 
 /// File name part of a path as printed by unrar (either separator).
@@ -75,94 +77,121 @@ fn base_name(s: &str) -> &str {
     s.rsplit(['/', '\\']).next().unwrap_or(s)
 }
 
-/// Classify one output line. Order matters and mirrors sabnzbd's loop.
-pub(crate) fn parse_line(line: &str) -> Option<RarEvent> {
-    let line = line.trim_end_matches(['\r', '\n']);
-    if let Some(rest) = line.strip_prefix("Extracting from ") {
-        return Some(RarEvent::Volume(rest.trim().to_owned()));
-    }
-    if line.contains("recovery volumes found") {
-        return Some(RarEvent::RecoveryStart);
-    }
-    if line.starts_with("Reconstruct") {
-        return Some(RarEvent::RecoveryEnd);
-    }
-    if let Some(rest) = line.strip_prefix("Cannot find volume") {
-        return Some(RarEvent::MissingVolume(base_name(rest.trim()).to_owned()));
-    }
-    if let Some(head) = line.strip_suffix("- CRC failed") {
-        return Some(RarEvent::CrcFailed(entry_name(head)));
-    }
-    if line.starts_with("File too large") {
-        return Some(RarEvent::FileTooLarge);
-    }
-    if let Some(rest) = line.strip_prefix("Write error") {
-        return Some(RarEvent::WriteError(rest.trim().to_owned()));
-    }
-    if line.starts_with("There is not enough space on the disk") {
-        return Some(RarEvent::DiskFull);
-    }
-    if let Some(rest) = line.strip_prefix("Cannot create") {
-        return Some(RarEvent::CannotCreate(rest.trim().to_owned()));
-    }
-    if let Some(rest) = line.strip_prefix("ERROR: ") {
-        return Some(RarEvent::Error(rest.to_owned()));
-    }
-    // unrar 3.x:  Encrypted file: CRC failed in X (password incorrect ?)
-    // unrar 4.x:  CRC failed in the encrypted file X. Corrupt file or wrong password.
-    // unrar 5.x:  Checksum error in the encrypted file X. Corrupt file or wrong password.
-    // unrar 5.01: The specified password is incorrect.
-    // unrar 5.80: Incorrect password for X
-    if line.contains("The specified password is incorrect")
-        || line.starts_with("Incorrect password")
-        || (line.contains("ncrypted file")
-            && (line.contains("CRC failed") || line.contains("Checksum error")))
-    {
-        return Some(RarEvent::WrongPassword);
-    }
-    if line.contains("is not RAR archive") {
-        return Some(RarEvent::NotRar);
-    }
-    if line.contains("packed data checksum error") || line.contains("Unexpected end of archive") {
-        return Some(RarEvent::Corrupt(line.trim().to_owned()));
-    }
-    // unrar 5+: "<file> - checksum error" after the extraction line.
-    if let Some(head) = line.strip_suffix("- checksum error") {
-        return Some(RarEvent::CrcFailed(entry_name(head)));
-    }
-    if line.contains("checksum error") {
-        return Some(RarEvent::Corrupt(line.trim().to_owned()));
-    }
-    if let Some(name) = extracted_name(line) {
-        return Some(RarEvent::Extracted(name));
-    }
-    None
+/// How a rule recognises a line.
+#[derive(Debug, Clone, Copy)]
+enum Shape {
+    /// The line starts with the text; the rest is the payload.
+    Starts(&'static str),
+    /// The line ends with the text; what comes before is the payload.
+    Ends(&'static str),
+    /// The line contains the text; the whole line is the payload.
+    Has(&'static str),
 }
 
-/// `Extracting  dir/file.bin        ` -> `dir/file.bin`
-fn entry_name(head: &str) -> String {
-    let h = head.trim();
-    for prefix in ["Extracting", "Creating", "..."] {
-        if let Some(rest) = h.strip_prefix(prefix) {
-            return rest.trim().to_owned();
+impl Shape {
+    fn payload(self, line: &str) -> Option<&str> {
+        match self {
+            Self::Starts(t) => line.strip_prefix(t),
+            Self::Ends(t) => line.strip_suffix(t),
+            Self::Has(t) => line.contains(t).then_some(line),
         }
     }
-    h.to_owned()
 }
 
-/// Match `^(Extracting|Creating|...)\s+(.*?)\s+OK\s*$`.
-fn extracted_name(line: &str) -> Option<String> {
-    let rest = ["Extracting", "Creating", "..."]
+/// Recognised unrar messages, tried top to bottom. Where messages overlap the more specific
+/// rule comes first (a volume header before the generic `Extracting` line, a per-file
+/// `- checksum error` before the archive-level one).
+/// Builds the event from a rule's payload.
+type MakeEvent = fn(&str) -> RarEvent;
+
+const RULES: &[(Shape, MakeEvent)] = &[
+    (Shape::Starts("Extracting from "), |p| {
+        RarEvent::Volume(p.trim().to_owned())
+    }),
+    (Shape::Has("recovery volumes found"), |_| {
+        RarEvent::RecoveryStart
+    }),
+    (Shape::Starts("Reconstruct"), |_| RarEvent::RecoveryEnd),
+    (Shape::Starts("Cannot find volume"), |p| {
+        RarEvent::MissingVolume(base_name(p.trim()).to_owned())
+    }),
+    (Shape::Ends("- CRC failed"), |p| {
+        RarEvent::CrcFailed(entry_name(p))
+    }),
+    (Shape::Starts("File too large"), |_| RarEvent::FileTooLarge),
+    (Shape::Starts("Write error"), |p| {
+        RarEvent::WriteError(p.trim().to_owned())
+    }),
+    (
+        Shape::Starts("There is not enough space on the disk"),
+        |_| RarEvent::DiskFull,
+    ),
+    (Shape::Starts("Cannot create"), |p| {
+        RarEvent::CannotCreate(p.trim().to_owned())
+    }),
+    (Shape::Starts("ERROR: "), |p| RarEvent::Error(p.to_owned())),
+    // Wrong password, as worded by successive unrar versions.
+    (Shape::Has("The specified password is incorrect"), |_| {
+        RarEvent::WrongPassword
+    }),
+    (Shape::Starts("Incorrect password"), |_| {
+        RarEvent::WrongPassword
+    }),
+    (Shape::Has("ncrypted file"), |p| {
+        if p.contains("CRC failed") || p.contains("Checksum error") {
+            RarEvent::WrongPassword
+        } else {
+            RarEvent::Unrecognised
+        }
+    }),
+    (Shape::Has("is not RAR archive"), |_| RarEvent::NotRar),
+    (Shape::Has("packed data checksum error"), |p| {
+        RarEvent::Corrupt(p.trim().to_owned())
+    }),
+    (Shape::Has("Unexpected end of archive"), |p| {
+        RarEvent::Corrupt(p.trim().to_owned())
+    }),
+    (Shape::Ends("- checksum error"), |p| {
+        RarEvent::CrcFailed(entry_name(p))
+    }),
+    (Shape::Has("checksum error"), |p| {
+        RarEvent::Corrupt(p.trim().to_owned())
+    }),
+];
+
+/// Classify one output line.
+pub(crate) fn parse_line(line: &str) -> Option<RarEvent> {
+    let line = line.trim_end_matches(['\r', '\n']);
+    RULES
         .iter()
-        .find_map(|p| line.strip_prefix(p))?;
-    if !rest.starts_with(char::is_whitespace) {
-        return None;
-    }
-    let body = rest.trim_end().strip_suffix("OK")?;
-    if !body.ends_with(char::is_whitespace) {
-        return None;
-    }
-    Some(body.trim().to_owned())
+        .find_map(|(shape, make)| match shape.payload(line).map(make) {
+            Some(RarEvent::Unrecognised) | None => None,
+            event => event,
+        })
+        .or_else(|| extracted_name(line).map(RarEvent::Extracted))
+}
+
+/// The file named in an extraction line: the text after its `Extracting`/`Creating`/`...`
+/// lead word, trimmed.
+fn entry_name(head: &str) -> String {
+    let h = head.trim();
+    let rest = LEAD_WORDS
+        .iter()
+        .find_map(|w| h.strip_prefix(w))
+        .unwrap_or(h);
+    rest.trim().to_owned()
+}
+
+/// Words that begin a per-file progress line.
+const LEAD_WORDS: [&str; 3] = ["Extracting", "Creating", "..."];
+
+/// `<lead word> <spaces> <name> <spaces> OK`: the name, or `None` for other lines.
+fn extracted_name(line: &str) -> Option<String> {
+    let after_lead = LEAD_WORDS.iter().find_map(|w| line.strip_prefix(w))?;
+    let before_ok = after_lead.trim_end().strip_suffix("OK")?;
+    let spaced =
+        after_lead.starts_with(char::is_whitespace) && before_ok.ends_with(char::is_whitespace);
+    spaced.then(|| before_ok.trim().to_owned())
 }
 
 /// Map a bare exit code (no recognised output) to an error.
@@ -180,12 +209,23 @@ fn exit_code_error(code: Option<i32>, last_file: &str, output: &str) -> ExtractE
     }
 }
 
+/// Where the interpreter is in unrar's output.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+enum Phase {
+    /// Ordinary output.
+    #[default]
+    Normal,
+    /// Recovery volumes are rebuilding missing ones: missing-volume reports are expected.
+    Rebuilding,
+    /// After `Cannot create <what>`: up to `explanations` system messages may follow before
+    /// unrar announces it will correct the name; anything else means the file was lost.
+    CreateFailed { what: String, explanations: u8 },
+}
+
 /// Interprets the line stream; first failure wins.
 #[derive(Debug, Default)]
 struct Interpreter {
-    in_recovery: bool,
-    /// After `Cannot create`: lines still to inspect, and what was said.
-    create_pending: Option<(u8, String)>,
+    phase: Phase,
     volumes: Vec<String>,
     last_file: String,
     failure: Option<ExtractError>,
@@ -193,36 +233,53 @@ struct Interpreter {
     saw_encryption: bool,
 }
 
+/// System messages unrar prints after `Cannot create` for a name the filesystem refuses
+/// (Linux and Windows wording).
+fn is_bad_name_explanation(line: &str) -> bool {
+    line.starts_with("Invalid argument") || line.starts_with("The filename, directory name")
+}
+
 impl Interpreter {
     fn feed(&mut self, line: &str, opts: &ExtractOptions, total: usize) {
         if self.failure.is_some() || line.trim().is_empty() {
             return;
         }
-        if let Some((left, what)) = self.create_pending.take() {
-            // Linux says "Invalid argument", Windows "The filename, directory name...".
-            // unrar then tries to correct the name, which is fine; anything else is fatal.
+        if matches!(self.phase, Phase::CreateFailed { .. })
+            && let Phase::CreateFailed { what, explanations } =
+                std::mem::replace(&mut self.phase, Phase::Normal)
+        {
             if line.starts_with("WARNING: Attempting to correct") {
+                return; // unrar renames the file itself
+            }
+            if explanations > 1 && is_bad_name_explanation(line) {
+                self.phase = Phase::CreateFailed {
+                    what,
+                    explanations: explanations - 1,
+                };
                 return;
             }
-            if left > 1
-                && (line.starts_with("Invalid argument")
-                    || line.starts_with("The filename, directory name"))
-            {
-                self.create_pending = Some((left - 1, what));
-                return;
-            }
-            self.failure = Some(ExtractError::Io(std::io::Error::other(format!(
+            self.fail(ExtractError::Io(std::io::Error::other(format!(
                 "cannot create {what}: {}",
                 line.trim()
             ))));
             return;
         }
         if !self.saw_encryption {
-            let l = line.to_ascii_lowercase();
-            self.saw_encryption = l.contains("encrypted") || l.contains("password");
+            let lower = line.to_ascii_lowercase();
+            self.saw_encryption = lower.contains("encrypted") || lower.contains("password");
         }
-        let Some(ev) = parse_line(line) else { return };
-        match ev {
+        if let Some(event) = parse_line(line) {
+            self.handle(event, opts, total);
+        }
+    }
+
+    fn fail(&mut self, e: ExtractError) {
+        self.failure = Some(e);
+    }
+
+    fn handle(&mut self, event: RarEvent, opts: &ExtractOptions, total: usize) {
+        let io = |m: String| ExtractError::Io(std::io::Error::other(m));
+        match event {
             RarEvent::Volume(name) => {
                 if !self.volumes.contains(&name) {
                     self.volumes.push(name.clone());
@@ -239,37 +296,31 @@ impl Interpreter {
                     path: PathBuf::from(name),
                 });
             }
-            RarEvent::RecoveryStart => self.in_recovery = true,
-            RarEvent::RecoveryEnd => self.in_recovery = false,
-            RarEvent::MissingVolume(name) => {
-                if !self.in_recovery {
-                    self.failure = Some(ExtractError::MissingVolume { name });
-                }
+            RarEvent::RecoveryStart => self.phase = Phase::Rebuilding,
+            RarEvent::RecoveryEnd => self.phase = Phase::Normal,
+            RarEvent::MissingVolume(name) if self.phase != Phase::Rebuilding => {
+                self.fail(ExtractError::MissingVolume { name });
             }
-            RarEvent::CrcFailed(file) => self.failure = Some(ExtractError::CrcError { file }),
-            RarEvent::WrongPassword => self.failure = Some(ExtractError::WrongPassword),
-            RarEvent::FileTooLarge => {
-                self.failure = Some(ExtractError::Unsupported(
-                    "file too large for the destination filesystem".into(),
-                ));
+            RarEvent::MissingVolume(_) | RarEvent::Unrecognised => {}
+            RarEvent::CrcFailed(file) => self.fail(ExtractError::CrcError { file }),
+            RarEvent::WrongPassword => self.fail(ExtractError::WrongPassword),
+            RarEvent::FileTooLarge => self.fail(ExtractError::Unsupported(
+                "file too large for the destination filesystem".into(),
+            )),
+            RarEvent::WriteError(m) => self.fail(io(format!("write error {m}"))),
+            RarEvent::DiskFull => self.fail(ExtractError::DiskFull),
+            RarEvent::CannotCreate(what) => {
+                self.phase = Phase::CreateFailed {
+                    what,
+                    explanations: 2,
+                };
             }
-            RarEvent::WriteError(m) => {
-                self.failure = Some(ExtractError::Io(std::io::Error::other(format!(
-                    "write error {m}"
-                ))));
-            }
-            RarEvent::DiskFull => self.failure = Some(ExtractError::DiskFull),
-            RarEvent::CannotCreate(what) => self.create_pending = Some((2, what)),
-            RarEvent::Error(m) => {
-                self.failure = Some(ExtractError::Tool {
-                    exit_code: None,
-                    stderr: m,
-                });
-            }
-            RarEvent::NotRar => {
-                self.failure = Some(ExtractError::Corrupt("not a RAR archive".into()));
-            }
-            RarEvent::Corrupt(m) => self.failure = Some(ExtractError::Corrupt(m)),
+            RarEvent::Error(m) => self.fail(ExtractError::Tool {
+                exit_code: None,
+                stderr: m,
+            }),
+            RarEvent::NotRar => self.fail(ExtractError::Corrupt("not a RAR archive".into())),
+            RarEvent::Corrupt(m) => self.fail(ExtractError::Corrupt(m)),
         }
     }
 }
@@ -441,10 +492,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_sabnzbd_lines() {
+    fn parses_progress_and_error_lines() {
         assert_eq!(
-            parse_line("Extracting from /tmp/x/a.part01.rar"),
-            Some(RarEvent::Volume("/tmp/x/a.part01.rar".into()))
+            parse_line("Extracting from /srv/job/disc.part01.rar"),
+            Some(RarEvent::Volume("/srv/job/disc.part01.rar".into()))
         );
         assert_eq!(
             parse_line("Extracting  dir/file one.bin                       OK "),
@@ -460,8 +511,8 @@ mod tests {
         );
         assert_eq!(parse_line("Extracting  file.bin  "), None);
         assert_eq!(
-            parse_line("Cannot find volume /data/job/a.part02.rar"),
-            Some(RarEvent::MissingVolume("a.part02.rar".into()))
+            parse_line("Cannot find volume /srv/job/disc.part02.rar"),
+            Some(RarEvent::MissingVolume("disc.part02.rar".into()))
         );
         assert_eq!(
             parse_line("Extracting  file.bin                  - CRC failed"),
@@ -509,11 +560,11 @@ mod tests {
     #[test]
     fn password_lines_from_every_unrar_generation() {
         for l in [
-            "Encrypted file: CRC failed in oLKQ.part1.rar (password incorrect ?)",
-            "CRC failed in the encrypted file oLKQ.part1.rar. Corrupt file or wrong password.",
-            "Checksum error in the encrypted file oLKQ.part1.rar. Corrupt file or wrong password.",
+            "Encrypted file: CRC failed in bundle.part1.rar (password incorrect ?)",
+            "CRC failed in the encrypted file bundle.part1.rar. Corrupt file or wrong password.",
+            "Checksum error in the encrypted file bundle.part1.rar. Corrupt file or wrong password.",
             "The specified password is incorrect.",
-            "Incorrect password for oLKQ.part1.rar",
+            "Incorrect password for bundle.part1.rar",
         ] {
             assert_eq!(parse_line(l), Some(RarEvent::WrongPassword), "{l}");
         }
