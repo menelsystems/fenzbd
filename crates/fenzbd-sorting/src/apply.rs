@@ -212,39 +212,29 @@ mod tests {
         let (applied, final_dir) = run(
             &tmp,
             "%sn/Season %s/%sn.S%0sE%0e.%ext",
-            "Single-Ep.Sort.S06E66.4k.UHD-SABnzbd",
+            "One-Off.Tide.S05E55.4k.UHD-Crew",
             &[("rand.avi", 2000), ("rand.srt", 10)],
         );
         assert_eq!(applied.moved.len(), 2);
-        assert!(final_dir.ends_with("Single-Ep Sort/Season 6"));
-        assert!(final_dir.join("Single-Ep Sort.S06E66.avi").is_file());
-        assert!(final_dir.join("Single-Ep Sort.S06E66.srt").is_file());
-        assert!(
-            !final_dir
-                .join("Single-Ep.Sort.S06E66.4k.UHD-SABnzbd")
-                .exists()
-        );
+        assert!(final_dir.ends_with("One-Off Tide/Season 5"));
+        assert!(final_dir.join("One-Off Tide.S05E55.avi").is_file());
+        assert!(final_dir.join("One-Off Tide.S05E55.srt").is_file());
+        assert!(!final_dir.join("One-Off.Tide.S05E55.4k.UHD-Crew").exists());
     }
 
     #[test]
     fn repeated_job_gets_unique_names() {
         let tmp = TempDir::new().expect("tmp");
-        let job = "SINGLE_sort_s23e06_480i-SABnzbd";
+        let job = "LONE_tide_s27e04_480i-Crew";
         let sort = "%s.n.S%0sE%0e.%ext";
         let (_, final_dir) = run(&tmp, sort, job, &[("movie.mov", 2000)]);
-        assert!(final_dir.join("Single.Sort.S23E06.mov").is_file());
+        assert!(final_dir.join("Lone.Tide.S27E04.mov").is_file());
         let (applied, _) = run(&tmp, sort, job, &[("movie.mov", 2000)]);
-        assert_eq!(
-            applied.moved[0].1,
-            final_dir.join("Single.Sort.S23E06.1.mov")
-        );
+        assert_eq!(applied.moved[0].1, final_dir.join("Lone.Tide.S27E04.1.mov"));
         let (applied, _) = run(&tmp, sort, job, &[("movie.mov", 2000)]);
-        assert_eq!(
-            applied.moved[0].1,
-            final_dir.join("Single.Sort.S23E06.2.mov")
-        );
-        assert!(final_dir.join("Single.Sort.S23E06.mov").is_file());
-        assert!(final_dir.join("Single.Sort.S23E06.1.mov").is_file());
+        assert_eq!(applied.moved[0].1, final_dir.join("Lone.Tide.S27E04.2.mov"));
+        assert!(final_dir.join("Lone.Tide.S27E04.mov").is_file());
+        assert!(final_dir.join("Lone.Tide.S27E04.1.mov").is_file());
     }
 
     #[test]

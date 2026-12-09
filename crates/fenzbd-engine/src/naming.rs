@@ -65,84 +65,8 @@ pub(crate) fn unique_name(
         .unwrap_or_else(|| name.to_owned())
 }
 
-/// sabnzbd's `is_probably_obfuscated` (deobfuscate_filenames.py): `true` unless the base name
-/// looks like a human-readable release/file name.
-pub fn is_probably_obfuscated(name: &str) -> bool {
-    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    let (base, _) = splitext(file);
-    let is_hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
-    if base.chars().count() == 32 && base.chars().all(is_hex) {
-        return true;
-    }
-    if base.chars().count() >= 40 && base.chars().all(|c| is_hex(c) || c == '.') {
-        return true;
-    }
-    if has_hex_run(base, 30) && bracket_word_groups(base) >= 2 {
-        return true;
-    }
-    if base.starts_with("abc.xyz") {
-        return true;
-    }
-    let decimals = base.chars().filter(|c| c.is_numeric()).count();
-    let upper = base.chars().filter(|c| c.is_uppercase()).count();
-    let lower = base.chars().filter(|c| c.is_lowercase()).count();
-    let spaces = base
-        .chars()
-        .filter(|c| matches!(c, ' ' | '.' | '_'))
-        .count();
-    if upper >= 2 && lower >= 2 && spaces >= 1 {
-        return false;
-    }
-    if spaces >= 3 {
-        return false;
-    }
-    if upper + lower >= 4 && decimals >= 4 && spaces >= 1 {
-        return false;
-    }
-    if base.chars().next().is_some_and(char::is_uppercase)
-        && lower > 2
-        && (upper as f64) / (lower as f64) <= 0.25
-    {
-        return false;
-    }
-    true
-}
-
-fn has_hex_run(s: &str, len: usize) -> bool {
-    let mut run = 0;
-    for c in s.chars() {
-        if c.is_ascii_digit() || ('a'..='f').contains(&c) {
-            run += 1;
-            if run >= len {
-                return true;
-            }
-        } else {
-            run = 0;
-        }
-    }
-    false
-}
-
-/// Counts non-overlapping `[\w+]` groups.
-fn bracket_word_groups(s: &str) -> usize {
-    let mut count = 0;
-    let mut rest = s;
-    while let Some(open) = rest.find('[') {
-        let after = &rest[open + 1..];
-        let word_len: usize = after
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
-            .map(char::len_utf8)
-            .sum();
-        if word_len > 0 && after[word_len..].starts_with(']') {
-            count += 1;
-            rest = &after[word_len + 1..];
-        } else {
-            rest = after;
-        }
-    }
-    count
-}
+/// Obfuscated-name heuristic, shared with post-processing (lives in `fenzbd-nzb`).
+pub use fenzbd_nzb::is_probably_obfuscated;
 
 /// Case-insensitive whole-string wildcard match (`*` = any run, `?` = any one character).
 pub(crate) fn wildcard_match(pattern: &str, text: &str) -> bool {
@@ -218,67 +142,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn obfuscation_cases_from_sabnzbd() {
-        // tests/test_deobfuscate_filenames.py
-        assert!(is_probably_obfuscated(
-            "599c1c9e2bdfb5114044bf25152b7eaa.mkv"
-        ));
-        assert!(is_probably_obfuscated(
-            "/my/blabla/directory/stuff/599c1c9e2bdfb5114044bf25152b7eaa.mkv"
-        ));
-        assert!(is_probably_obfuscated(
-            "/my/blabla/directory/stuff/afgm.avi"
-        ));
-        assert!(is_probably_obfuscated(
-            "/my/blabla/directory/stuff/afgm2020.avi"
-        ));
-        assert!(is_probably_obfuscated("MUGNjK3zi65TtN.mkv"));
-        assert!(is_probably_obfuscated("T306077.avi"));
-        assert!(is_probably_obfuscated("bar10nmbkkjjdfr.mkv"));
-        assert!(is_probably_obfuscated("4rFF-fdtd480p.bin"));
-        assert!(is_probably_obfuscated(
-            "e0nFmxBNTprpbQiVQ44WeEwSrBkLlJ7IgaSj3uzFu455FVYG3q.bin"
-        ));
-        assert!(is_probably_obfuscated(
-            "e0nFmxBNTprpbQiVQ44WeEwSrBkLlJ7IgaSj3uzFu455FVYG3q"
-        ));
-        assert!(is_probably_obfuscated(
-            "0675e29e9abfd2.f7d069dab0b853283cc1b069a25f82.6547"
-        ));
-        assert!(is_probably_obfuscated(
-            "[BlaBla] something [More] something b2.bef89a622e4a23f07b0d3757ad5e8a.a0 [Brrr]"
-        ));
-        assert!(is_probably_obfuscated("abc.xyz.a4c567edbcbf27.BLA"));
-        assert!(is_probably_obfuscated("abc.xyz.iso"));
-        assert!(is_probably_obfuscated("greatdistro.iso"));
-        assert!(is_probably_obfuscated("my.download.2020"));
-
-        assert!(!is_probably_obfuscated(
-            "/my/blabla/directory/stuff/My Favorite Distro S03E04.iso"
-        ));
-        assert!(!is_probably_obfuscated(
-            "/my/blabla/directory/stuff/Great Distro (2020).iso"
-        ));
-        assert!(!is_probably_obfuscated("ubuntu.2004.iso"));
-        assert!(!is_probably_obfuscated(
-            "/my/blabla/directory/stuff/GreatDistro2020.iso"
-        ));
-        assert!(!is_probably_obfuscated("Catullus.avi"));
-        assert!(!is_probably_obfuscated("Der.Mechaniker.HDRip.XviD-SG.avi"));
-        assert!(!is_probably_obfuscated(
-            "Bonjour.1969.FRENCH.BRRiP.XviD.AC3-HuSh.avi"
-        ));
-        assert!(!is_probably_obfuscated("Bonjour.1969.avi"));
-        assert!(!is_probably_obfuscated("This That S01E11"));
-        assert!(!is_probably_obfuscated("This_That_S01E11"));
-        assert!(!is_probably_obfuscated("this_that_S01E11"));
-        assert!(!is_probably_obfuscated("My.Download.2020"));
-        assert!(!is_probably_obfuscated("this_that_there_here.avi"));
-        assert!(!is_probably_obfuscated("Lorem Ipsum.avi"));
-        assert!(!is_probably_obfuscated("Lorem Ipsum"));
-    }
-
-    #[test]
     fn decide_name_priority() {
         let rules = FsRules::default();
         let src = NameSources {
@@ -293,17 +156,17 @@ mod tests {
         };
         assert_eq!(decide_name(src, &rules), "Other Name.mkv");
         let src = NameSources {
-            encoded_name: Some("599c1c9e2bdfb5114044bf25152b7eaa.mkv"),
+            encoded_name: Some("0f1e2d3c4b5a69788796a5b4c3d2e1f0.mkv"),
             ..src
         };
         assert_eq!(decide_name(src, &rules), "abc123.bin");
         // par2 subject names never take the yEnc name.
         let src = NameSources {
-            subject_name: "set.vol00+01.par2",
+            subject_name: "pack.vol03+04.par2",
             par2_name: None,
             encoded_name: Some("Nice Name.par2"),
         };
-        assert_eq!(decide_name(src, &rules), "set.vol00+01.par2");
+        assert_eq!(decide_name(src, &rules), "pack.vol03+04.par2");
         // par2 names may contain sub-directories; unsafe parts are dropped.
         let src = NameSources {
             subject_name: "x",

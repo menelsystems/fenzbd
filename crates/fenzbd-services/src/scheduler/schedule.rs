@@ -109,7 +109,7 @@ impl Action {
     }
 
     /// Build from the action word and the rest of the line. `None` for unknown actions and
-    /// for actions that need an argument and have none (sabnzbd warns "Unknown action").
+    /// for actions that need an argument and have none.
     pub fn parse(name: &str, args: &str) -> Option<Self> {
         let args = args.trim();
         let need = |f: fn(String) -> Action| (!args.is_empty()).then(|| f(args.to_owned()));
@@ -121,7 +121,7 @@ impl Action {
             "restart" => Self::Restart,
             "pause_post" => Self::PausePost,
             "resume_post" => Self::ResumePost,
-            // sabnzbd passes every word as an argument; the first one is the limit.
+            // Only the first word counts as the limit.
             "speedlimit" => {
                 return args
                     .split_whitespace()
@@ -165,45 +165,52 @@ pub struct ScheduleEntry {
     pub action: Action,
 }
 
+/// The weekdays a `days` field names: a string of digits picks days (Monday = 1; other
+/// digits are ignored), anything else means every day. `None` for "anything else".
+fn named_days(field: &str) -> Option<Vec<u32>> {
+    if !field.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut picked = [false; 8];
+    for digit in field.chars().filter_map(|c| c.to_digit(10)) {
+        if let Some(slot) = picked.get_mut(digit as usize) {
+            *slot = true;
+        }
+    }
+    Some((1..=7).filter(|&d| picked[d as usize]).collect())
+}
+
 impl ScheduleEntry {
     /// Parse one `schedlines` entry. Days that are not all digits (including `*`) mean every
-    /// day, like sabnzbd's scheduler; digits outside `1..=7` are ignored.
+    /// day; digits outside `1..=7` are ignored.
     ///
     /// # Errors
     /// [`Error::Schedule`] for lines that are too short, have non-numeric or out-of-range
     /// times, or an unknown action.
     pub fn parse(line: &str) -> Result<Self, Error> {
         let bad = |why: &str| Error::Schedule(format!("{why}: {line:?}"));
-        let mut it = line.split_whitespace();
-        let (Some(enabled), Some(m), Some(h), Some(d), Some(action)) =
-            (it.next(), it.next(), it.next(), it.next(), it.next())
-        else {
+        let fields: Vec<&str> = line.split_whitespace().take(5).collect();
+        let &[switch, minute, hour, days, verb] = fields.as_slice() else {
             return Err(bad("expected 5 or more fields"));
         };
-        let rest = rest_after_fields(line, 5);
-        let minute: u32 = m.parse().map_err(|_| bad("minute is not a number"))?;
-        let hour: u32 = h.parse().map_err(|_| bad("hour is not a number"))?;
-        if minute > 59 || hour > 23 {
-            return Err(bad("time out of range"));
-        }
-        let days: Vec<u32> = if d.bytes().all(|b| b.is_ascii_digit()) {
-            let mut v: Vec<u32> = d
-                .bytes()
-                .map(|b| u32::from(b - b'0'))
-                .filter(|n| (1..=7).contains(n))
-                .collect();
-            v.sort_unstable();
-            v.dedup();
-            v
-        } else {
-            (1..=7).collect()
+        let number = |text: &str, what: &str, max: u32| -> Result<u32, Error> {
+            let n: u32 = text
+                .parse()
+                .map_err(|_| bad(&format!("{what} is not a number")))?;
+            if n > max {
+                return Err(bad("time out of range"));
+            }
+            Ok(n)
         };
-        let action = Action::parse(action, rest).ok_or_else(|| bad("unknown action"))?;
+        let minute = number(minute, "minute", 59)?;
+        let hour = number(hour, "hour", 23)?;
+        let action =
+            Action::parse(verb, text_after_fields(line, 5)).ok_or_else(|| bad("unknown action"))?;
         Ok(Self {
-            enabled: enabled == "1",
+            enabled: switch == "1",
             hour,
             minute,
-            days,
+            days: named_days(days).unwrap_or_else(|| (1..=7).collect()),
             action,
         })
     }
@@ -231,14 +238,12 @@ pub fn next_fire(
         .find(|t| *t > after)
 }
 
-/// Everything after the first `n` whitespace separated fields, trimmed.
-fn rest_after_fields(line: &str, n: usize) -> &str {
-    let mut rest = line.trim_start();
+/// The text after the first `n` whitespace-separated fields, trimmed.
+fn text_after_fields(line: &str, n: usize) -> &str {
+    let mut rest = line;
     for _ in 0..n {
-        rest = rest
-            .trim_start()
-            .split_once(char::is_whitespace)
-            .map_or("", |(_, r)| r);
+        rest = rest.trim_start();
+        rest = &rest[rest.find(char::is_whitespace).unwrap_or(rest.len())..];
     }
     rest.trim()
 }
@@ -266,7 +271,7 @@ pub struct ScheduleState {
     pub paused_all: bool,
     /// Post-processing should be paused.
     pub pause_post: bool,
-    /// A pause_all/pause_post/resume_post event exists (sabnzbd's `pp_pause_event`).
+    /// A pause_all/pause_post/resume_post event exists.
     pub pp_pause_event: bool,
     /// Priority pauses `[low, normal, high]`.
     pub pause_priority: [bool; 3],
@@ -295,86 +300,87 @@ impl ScheduleState {
     }
 }
 
-const DAY_MIN: i64 = 24 * 60;
-const WEEK_MIN: i64 = 7 * DAY_MIN;
+const MINUTES_PER_DAY: i64 = 24 * 60;
+const MINUTES_PER_WEEK: i64 = 7 * MINUTES_PER_DAY;
 
-/// Work out the state at `now` by replaying every enabled event in the order it would next
-/// happen: events already passed this week count as happening next week, so the last event
-/// applied is the most recent one in the past (sabnzbd's `sort_schedules(all_events=True)` +
-/// `analyse`).
+/// Minutes since Monday 00:00 of the week.
+fn week_minute(weekday_from_monday: u32, hour: u32, minute: u32) -> i64 {
+    i64::from(weekday_from_monday) * MINUTES_PER_DAY + i64::from(hour) * 60 + i64::from(minute)
+}
+
+/// Work out the state at `now` by replaying, oldest first, the most recent past occurrence of
+/// every enabled event; the last one applied is the latest. An event due in the current
+/// minute has not run yet, so it counts as a full week old. Events equally old apply in line
+/// order.
 ///
 /// Unlike [`ScheduleEntry::parse`], a `days` field that is neither digits nor `*` makes the
-/// line ignored here, as in sabnzbd.
+/// line ignored here.
 pub fn analyse(lines: &[String], now: NaiveDateTime) -> ScheduleState {
-    let now_min = i64::from(now.weekday().num_days_from_monday()) * DAY_MIN
-        + i64::from(now.hour()) * 60
-        + i64::from(now.minute());
-    let mut events: Vec<(i64, ScheduleEntry)> = Vec::new();
+    let now_at = week_minute(
+        now.weekday().num_days_from_monday(),
+        now.hour(),
+        now.minute(),
+    );
+    let mut history: Vec<(i64, Action)> = Vec::new();
     for line in lines {
+        let days_field = line.split_whitespace().nth(3).unwrap_or("");
+        if days_field != "*" && named_days(days_field).is_none() {
+            continue;
+        }
         let Ok(entry) = ScheduleEntry::parse(line) else {
             continue;
         };
-        // `ScheduleEntry::parse` treats junk days as daily; analysis skips them.
-        let days_field = line.split_whitespace().nth(3).unwrap_or("");
-        if days_field != "*" && !days_field.bytes().all(|b| b.is_ascii_digit()) {
+        if !entry.enabled {
             continue;
         }
-        for &d in &entry.days {
-            let then =
-                i64::from(d - 1) * DAY_MIN + i64::from(entry.hour) * 60 + i64::from(entry.minute);
-            // An event in the current minute (dif == 0) counts as upcoming, not past: sabnzbd
-            // only wraps strictly negative differences, so it sorts first and is overridden by
-            // the other events. At startup the scheduler loop has not run it yet either.
-            let mut dif = then - now_min;
-            if dif < 0 {
-                dif += WEEK_MIN;
-            }
-            events.push((dif, entry.clone()));
+        for &day in &entry.days {
+            let at = week_minute(day - 1, entry.hour, entry.minute);
+            let ago = (now_at - at).rem_euclid(MINUTES_PER_WEEK);
+            let ago = if ago == 0 { MINUTES_PER_WEEK } else { ago };
+            history.push((ago, entry.action.clone()));
         }
     }
-    events.sort_by_key(|(dif, _)| *dif); // stable: ties keep line order
+    // Oldest first; the sort is stable, so equal ages keep line order.
+    history.sort_by_key(|(ago, _)| std::cmp::Reverse(*ago));
 
     let mut st = ScheduleState {
         quota: true,
         ..ScheduleState::default()
     };
-    for (_, e) in events {
-        if !e.enabled {
-            continue;
-        }
-        match e.action {
-            Action::Pause => st.paused = Some(true),
-            Action::PauseAll => {
-                st.paused_all = true;
-                st.pp_pause_event = true;
-            }
-            Action::Resume => {
-                st.paused = Some(false);
-                st.paused_all = false;
-            }
-            Action::PausePost => {
-                st.pause_post = true;
-                st.pp_pause_event = true;
-            }
-            Action::ResumePost => {
-                st.pause_post = false;
-                st.pp_pause_event = true;
-            }
-            Action::SpeedLimit(v) => st.speedlimit = Some(v),
-            Action::PausePriority(p) => set_prio(&mut st, p, true),
-            Action::ResumePriority(p) => set_prio(&mut st, p, false),
-            Action::EnableQuota => st.quota = true,
-            Action::DisableQuota => st.quota = false,
-            Action::EnableServer(n) => {
-                st.servers.insert(n, true);
-            }
-            Action::DisableServer(n) => {
-                st.servers.insert(n, false);
-            }
-            _ => {}
-        }
+    for (_, action) in history {
+        apply_to_state(&mut st, action);
     }
     st
+}
+
+/// The effect of one schedule action on the state.
+fn apply_to_state(st: &mut ScheduleState, action: Action) {
+    match action {
+        Action::Pause => st.paused = Some(true),
+        Action::Resume => {
+            st.paused = Some(false);
+            st.paused_all = false;
+        }
+        Action::PauseAll => {
+            st.paused_all = true;
+            st.pp_pause_event = true;
+        }
+        Action::PausePost | Action::ResumePost => {
+            st.pause_post = action == Action::PausePost;
+            st.pp_pause_event = true;
+        }
+        Action::SpeedLimit(v) => st.speedlimit = Some(v),
+        Action::PausePriority(p) => set_prio(st, p, true),
+        Action::ResumePriority(p) => set_prio(st, p, false),
+        Action::EnableQuota | Action::DisableQuota => st.quota = action == Action::EnableQuota,
+        Action::EnableServer(name) => {
+            st.servers.insert(name, true);
+        }
+        Action::DisableServer(name) => {
+            st.servers.insert(name, false);
+        }
+        _ => {}
+    }
 }
 
 fn set_prio(st: &mut ScheduleState, p: Priority, paused: bool) {
@@ -666,8 +672,8 @@ mod tests {
 
     #[test]
     fn analyse_event_exactly_now_is_next_not_past() {
-        // sabnzbd: dif == 0 is not "expired", so it sorts first and the *other* event
-        // (furthest ahead) is the last applied.
+        // An event due this very minute has not happened yet: the other event (the
+        // most recent one in the past) decides.
         let l = lines(&["1 0 12 * pause", "1 0 18 * resume"]);
         assert_eq!(analyse(&l, mon(12, 0)).paused, Some(false));
     }

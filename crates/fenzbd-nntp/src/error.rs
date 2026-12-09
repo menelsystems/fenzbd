@@ -152,22 +152,26 @@ impl ArticleError {
     }
 }
 
-/// Port of sabnzbd's `clues_too_many`: does a rejection message mean "connection limit"?
-pub(crate) fn clues_too_many(text: &str) -> bool {
-    let t = text.to_ascii_lowercase();
-    // "download limit exceeded" / quota errors are not connection limits.
-    if t.contains("download") || t.contains("byte") || t.contains("quota") {
-        return false;
-    }
-    ["exceed", "connections", "too many", "threads", "limit"]
-        .iter()
-        .any(|c| t.contains(c))
+/// Whether lower-cased `text` contains any of `hints`.
+fn mentions_any(text: &str, hints: &[&str]) -> bool {
+    hints.iter().any(|h| text.contains(h))
 }
 
-/// Port of sabnzbd's `clues_too_many_ip`.
-pub(crate) fn clues_too_many_ip(text: &str) -> bool {
-    let t = text.to_ascii_lowercase();
-    t.contains("simultaneous ip") || t.contains("multiple ip")
+/// Does a rejection message say the account's connection limit is reached? Messages about
+/// download volume or quota are excluded: those are account problems, not connection counts.
+pub(crate) fn says_connection_limit(text: &str) -> bool {
+    const LIMIT_WORDS: &[&str] = &["too many", "connections", "threads", "limit", "exceed"];
+    const VOLUME_WORDS: &[&str] = &["download", "byte", "quota"];
+    let lower = text.to_ascii_lowercase();
+    mentions_any(&lower, LIMIT_WORDS) && !mentions_any(&lower, VOLUME_WORDS)
+}
+
+/// Does a rejection message say the account is in use from too many addresses?
+pub(crate) fn says_ip_limit(text: &str) -> bool {
+    mentions_any(
+        &text.to_ascii_lowercase(),
+        &["simultaneous ip", "multiple ip"],
+    )
 }
 
 #[cfg(test)]
@@ -175,13 +179,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn too_many_clues() {
-        assert!(clues_too_many("Too many connections"));
-        assert!(clues_too_many("Maximum number of threads exceeded"));
-        assert!(!clues_too_many("Download limit exceeded"));
-        assert!(!clues_too_many("Quota exceeded"));
-        assert!(!clues_too_many("Service unavailable"));
-        assert!(clues_too_many_ip("Simultaneous IP detected"));
-        assert!(!clues_too_many_ip("too many connections"));
+    fn limit_messages() {
+        assert!(says_connection_limit(
+            "502 too many connections for this user"
+        ));
+        assert!(says_connection_limit("Thread count exceeded"));
+        assert!(says_connection_limit("Connection LIMIT reached"));
+        assert!(!says_connection_limit("Daily download limit exceeded"));
+        assert!(!says_connection_limit("Byte allowance exceeded"));
+        assert!(!says_connection_limit("Quota exhausted, limit hit"));
+        assert!(!says_connection_limit("Temporarily unavailable"));
+        assert!(says_ip_limit("Account used from multiple IPs"));
+        assert!(says_ip_limit("SIMULTANEOUS IP login refused"));
+        assert!(!says_ip_limit("too many connections"));
     }
 }

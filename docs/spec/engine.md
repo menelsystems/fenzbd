@@ -1,5 +1,9 @@
 # SABnzbd download-engine behavioural spec
 
+> Written in our own words from reading SABnzbd's behaviour. `file:line` references point into the
+> SABnzbd source tree used for comparison and are kept for traceability only; no SABnzbd code is
+> reproduced here, and fenzbd contains none.
+
 Source root: `sabnzbd/` of the reference tree. Line numbers cite the reference snapshot (`nzb/object.py` = `O`, `nzb/file.py` = `F`, `nzb/article.py` = `A`, `nzbparser.py` = `P`, `nzbqueue.py` = `Q`, `downloader.py` = `D`, `newswrapper.py` = `N`, `decoder.py` = `DEC`, `assembler.py` = `ASM`, `articlecache.py` = `AC`, `bpsmeter.py` = `BPS`, `par2file.py` = `PAR`, `misc.py` = `M`, `filesystem.py` = `FS`, `constants.py` = `C`).
 
 IMPORTANT LIMITS OF THIS SPEC
@@ -47,7 +51,7 @@ Always reads the gzip-compressed copy stored in the job admin dir (`save_compres
 
 ### 1.5 NzbFile construction (F:84-144)
 - `filename = sanitize_filename(subject_name_extractor(subject))` (F:93).
-  - `subject_name_extractor` (M:2034): first non-empty (after `.strip(' "')`) match of `"([^"]*)"` (any quoted text, extension not required, double-quoted `""x""` OK); else first match (stripped) of `\b([\w\-+()' .,]+(?:\[[\w\-/+()' .,]*][\w\-+()' .,]*)*\.[A-Za-z0-9]{2,4})\b` (M:113); else the whole subject.
+  - Subject to file name (M:2034, pattern at M:113): the text of the first double-quote pair whose content is not blank (any extension or none; doubled quotes are fine); otherwise the first token that reads like `name.ext`: a run of word characters and `-+()' .,`, possibly containing `[...]` groups (which may also hold `/`), ending in a dot and 2-4 ASCII letters/digits at a word boundary, starting at a word boundary, longest at the earliest start; otherwise the whole subject. Result trimmed.
   - `sanitize_filename` (FS:224-296): NFC-normalise; strip; replace `\0` and `/` with `_` (plus `\ / < > ? * | " :` when Windows or `sanitize_safe`; `:` on macOS); Windows reserved devices handled when Windows/sanitize_safe; empty -> "unknown"; if byte length > `DEF_FILE_MAX`(245) truncate basename keeping extension (ext limited to DEX_FILE_EXTENSION_MAX); `.PAR2` ext lowercased. With `allow_subdirs=True` (used later when naming from par2) each `/`-separated part is sanitised, `""`/`"."`/`".."`/admin-folder parts dropped, empty -> "unknown".
 - First article is added to `decodetable` immediately with `lowest_partnum=True`. `if self in nzo.files` -> `SkippedNzbFile` ("File occurred twice").
   - `NzbFile.__eq__` (F:448-460): equal if (`bytes` equal OR number of articles equal) AND (first article ids equal when both have articles; else filenames equal). `__hash__` = identity.
@@ -63,17 +67,17 @@ Order in `NzbObject.__init__`:
 5. `download_path = <download_dir>/<work_name>` made unique (`get_unique_dir`, create); `work_name` re-set to the directory basename (so collisions get a suffix). Admin dir `<download_path>/__ADMIN__` (JOB_ADMIN).
 6. `sanitize_foldername` (FS:298): NFC; strip; replace `\0 / :` `"` (and Windows set if Windows/sanitize_safe) with `_`; truncate to `max_foldername_length` bytes (default 246); strip trailing dots/spaces repeatedly; empty -> "unknown".
 
-`scan_password(name)` (M:1990-2031) exact algorithm:
-- If name contains `http://` or `https://`: return (name, None).
-- `name = strip_extensions(name)` (.nzb/.par/.par2).
-- `braces = name[1:].find("{{")` -> if <0 then len(name) else +1. `slash = name.find("/")`.
-- Case A: `0 < slash < braces` and `"password=" not in name`:
-  - if `slash == name.find(" / ") + 1` and `name[:slash-1].strip(". ")` non-empty -> (that stripped name, `name[slash+2:]`)  ("name / password").
-  - elif `name[:slash].strip(". ")` non-empty -> (stripped, `name[slash+1:]`).
-- Case B: `pw = name.find("password=")`; `pw > 0` and `name[:pw].strip(". ")` -> (stripped, `name[pw+9:]`).
-- Case C `name{{password}}`: if braces < len(name): `closing = name.rfind("}}")`; if `closing > braces` and `name[:braces].strip(". ")` -> (stripped, `name[braces+2:closing]`).
-- Case D: `slash > 0` and `name[:slash].strip(". ")` -> (stripped, `name[slash+1:]`).
-- Else (name, None). Password text is returned unstripped except as shown.
+`scan_password(name)` (M:1990-2031):
+- Names containing `http://` or `https://` are returned unchanged with no password.
+- Trailing `.nzb`, `.par` and `.par2` are removed (repeatedly, any case).
+- Markers: the first `/` (ignored when it is the first character), the first `{{` that is not at the very start, the last `}}`, and the first `password=`.
+- Notations, tried in order; the first that leaves a non-blank name (after trimming dots and spaces) wins:
+  1. `name / secret`: the first slash, with a space on each side, before any `{{`, in a name without `password=`. The password starts after the space following the slash.
+  2. `name/secret` under the same conditions.
+  3. `name password=secret` (the keyword not at position 0).
+  4. `name{{secret}}`: from the `{{` to the last `}}`, which must come after it.
+  5. `name/secret` with the first slash anywhere after position 0.
+- Otherwise the (suffix-stripped) name is returned with no password. Passwords are returned as written.
 - `set_final_name_and_scan_password(name, password=None)` (O:1159): explicit pw overrides, else scan; `final_name = sanitize_foldername(name)`; saves job.
 - `final_name_with_password` = `"%s / %s"`.
 
@@ -127,10 +131,9 @@ Values: REPAIR=3, FORCE=2, HIGH=1, NORMAL=0, LOW=-1, PAUSED=-2, STOP=-4, DEFAULT
   - On job finish/removal `handle_duplicate_alternatives` (Q:985): on failure the next matching alternative (name, md5 or key match) is resumed (unless tag-only) and its flag cleared; on success alternatives are discarded (1), failed (3), or relabelled DUPLICATE/SMART (2/4) (only first match for the relabel branch).
 
 ### 2.5 File ordering (F:373-415, O:620-651)
-`sort_nzfs` = `files.sort()` using `NzbFile.__lt__` -> `sort_key()` tuple `(tier, group_base, local_group, type_rank, name)` with `name = filename.lower()`:
-- tier 0: `.par2` files whose base has no `.vol` (mini par2). tier 2: `.par2` whose base contains `.vol`. tier 1: everything else.
-- tier 1: if `RAR_RE` (FS:585 `\.(part\d*\.rar|rar|r\d\d|s\d\d|t\d\d|u\d\d|v\d\d|\d\d\d?\d)$`, case-insens., end-anchored) matches: group_base = name before the match, local_group=0, type_rank 0 if matched suffix is exactly `rar` (group(1)=="rar") else 1. Non-rar: group_base = splitext base, local_group 1, type_rank 0. Tiers 0/2: group_base "", local_group 0, type_rank 0.
-- So: mini-par2 first (by name), then per-group rars (main `.rar` before volumes... note `.part01.rar` has group(1)=="part01.rar" so rank 1 and sorts by name), then other files, then vol-par2 last.
+Files are ordered, comparing lower-cased names:
+- First the par2 index files (`.par2` without `.vol` in the name), last the par2 recovery volumes.
+- In between, the payload grouped by release: archive pieces (`.rar`, `.partN.rar`, `.r00`-`.v99`, and numbered `.001`/`.0001` pieces; RAR_RE at FS:585) are grouped by the name before that suffix, with the plain `.rar` volume first and the other pieces after it; non-archive files group under their name without extension and follow the archive pieces of the same group. Within a slot, by name. (A `.partN.rar` volume counts as a later piece, so those sort by name.)
 - If `cfg.unwanted_extensions` non-empty: after sorting, move the last RAR (by position) to immediately after the first RAR (index firstrarpos+1) when two or more RARs exist; note `firstrarpos` starts 0 and uses "0 means unset" (O:626-651).
 - Re-sorted after par2/yEnc rename info (`verify_all_filenames_and_resort`, O:1595) and on retry import.
 - Article download order within a job: all `first_articles` first (one per file, in `first_articles` list order, which is NZB document order not sorted order), then files in `files` order, each file's articles in dict insertion order (= part order) (O:1432-1484).
@@ -150,8 +153,8 @@ Values: REPAIR=3, FORCE=2, HIGH=1, NORMAL=0, LOW=-1, PAUSED=-2, STOP=-4, DEFAULT
 - Filepath fixation (`prepare_filepath`, F:296-310): only after the first article of the file is processed (not in `nzo.first_articles`); under nzo lock calls verify, then `sanitize_filename(filename, allow_subdirs=True)` and `get_unique_filepath` (O:1638): collisions with `nzo.filenames` or an existing path get `.N` inserted before the extension (N from 1); subdir created; refuse paths outside job dir or into admin dir.
 - File size: `nzf.file_size` = `par2_file_size(filename)` (size from par2) else yEnc `=ybegin size` (DEC:253-256); `apply_par2_file_size` updates after rename (F:205-217, no-op once assembled).
 
-### 2.7 `is_probably_obfuscated(name)` (deobfuscate_filenames.py:109-174) — used during download
-basename (no ext) tests in order: `^[a-f0-9]{32}$` -> True; `^[a-f0-9.]{40,}$` -> True; contains `[a-f0-9]{30}` AND >=2 `[\w+]` bracket groups -> True; starts `abc.xyz` -> True; then counts decimals/upper/lower/space-like(`" ", ".", "_"`); False if (upper>=2 and lower>=2 and spacesdots>=1) or spacesdots>=3 or (upper+lower>=4 and decimals>=4 and spacesdots>=1) or (first char upper, lower>2, upper/lower<=0.25); else True (default obfuscated). Post-download deobfuscation (`deobfuscate()`) is a post-processing step, out of scope.
+### 2.7 Obfuscated-name heuristic (deobfuscate_filenames.py:109-174), used during download
+Judges the file name without directory and extension. Machine-made (obfuscated): exactly 32 lower-case hex digits; 40 or more characters that are all lower-case hex or dots; a run of at least 30 lower-case hex digits together with at least two `[word]` tags; or a name starting with `abc.xyz`. Otherwise the name counts as readable when it shows word structure: at least two upper- and two lower-case letters plus a separator (space, dot, underscore); or three or more separators; or four or more letters, four or more digits and a separator; or a leading capital followed by more than two lower-case letters with at most one capital per four lower-case letters. Everything else is treated as obfuscated. Post-download deobfuscation is a post-processing step (postproc spec §4).
 
 ### 2.8 Availability / hopeless logic
 - Counters: `bad_articles` (non-recoverable events: bad yEnc, dupes, bad size, missing) incremented by `increase_bad_articles_counter(type)` (O:1424) which also bumps `nzo_info[type]` where type in `bad_articles|missing_articles|duplicate_articles`. Must be called BEFORE `register_article`.
@@ -238,10 +241,10 @@ Fields: id (`host:port`-style id string), displayname, host, port(119 default), 
 ### 4.4 Login failures and penalties (D:848-924, constants D:46-53)
 Penalties in minutes: UNKNOWN 3, 502 5, TIMEOUT 10, SHARE 10, TOOMANY 10, PERM 10, SHORT 1, VERYSHORT 0.1.
 Triggered from `finish_connect_nw` on `NNTPPermanentError` (codes 400/500/502 on connect/greeting, or login replies other than 281):
-1. code in (502,400,481,482) and `clues_too_many(msg)` (any of "exceed","connections","too many","threads","limit" but NOT containing "download","byte","quota"): reset this connection (not counting a try) and `plan_server(server, 10)` (if active) — no block/deactivate here other than that plan (the server is re-init after 10 min).
-2. code in (502,481,482) and msg has "simultaneous ip"/"multiple ip": penalty 10, block, message gets wiki link.
-3. code in (452,481,482,381) or (code in (500,502) and clues_login: "username","password","invalid","authen","access denied"): penalty 10, block.
-4. code in (502,482): if clues_pay ("credits","paym","expired","exceeded","quota") penalty 10 else 5; block.
+1. code 502/400/481/482 and the message reads as a connection-limit complaint (mentions exceeding, connections, too many, threads or a limit, and does not mention downloads, bytes or quota): reset this connection (not counting a try) and `plan_server(server, 10)` (if active) — no block/deactivate here other than that plan (the server is re-init after 10 min).
+2. code 502/481/482 and the message mentions simultaneous or multiple IPs: penalty 10, block.
+3. codes 381/452/481/482, or 500/502 whose message is about credentials (username, password, invalid, authentication, access denied): penalty 10, block.
+4. other 502: penalty 10 when the message is about the account (credits, payment, expiry, exceeded, quota), else 5; block.
 5. 400: no message, penalty 0.1, block.
 6. else: penalty 3, block.
 Action if `block or (penalty and optional)`: required server -> `plan_required_server_resume` and retry article; else `server.deactivate()` (inactive + reset article queue) and `plan_server(server, penalty)` (re-inits server after penalty); connection reset with `retry_article` as set above (for non-required the article is considered failed on this server). Other exceptions during connect: log, `reset_nw(retry_article=False)`.

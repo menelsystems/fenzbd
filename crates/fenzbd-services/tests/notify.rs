@@ -541,26 +541,25 @@ async fn smtp_dialogue_and_default_template_for_the_test_mail() {
     assert_eq!(m.header("From").unwrap(), "sab@example.com");
     assert_eq!(
         decode_subject(&m.header("Subject").unwrap()),
-        "SABnzbd has completed job I had a d\u{e9}ja vu"
+        "[fenzbd] Done: I had a d\u{e9}ja vu"
     );
     assert_eq!(m.header("X-priority").unwrap(), "5");
     assert_eq!(m.header("Date").unwrap(), "Mon, 5 Jan 2026 12:00:00 +0000");
     assert_eq!(m.header("MIME-Version").unwrap(), "1.0");
     let body = m.body();
-    assert!(body.starts_with("Hi,\r\n"), "{body:?}");
     assert!(
-        body.contains("SABnzbd has downloaded \"I had a d\u{e9}ja vu\""),
-        "{body}"
+        body.starts_with("\"I had a d\u{e9}ja vu\" finished downloading.\r\n"),
+        "{body:?}"
     );
-    assert!(body.contains("Downloaded 123.0 MB"), "{body}");
-    assert!(body.contains("Stage Download"), "{body}");
-    assert!(body.contains("Download all ok"), "{body}");
+    assert!(body.contains("Size:      123.0 MB"), "{body}");
+    assert!(body.contains("* Download"), "{body}");
+    assert!(body.contains("    - Download all ok"), "{body}");
     assert!(
-        body.contains("Output from user script \"my_script\" (Exit code = 0):"),
+        body.contains("Script \"my_script\" exited with code 0 and printed:"),
         "{body}"
     );
     assert!(body.contains("Line 1\r\nLine 2"), "{body}");
-    assert!(body.trim_end().ends_with("Enjoy!"), "{body}");
+    assert!(body.trim_end().ends_with("fenzbd"), "{body}");
 }
 
 #[tokio::test]
@@ -582,17 +581,11 @@ async fn smtp_one_mail_per_recipient_and_auth() {
     assert_eq!(mails[0].auth, Some(("user".into(), "secret".into())));
     assert_eq!(
         mails[0].header("Subject").unwrap(),
-        "SABnzbd failed to fetch an NZB"
+        "[fenzbd] Could not fetch NZB"
     );
     let body = mails[0].body();
-    assert!(
-        body.contains("retrieve the NZB from http://x/y.nzb."),
-        "{body}"
-    );
-    assert!(
-        body.contains("The error message was: File not on server"),
-        "{body}"
-    );
+    assert!(body.contains("failed:\r\n    http://x/y.nzb\r\n"), "{body}");
+    assert!(body.contains("Reason: File not on server"), "{body}");
 }
 
 #[tokio::test]
@@ -735,22 +728,22 @@ async fn endjob_mail_honours_the_mode_and_category_filter() {
     let failed = mails.last().unwrap();
     assert_eq!(
         failed.header("Subject").unwrap(),
-        "SABnzbd has failed job Job.Name"
+        "[fenzbd] Failed: Job.Name"
     );
     let body = failed.body();
     assert!(
-        body.contains("SABnzbd has failed to download \"Job.Name\""),
+        body.contains("\"Job.Name\" could not be downloaded."),
         "{body}"
     );
-    assert!(body.contains("Downloaded 5.0 GB"), "{body}");
+    assert!(body.contains("Size:      5.0 GB"), "{body}");
     assert!(
-        body.contains("Stage Failed"),
+        body.contains("* Failed"),
         "failure shown as first stage: {body}"
     );
     assert!(body.contains("Unpacking failed, archive is damaged"));
     assert!(body.contains("Quick Check OK"));
     assert!(body.contains("All files ok"), "<br/> is split into lines");
-    assert!(body.trim_end().ends_with("Sorry!"));
+    assert!(body.trim_end().ends_with("fenzbd"));
 }
 
 #[tokio::test]
@@ -763,11 +756,11 @@ async fn rss_and_diskfull_mails() {
     let m = &sink.mails()[0];
     assert_eq!(
         m.header("Subject").unwrap(),
-        "SABnzbd has added 2 jobs to the queue"
+        "[fenzbd] RSS feed \"My Feed\" queued 2 job(s)"
     );
     let body = m.body();
     assert!(
-        body.contains("They are from RSS feed \"My Feed\"."),
+        body.contains("The RSS feed \"My Feed\" matched 2 new item(s)"),
         "{body}"
     );
     assert!(body.contains("Title.One") && body.contains("Title.Two"));
@@ -782,13 +775,13 @@ async fn rss_and_diskfull_mails() {
     assert_eq!(mails.len(), 2);
     assert_eq!(
         mails[0].header("Subject").unwrap(),
-        "SABnzbd reports Disk Full"
+        "[fenzbd] Downloads paused: disk full"
     );
     assert_eq!(
         mails[0].header("To").unwrap(),
         "alice@example.com, bob@example.com"
     );
-    assert!(mails[0].body().contains("the disk is almost full"));
+    assert!(mails[0].body().contains("free disk space ran low"));
 }
 
 #[tokio::test]

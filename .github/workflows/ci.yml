@@ -107,10 +107,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --workspace --no-deps
 
+  licenses:
+    name: licenses (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [fmt, clippy, web, test, docs]
+    needs: [fmt, clippy, web, test, docs, licenses]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed

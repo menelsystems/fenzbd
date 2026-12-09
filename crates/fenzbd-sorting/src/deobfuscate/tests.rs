@@ -19,28 +19,28 @@ fn targets(r: &[Rename]) -> Vec<(String, String)> {
         .collect()
 }
 
-// ---- ported from test_is_probably_obfuscated ----------------------------------------------------
+// ---- is_probably_obfuscated (implemented in fenzbd-nzb) ----------------------------------------
 
 #[test]
 fn obfuscated_names() {
     for name in [
-        "599c1c9e2bdfb5114044bf25152b7eaa.mkv",
-        "/my/blabla/directory/stuff/599c1c9e2bdfb5114044bf25152b7eaa.mkv",
-        "/my/blabla/directory/A Directory Should Not Count 2020/599c1c9e2bdfb5114044bf25152b7eaa.mkv",
-        "/my/blabla/directory/stuff/afgm.avi",
-        "/my/blabla/directory/stuff/afgm2020.avi",
-        "MUGNjK3zi65TtN.mkv",
-        "T306077.avi",
-        "bar10nmbkkjjdfr.mkv",
-        "4rFF-fdtd480p.bin",
-        "e0nFmxBNTprpbQiVQ44WeEwSrBkLlJ7IgaSj3uzFu455FVYG3q.bin",
-        "e0nFmxBNTprpbQiVQ44WeEwSrBkLlJ7IgaSj3uzFu455FVYG3q",
-        "greatdistro.iso",
-        "my.download.2020",
-        "abc.xyz.a4c567edbcbf27.BLA",
-        "abc.xyz.iso",
-        "0675e29e9abfd2.f7d069dab0b853283cc1b069a25f82.6547",
-        "[BlaBla] something [More] something b2.bef89a622e4a23f07b0d3757ad5e8a.a0 [Brrr]",
+        "c0ffee00c0ffee00c0ffee00c0ffee00.mkv",
+        "/jobs/a/b/c0ffee00c0ffee00c0ffee00c0ffee00.mkv",
+        "/jobs/A Folder Name Does Not Matter 2031/c0ffee00c0ffee00c0ffee00c0ffee00.mkv",
+        "/jobs/a/b/qzrt.avi",
+        "/jobs/a/b/qzrt1999.avi",
+        "HdKq7pLm2Xc9Vn.mkv",
+        "R551203.avi",
+        "wkx72hhgqqpztm.mkv",
+        "7pQQ-mnbv1080i.bin",
+        "Lk4JhG7fDs2AqW9eRt6YuI0oPz3XcV8bNm5KjHgFdSaQwErTyUi.bin",
+        "Lk4JhG7fDs2AqW9eRt6YuI0oPz3XcV8bNm5KjHgFdSaQwErTyUi",
+        "harbourlights.iso",
+        "the.archive.2031",
+        "abc.xyz.00ff11ee22dd.EXT",
+        "abc.xyz.mkv",
+        "00ff11ee22dd33cc.44bb55aa66990088.7766554433.1234",
+        "[Grp] one [Two] more 0a.1b2c3d4e5f60718293a4b5c6d7e8f9.0a [Three]",
     ] {
         assert!(is_probably_obfuscated(name), "{name} should be obfuscated");
     }
@@ -49,21 +49,21 @@ fn obfuscated_names() {
 #[test]
 fn readable_names() {
     for name in [
-        "/my/blabla/directory/stuff/My Favorite Distro S03E04.iso",
-        "/my/blabla/directory/stuff/Great Distro (2020).iso",
-        "ubuntu.2004.iso",
-        "/my/blabla/directory/stuff/GreatDistro2020.iso",
-        "Catullus.avi",
-        "Der.Mechaniker.HDRip.XviD-SG.avi",
-        "Bonjour.1969.FRENCH.BRRiP.XviD.AC3-HuSh.avi",
-        "Bonjour.1969.avi",
-        "This That S01E11",
-        "This_That_S01E11",
-        "this_that_S01E11",
-        "My.Download.2020",
-        "this_that_there_here.avi",
-        "Lorem Ipsum.avi",
-        "Lorem Ipsum",
+        "/jobs/a/b/Harbour Lights Part 07.iso",
+        "/jobs/a/b/Harbour Lights (2031).iso",
+        "fedora.3901.iso",
+        "/jobs/a/b/HarbourLights2031.iso",
+        "Marmalade.avi",
+        "Die.Werkstatt.DVDRip.x264-GRP.avi",
+        "Salut.2031.GERMAN.WEBRip.x264.AAC-Team.avi",
+        "Salut.2031.avi",
+        "Harbour Lights E1207",
+        "Harbour_Lights_E1207",
+        "harbour_lights_E1207",
+        "The.Archive.2031",
+        "one_two_three_four.avi",
+        "Dolor Sit.avi",
+        "Dolor Sit",
     ] {
         assert!(
             !is_probably_obfuscated(name),
@@ -100,23 +100,23 @@ fn biggest_file_cases() {
         biggest_file(&files).map(|b| b.0.as_path()),
         Some(Path::new("/d/big.bin"))
     );
-    // second biggest of size zero: division by zero in sabnzbd, so no winner
+    // a runner-up of size zero gives no clear winner
     assert!(biggest_file(&[f("/d/a.bin", BIG), f("/d/b.bin", 0)]).is_none());
 }
 
-// ---- plan_deobfuscation (ported scenarios) ------------------------------------------------------
+// ---- plan_deobfuscation ------------------------------------------------------
 
 #[test]
 fn single_big_obfuscated_file_gets_the_job_name() {
     let r = plan_deobfuscation(
-        "My Important Download 2020",
-        &[f("/d/111c1c9e2bdfb5114044bf25152b7eab.bin", BIG)],
+        "Coastal Survey 2031",
+        &[f("/d/3a9f00c2de41b7765a0c1e98f2d4b6a1.bin", BIG)],
     );
     assert_eq!(
         targets(&r),
         vec![(
-            "/d/111c1c9e2bdfb5114044bf25152b7eab.bin".into(),
-            "/d/My Important Download 2020.bin".into()
+            "/d/3a9f00c2de41b7765a0c1e98f2d4b6a1.bin".into(),
+            "/d/Coastal Survey 2031.bin".into()
         )]
     );
 }
@@ -124,65 +124,59 @@ fn single_big_obfuscated_file_gets_the_job_name() {
 #[test]
 fn accompanying_files_follow_the_big_file() {
     let r = plan_deobfuscation(
-        "My Important Download 2020",
+        "Coastal Survey 2031",
         &[
-            f("/d/myiso.iso", BIG),
-            f("/d/myiso.srt", SMALL),
-            f("/d/myiso-sample.iso", SMALL),
-            f("/d/something.txt", SMALL),
+            f("/d/qzpack.iso", BIG),
+            f("/d/qzpack.srt", SMALL),
+            f("/d/qzpack-sample.iso", SMALL),
+            f("/d/readme-first.txt", SMALL),
         ],
     );
     let t = targets(&r);
     assert_eq!(t.len(), 3);
+    assert!(t.contains(&("/d/qzpack.iso".into(), "/d/Coastal Survey 2031.iso".into())));
+    assert!(t.contains(&("/d/qzpack.srt".into(), "/d/Coastal Survey 2031.srt".into())));
     assert!(t.contains(&(
-        "/d/myiso.iso".into(),
-        "/d/My Important Download 2020.iso".into()
-    )));
-    assert!(t.contains(&(
-        "/d/myiso.srt".into(),
-        "/d/My Important Download 2020.srt".into()
-    )));
-    assert!(t.contains(&(
-        "/d/myiso-sample.iso".into(),
-        "/d/My Important Download 2020-sample.iso".into()
+        "/d/qzpack-sample.iso".into(),
+        "/d/Coastal Survey 2031-sample.iso".into()
     )));
 }
 
 #[test]
 fn only_listed_files_are_considered_and_small_obfuscated_files_stay() {
     let r = plan_deobfuscation(
-        "My Important Download 2020",
+        "Coastal Survey 2031",
         &[
-            f("/d/111c1c9e2bdfb5114044bf25152b7eaa.bin", BIG),
-            f("/d/222c1c9e2bdfb5114044bf25152b7eaa.bin", SMALL),
+            f("/d/3a9f00c2de41b7765a0c1e98f2d4b6a2.bin", BIG),
+            f("/d/7b10ccde4f9a0e3366d2a1b8c5e4f7a9.bin", SMALL),
         ],
     );
     assert_eq!(r.len(), 1);
-    assert_eq!(r[0].to, PathBuf::from("/d/My Important Download 2020.bin"));
+    assert_eq!(r[0].to, PathBuf::from("/d/Coastal Survey 2031.bin"));
 }
 
 #[test]
 fn one_small_file_is_the_biggest() {
-    let r = plan_deobfuscation("My Important Download 2020", &[f("/d/blabla.txt", SMALL)]);
-    assert_eq!(r[0].to, PathBuf::from("/d/My Important Download 2020.txt"));
+    let r = plan_deobfuscation("Coastal Survey 2031", &[f("/d/zzq.txt", SMALL)]);
+    assert_eq!(r[0].to, PathBuf::from("/d/Coastal Survey 2031.txt"));
 }
 
 #[test]
 fn files_in_subdirectories_are_renamed_in_place() {
-    let p = "/d/testdir1/testdir2/111c1c9e2bdfb5114044bf25152b7eab.bin";
-    let r = plan_deobfuscation("My Important Download 2020", &[f(p, BIG)]);
+    let p = "/d/lvl_a/lvl_b/3a9f00c2de41b7765a0c1e98f2d4b6a1.bin";
+    let r = plan_deobfuscation("Coastal Survey 2031", &[f(p, BIG)]);
     assert_eq!(
         r[0].to,
-        PathBuf::from("/d/testdir1/testdir2/My Important Download 2020.bin")
+        PathBuf::from("/d/lvl_a/lvl_b/Coastal Survey 2031.bin")
     );
 }
 
 #[test]
 fn dvd_and_bluray_folders_disable_deobfuscation() {
     for dir in ["VIDEO_TS", "audio_ts", "BDMV", "video_ts"] {
-        let p = format!("/d/{dir}/111c1c9e2bdfb5114044bf25152b7eab.bin");
+        let p = format!("/d/{dir}/3a9f00c2de41b7765a0c1e98f2d4b6a1.bin");
         assert!(
-            plan_deobfuscation("My DVD 2021", &[f(&p, BIG)]).is_empty(),
+            plan_deobfuscation("Disc Image 2030", &[f(&p, BIG)]).is_empty(),
             "{dir}"
         );
     }
@@ -190,7 +184,7 @@ fn dvd_and_bluray_folders_disable_deobfuscation() {
     let r = plan_deobfuscation(
         "X Y",
         &[f(
-            "/d/my_video_ts_stuff/111c1c9e2bdfb5114044bf25152b7eab.bin",
+            "/d/my_video_ts_stuff/3a9f00c2de41b7765a0c1e98f2d4b6a1.bin",
             BIG,
         )],
     );
@@ -202,14 +196,14 @@ fn similar_sized_files_are_left_alone() {
     let files: Vec<_> = (1..=4)
         .map(|i| f(&format!("/d/file{i}.bin"), BIG))
         .collect();
-    assert!(plan_deobfuscation("My Important Download 2020", &files).is_empty());
+    assert!(plan_deobfuscation("Coastal Survey 2031", &files).is_empty());
 }
 
 #[test]
 fn readable_or_excluded_big_files_are_left_alone() {
-    assert!(plan_deobfuscation("Job", &[f("/d/Great_File_1969.iso", BIG)]).is_empty());
+    assert!(plan_deobfuscation("Job", &[f("/d/Harbour_Lights_2001.iso", BIG)]).is_empty());
     for ext in ["vob", "rar", "par2", "mts", "m2ts", "bdmv", "MPLS"] {
-        let p = format!("/d/111c1c9e2bdfb5114044bf25152b7eaa.{ext}");
+        let p = format!("/d/3a9f00c2de41b7765a0c1e98f2d4b6a2.{ext}");
         assert!(plan_deobfuscation("Job", &[f(&p, BIG)]).is_empty(), "{ext}");
     }
 }
@@ -218,13 +212,13 @@ fn readable_or_excluded_big_files_are_left_alone() {
 fn nasty_input() {
     assert!(plan_deobfuscation("Job", &[]).is_empty());
     // duplicates are collapsed
-    let one = f("/d/111c1c9e2bdfb5114044bf25152b7eaa.bin", BIG);
+    let one = f("/d/3a9f00c2de41b7765a0c1e98f2d4b6a2.bin", BIG);
     assert_eq!(plan_deobfuscation("Job", &[one.clone(), one]).len(), 1);
 }
 
 #[test]
 fn extension_is_lowercased_and_names_are_sanitised() {
-    let r = plan_deobfuscation("A/B", &[f("/d/111c1c9e2bdfb5114044bf25152b7eaa.MKV", BIG)]);
+    let r = plan_deobfuscation("A/B", &[f("/d/3a9f00c2de41b7765a0c1e98f2d4b6a2.MKV", BIG)]);
     assert_eq!(r[0].to, PathBuf::from("/d/A_B.mkv"));
 }
 
@@ -233,7 +227,7 @@ fn targets_avoid_other_listed_files() {
     let r = plan_deobfuscation(
         "Job",
         &[
-            f("/d/111c1c9e2bdfb5114044bf25152b7eaa.bin", BIG),
+            f("/d/3a9f00c2de41b7765a0c1e98f2d4b6a2.bin", BIG),
             f("/d/Job.bin", SMALL),
         ],
     );
@@ -241,10 +235,13 @@ fn targets_avoid_other_listed_files() {
 }
 
 #[test]
-fn prefix_matching_is_textual_like_sabnzbd() {
-    // "/d/myiso2.txt" shares the textual prefix "/d/myiso"
-    let r = plan_deobfuscation("Job", &[f("/d/myiso.iso", BIG), f("/d/myiso2.txt", SMALL)]);
-    assert!(targets(&r).contains(&("/d/myiso2.txt".into(), "/d/Job2.txt".into())));
+fn prefix_matching_is_textual() {
+    // "/d/qzpack2.txt" shares the textual prefix "/d/qzpack"
+    let r = plan_deobfuscation(
+        "Job",
+        &[f("/d/qzpack.iso", BIG), f("/d/qzpack2.txt", SMALL)],
+    );
+    assert!(targets(&r).contains(&("/d/qzpack2.txt".into(), "/d/Job2.txt".into())));
 }
 
 // ---- subtitles -----------------------------------------------------------------------------------
@@ -252,21 +249,21 @@ fn prefix_matching_is_textual_like_sabnzbd() {
 #[test]
 fn subtitles_are_renamed_after_the_big_file() {
     let files = [
-        f("/d/bigfile.avi", BIG),
-        f("/d/bigfile.srt", SMALL),
-        f("/d/dut.srt", SMALL),
+        f("/d/mainvid.avi", BIG),
+        f("/d/mainvid.srt", SMALL),
+        f("/d/ned.srt", SMALL),
         f("/d/readme.txt", SMALL),
     ];
     let r = plan_subtitle_renames(&files);
     assert_eq!(
         targets(&r),
-        vec![("/d/dut.srt".into(), "/d/bigfile.dut.srt".into())]
+        vec![("/d/ned.srt".into(), "/d/mainvid.ned.srt".into())]
     );
     // second run with the result: nothing to do
     let again = [
-        f("/d/bigfile.avi", BIG),
-        f("/d/bigfile.srt", SMALL),
-        f("/d/bigfile.dut.srt", SMALL),
+        f("/d/mainvid.avi", BIG),
+        f("/d/mainvid.srt", SMALL),
+        f("/d/mainvid.ned.srt", SMALL),
         f("/d/readme.txt", SMALL),
     ];
     assert!(plan_subtitle_renames(&again).is_empty());
@@ -279,7 +276,7 @@ fn subtitles_need_srt_and_a_clear_biggest_file() {
         plan_subtitle_renames(&[f("/d/a.avi", BIG), f("/d/b.avi", BIG), f("/d/c.srt", SMALL)])
             .is_empty()
     );
-    // case-sensitive like sabnzbd
+    // the .srt match is case-sensitive
     assert!(plan_subtitle_renames(&[f("/d/a.avi", BIG), f("/d/b.SRT", SMALL)]).is_empty());
 }
 
@@ -301,7 +298,7 @@ fn popular_extensions() {
     ] {
         assert!(has_popular_extension(Path::new(p), &[]), "{p}");
     }
-    for p in ["a.xyz", "noext", "a.kjladsflkjads", ".hidden"] {
+    for p in ["a.xyz", "noext", "a.qqxqqzzz", ".hidden"] {
         assert!(!has_popular_extension(Path::new(p), &[]), "{p}");
     }
     assert!(has_popular_extension(
@@ -385,23 +382,23 @@ fn create(dir: &Path, name: &str, size: u64) -> PathBuf {
 #[test]
 fn deobfuscate_on_disk() {
     let tmp = TempDir::new().expect("tmp");
-    let iso = create(tmp.path(), "myiso.iso", BIG);
-    let srt = create(tmp.path(), "myiso.srt", SMALL);
-    let sample = create(tmp.path(), "myiso-sample.iso", SMALL);
-    let txt = create(tmp.path(), "something.txt", SMALL);
+    let iso = create(tmp.path(), "qzpack.iso", BIG);
+    let srt = create(tmp.path(), "qzpack.srt", SMALL);
+    let sample = create(tmp.path(), "qzpack-sample.iso", SMALL);
+    let txt = create(tmp.path(), "readme-first.txt", SMALL);
     let files: Vec<_> = [&iso, &srt, &sample, &txt]
         .iter()
         .map(|p| ((*p).clone(), fs::metadata(p).expect("meta").len()))
         .collect();
-    let plan = plan_deobfuscation("My Important Download 2020", &files);
+    let plan = plan_deobfuscation("Coastal Survey 2031", &files);
     let done = apply_renames(&plan).expect("apply");
     assert_eq!(done.len(), 3);
     assert!(!iso.exists() && !srt.exists() && !sample.exists());
     assert!(txt.exists());
     for n in [
-        "My Important Download 2020.iso",
-        "My Important Download 2020.srt",
-        "My Important Download 2020-sample.iso",
+        "Coastal Survey 2031.iso",
+        "Coastal Survey 2031.srt",
+        "Coastal Survey 2031-sample.iso",
     ] {
         assert!(tmp.path().join(n).is_file(), "{n}");
     }
@@ -410,7 +407,7 @@ fn deobfuscate_on_disk() {
 #[test]
 fn apply_renames_avoids_existing_files_on_disk() {
     let tmp = TempDir::new().expect("tmp");
-    let src = create(tmp.path(), "111c1c9e2bdfb5114044bf25152b7eaa.bin", BIG);
+    let src = create(tmp.path(), "3a9f00c2de41b7765a0c1e98f2d4b6a2.bin", BIG);
     let taken = create(tmp.path(), "Job.bin", 1);
     let plan = plan_deobfuscation("Job", &[(src.clone(), BIG)]);
     let done = apply_renames(&plan).expect("apply");
@@ -422,7 +419,7 @@ fn apply_renames_avoids_existing_files_on_disk() {
 #[test]
 fn par2_free_end_to_end_with_extension_fix() {
     let tmp = TempDir::new().expect("tmp");
-    let obf = create(tmp.path(), "kjladsflkjadf.adsflkjads", 0);
+    let obf = create(tmp.path(), "wqpzmv.qqxqq", 0);
     fs::write(
         &obf,
         [b"\x89PNG\r\n\x1a\n".as_slice(), &vec![0u8; 5000]].concat(),
@@ -430,7 +427,7 @@ fn par2_free_end_to_end_with_extension_fix() {
     .expect("write");
     let fixes = plan_extension_fixes(std::slice::from_ref(&obf), &[], |p| read_head(p, 512));
     let fixed = apply_renames(&fixes).expect("apply");
-    assert_eq!(fixed, vec![tmp.path().join("kjladsflkjadf.adsflkjads.png")]);
+    assert_eq!(fixed, vec![tmp.path().join("wqpzmv.qqxqq.png")]);
 }
 
 #[test]

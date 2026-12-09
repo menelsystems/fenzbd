@@ -1,5 +1,9 @@
 # SABnzbd ancillary subsystems: behavioural spec
 
+> Written in our own words from reading SABnzbd's behaviour. `file:line` references point into the
+> SABnzbd source tree used for comparison and are kept for traceability only; no SABnzbd code is
+> reproduced here, and fenzbd contains none.
+
 Source root: `sabnzbd/` (paths below relative to it; `SABnzbd.py` is the entry script). Line numbers refer to the reference copy. This is a Starlette/uvicorn-era SABnzbd (CONFIG_VERSION 19, sessions.sab, history DB user_version 9).
 
 ---
@@ -15,40 +19,8 @@ Source root: `sabnzbd/` (paths below relative to it; `SABnzbd.py` is the entry s
 - Backup: online backup API snapshot (`history_db_snapshot`, :908). History DB and `totals10.sab` are in CONFIG_BACKUP_FILES (constants.py:96).
 
 ### 1.2 Schema (created fresh at `create_history_db`, :257-297; user_version = 9)
-```sql
-CREATE TABLE history (
- "id" INTEGER PRIMARY KEY,
- "completed" INTEGER NOT NULL,      -- unix seconds
- "name" TEXT NOT NULL,              -- nzo.final_name
- "nzb_name" TEXT NOT NULL,          -- nzo.filename
- "category" TEXT, "pp" TEXT,        -- pp: "" | "R" | "U" | "D"  (PP_LOOKUP, unknown "X")
- "script" TEXT, "report" TEXT,      -- report: "future" for failed URL fetch else ""
- "url" TEXT, "status" TEXT, "nzo_id" TEXT,
- "storage" TEXT,                    -- final completed path (clip_path'd)
- "path" TEXT,                       -- incomplete download path
- "script_log" BLOB,                 -- zlib-compressed utf8 script output
- "script_line" TEXT,
- "download_time" INTEGER, "postproc_time" INTEGER,
- "stage_log" TEXT,                  -- see 1.5
- "downloaded" INTEGER, "completeness" INTEGER,  -- completeness unused
- "fail_message" TEXT, "url_info" TEXT,
- "bytes" INTEGER, "meta" TEXT,      -- meta unused
- "series" TEXT,                     -- unused (kept for downgrade)
- "md5sum" TEXT, "password" TEXT, "duplicate_key" TEXT,
- "archive" INTEGER,                 -- NULL = visible, 1 = archived
- "time_added" INTEGER);
-CREATE UNIQUE INDEX idx_history_nzo_id ON history(nzo_id);
-CREATE INDEX idx_history_archive_completed ON history(archive, completed DESC);
-CREATE TABLE rss (   -- RSS state lives in the same DB file, see section 2.6
- "id" INTEGER PRIMARY KEY, "feed" TEXT NOT NULL, "state" TEXT NOT NULL, "title" TEXT NOT NULL,
- "url" TEXT NOT NULL, "infourl" TEXT, "category" TEXT, "cat" TEXT, "pp" INTEGER, "script" TEXT,
- "priority" INTEGER, "season" INTEGER, "episode" INTEGER, "size" INTEGER, "rule" INTEGER,
- "age" INTEGER NOT NULL, "initial_scan" INTEGER, "seen_at" INTEGER NOT NULL,
- "downloaded_at" INTEGER, "archived_at" INTEGER, UNIQUE (feed, url));
-CREATE INDEX idx_rss_feed ON rss(feed);
-CREATE INDEX idx_rss_feed_state ON rss(feed, state);
-CREATE INDEX idx_rss_feed_state_downloaded_at_age ON rss(feed, state, downloaded_at DESC, age DESC);
-```
+Table `history`, one row per finished job: integer id; completion time (unix seconds); final name; NZB file name; category; pp as a one-letter code ("", R, U, D; unknown X); script; report ("future" for a failed URL fetch); URL; status; nzo_id (unique index); storage (final path); incomplete path; zlib-compressed script output and its last line; download and post-processing seconds; the stage log (see 1.5); bytes downloaded; an unused completeness field; fail message; URL info; size in bytes; unused meta and series fields; MD5 sum; password; duplicate key; an archive flag (NULL visible, 1 archived); time added. Indexed by (archive, completed descending).
+Table `rss` (same file, see section 2.4): id; feed; state; title; URL; info URL; indexer category; user category; pp; script; priority; season; episode; size; deciding rule; age; initial-scan flag; first/last seen; downloaded and archived times; unique per (feed, URL); indexed by feed, (feed, state) and (feed, state, downloaded desc, age desc).
 Migrations (:122-200): v1 add `series`,`md5sum`; v2 `password`; v3 `duplicate_key` (copy from series); v4 `archive`; v5 `time_added`; v7 dedupe nzo_id (duplicates get random uuid4) + unique index + archive index; v8 create rss table + import legacy `rss_data.sab` pickle; v9 strip `<a href="./scriptlog?name=...">..</a>` from stage_log. (v6 skipped.) A Rust impl can create the v9 schema directly and set `PRAGMA user_version = 9`; existing DBs from SABnzbd should open unchanged.
 
 ### 1.3 Insert (`add_history_db`, :432; `build_history_info`, :789)
@@ -109,13 +81,19 @@ Special sites (`special_rss_site`): URL matches (case-insens substring) any of r
 - Each normalised entry is merged with existing DB row by (feed, url): keeps cat, pp, script, priority, rule, state, downloaded_at.
 
 ### 2.3 Filter types (`FeedRuleType` :88; `FeedRule.matches` :344; `FeedConfig.evaluate` :514)
-Codes: `A` accept (title regex match -> accept, stop), `R` reject (match -> reject, stop), `M` must-match (title does NOT match -> reject), `C` category (entry category present and regex doesn't match -> reject), `<` at-most size (size>0 and `from_units(value) < size` -> reject), `>` at-least size (size>0 and `from_units(value) > size` -> reject), `F` from (reject if season/episode before given `SxxEyy`; unparsable expr -> passes), `S` from-show (accept if title matches show prefix AND season/episode >= SxxEyy; show name = part before the SxxEyy, `.`/`_` -> space, spaces -> `[._ ]+`, regex case-insens), `G` age.
-- Rules evaluated in order, disabled (`enabled=="0"`) skipped; first rule returning True (match) or False (reject) stops evaluation; `None` = continue. No rule decided -> not matched (state BAD). Note regex compiled for all non-numeric types (A,M,R,C); for `F/S` pattern `s*(\d+)[ex](\d+)` (case-insens) searched in value.
-- Regex vs wildcard (`misc.convert_filter` :370): lowercase+strip; prefix `re:` -> raw regex (rest stripped); else wildcard: escape `\ ^ $ . [ ] ( ) + | { }`, `?` -> `.`, `*` -> `.*`. Compiled case-insensitive; failure -> None (rule with None regex never matches). Search is `re.search` (unanchored).
-- Age rule `G`: value `^\s*(<=|>=|=<|=>|[<>])?\s*(\d+)\s*(mo|[ywdhms])?\s*$` (case-insens). Unit default `d`; no comparator = max age. `>`/`>=` = entry must be at least that old (age <= now-delta); `<`/`<=`/bare = no older than (age >= now-delta). Calendar-aware (relativedelta; y, mo). Unparseable -> ignored (passes). Entry with no age -> rule doesn't apply.
-- If F/S rules exist and season/episode missing -> derived from title via sorting `BasicAnalyzer` (guessit season_num/episode_num).
-- Resolution of category/pp/script/priority (:567-615): `rule category` > `feed default cat` > (indexer cat via `cat_convert` if no default) ; then `cat_to_opts` supplies category pp/script/priority only when neither rule nor entry category exist; rule pp/script/priority override if set (non-"Default"/non-"*"). Normalisation: ""/`*`/`default` -> None; priority -100/"" -> None; pp must be 0..3. `FeedConfig.default_category` is dropped if not a known category (`list_cats(default=False)`).
-- `cat_convert` (misc.py:387): indexer cat -> user category via (1) category `newzbin` tags wildcard-match (`^pattern$`, case-insens) in ordered category list; (2) exact case-insens name match; (3) indexer cat startswith user cat; else None.
+Rule codes and their verdicts:
+- `A` accept: title pattern found -> accept. `R` reject: found -> reject. `M` must match: not found -> reject.
+- `C` category: the entry has an indexer category the pattern does not match -> reject.
+- `<` at most / `>` at least: with a known size outside the bound (value parsed with K/M/G units) -> reject.
+- `F` from: the entry's season/episode is before the `SxxEyy` (or `NxM`) named in the value -> reject; a value without one passes.
+- `S` from show: at or after that episode and the show name written before it is found in the title (its separators match any run of `.`, `_` or space; case-insensitive) -> accept.
+- `G` age: the entry's posting time violates the bound -> reject (details below).
+Rules run in order, disabled ones skipped; the first verdict ends evaluation; with no accepting verdict the entry is not matched (state B).
+Patterns (`misc.convert_filter` :370): the value is trimmed and lower-cased; `re:` introduces a regular expression, otherwise it is a wildcard where `*` is any run and `?` any one character and everything else is literal. Matching is case-insensitive and unanchored; a pattern that does not compile never matches.
+Age bound: optional comparator (`<`, `<=`, `=<`, `>`, `>=`, `=>`), a number and an optional unit (y, mo, w, d, h, m, s; default days), spaces allowed. A `>` form means "at least this old", everything else "no older than"; years and months are calendar units. An unparseable bound and an entry without a date pass.
+If the feed has `F`/`S` rules and the entry lacks season or episode, both are derived from the title.
+Category and options (:567-615): an unmatched entry gets the feed's default category; a matched one the deciding rule's category; failing both, without a feed default, the indexer category mapped through `cat_convert`; else the feed default. pp and script come from the deciding rule when set, else from the category when neither rule nor entry names a category, else from the feed. Priority comes from the deciding rule when set, from the category only when no rule decided and the entry has no indexer category, else from the feed. Blank, `*` and `default` mean unset; priority -100 means unset; pp must be 0-3. A feed default category that does not exist is ignored.
+`cat_convert` (misc.py:387): indexer category to user category by (1) a category whose indexer patterns (wildcards) match the whole value, any case, in category order; (2) a category with exactly that name; (3) a category whose name the value starts with; else none.
 
 ### 2.4 State machine & dedupe store (the `rss` table)
 States (`RSSState`): `G` good/matched, `B` bad/unmatched, `D` downloaded, `X` expired. Unique key (feed,url).
@@ -168,7 +146,7 @@ Built-in tasks added every (re)load: RSS interval (above); if `check_new_rel` !=
 Other scheduler duties: `plan_resume(minutes)` (one-shot "pause for N minutes": `pause_end = now+N*60`, single task `__oneshot_resume` validates `when` in `(pause_end-5, pause_end+55)`, then `Downloader.pause()`; N<=0 -> unpause_all), `pause_int()` -> "M:SS" string ("0" if none, "-" prefix if negative), `pause_check()` force-resume if timer negative, `plan_diskspace_resume(dir, required)` interval task start 300 s, every 540 s -> resume when free > required & `fulldisk_autoresume`, `plan_required_server_resume(5)`, `plan_server(action, parms, minutes)`.
 
 ### 3.3 Startup state resolution (`analyse`, :253; called at `__init__.py:311` with `pause_downloader`)
-`sort_schedules(all_events=True)` (:472): for each line (bad lines skipped; `dd=="*"`->`1234567`; non-digit dd skipped) and each day digit compute `then = (d-1)*1440 + h*60 + m`, `dif = then - now_minute_of_week` where now = `weekday*1440 + h*60+m` (Monday=0); negative dif += 10080 (event will recur next week). Events are sorted ascending by dif and applied in that order, so the LAST applied event is the one furthest in the future in the wrap-around, i.e. the most recently passed event; the final state therefore equals the state after the most recent past event. Disabled (`ev[4]=="0"`) skipped. State machine over events: pause->paused=True; pause_all->paused_all=True,pp_pause_event; resume->paused=False,paused_all=False; pause_post/resume_post; speedlimit->value; pause_all_{low,normal,high}/resume_all_*; enable_quota/disable_quota; enable_server/disable_server (servers[name]=1/0). Not tracked: pause_cat/resume_cat/others.
+At startup the scheduler reconstructs what the schedule says should be in effect now: each enabled event, on each of its days (lines with a days field that is neither digits nor `*` are ignored; `*` means every day), is placed at its most recent occurrence within the past week, and the events are replayed oldest first so the latest one decides. An event due in the current minute has not run yet and counts as a week old; equally old events apply in line order (sort_schedules :472). Tracked: pause, pause_all (also marks a post-processing pause event), resume (clears both pauses), pause_post/resume_post, speed limit, per-priority pause/resume, quota on/off, and server enable/disable. Category pauses and other actions are not tracked.
 Apply (unless `was_paused`, i.e. started with `-p` or `start_paused`): paused_all -> `pause_all()` else `unpause_all()`; `Downloader.set_paused_state(paused or paused_all)`. Then post-processor pause/resume to match `pause_post`; `limit_speed` if a speedlimit event was seen; `BPSMeter.set_status(quota, action=False)` (default quota=True); servers whose enable differs are set and `update_server`; config saved. `analyse(priority=X)` returns only that priority's paused flag (low/normal/high; others False) - used by queue to decide priority pauses.
 
 ---

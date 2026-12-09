@@ -1,6 +1,7 @@
 {
   "name": "fenzbd-web",
   "private": true,
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@12.16.1",
   "scripts": {

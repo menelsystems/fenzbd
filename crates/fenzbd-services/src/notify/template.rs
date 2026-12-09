@@ -564,10 +564,11 @@ mod tests {
             ("msg", "File not on server".into()),
         ]);
         let out = render(t, &v);
-        assert!(out.starts_with("To: me@x\nFrom: sab@x\nDate: Mon, 6 Jan 2025 10:00:00 +0000\nSubject: SABnzbd failed to fetch an NZB\nX-priority: 5\nX-MS-priority: 5\n\nHi,\n"));
-        assert!(out.contains(
-            "retrieve the NZB from http://u/x.nzb.\nThe error message was: File not on server\n"
-        ));
-        assert!(out.ends_with("Bye\n"));
+        assert!(out.starts_with("To: me@x\nFrom: sab@x\nDate: Mon, 6 Jan 2025 10:00:00 +0000\nSubject: [fenzbd] Could not fetch NZB\nX-priority: 5\nX-MS-priority: 5\n\nFetching"), "{out}");
+        assert!(
+            out.contains("failed:\n    http://u/x.nzb\n\nReason: File not on server\n"),
+            "{out}"
+        );
+        assert!(out.ends_with("--\nfenzbd\n"));
     }
 }

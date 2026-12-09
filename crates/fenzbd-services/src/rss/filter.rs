@@ -1,21 +1,22 @@
 //! RSS filter rules and category/option resolution.
 //!
-//! A faithful port of sabnzbd's `FeedRule.matches` and `FeedConfig.evaluate` (including the
-//! quirks that are observable in which jobs get downloaded and with what options):
+//! Behaviour (see `docs/spec/ancillary.md` §2.3):
 //!
-//! * rules run in order, disabled ones are skipped, the first rule that returns a verdict
-//!   (`Some(true)` accept / `Some(false)` reject) ends evaluation;
-//! * patterns are wildcards (`*`, `?`) unless they start with `re:`; both are lower-cased
-//!   first (so `re:\D` means `\d`, as in sabnzbd) and searched case-insensitively with
-//!   `fancy-regex` (look-around and back-references work; a pattern that fails to compile
-//!   logs a warning and the rule never matches, like sabnzbd).
-
-use std::sync::LazyLock;
+//! * rules run in order, disabled ones are skipped, and the first rule that reaches a
+//!   verdict (accept or reject) ends evaluation; an entry no rule accepts is not matched;
+//! * text patterns are wildcards (`*`, `?`) unless they start with `re:`. The whole
+//!   pattern is lower-cased before compiling (so in a `re:` pattern `\D` means `\d`) and
+//!   searched case-insensitively with `fancy-regex`, so look-around and back-references
+//!   work. A pattern that does not compile logs a warning and never matches;
+//! * the job's category, post-processing, script and priority come from the deciding
+//!   rule, the feed defaults and the category table, in the order described on
+//!   [`FeedFilter::evaluate`].
 
 use chrono::{DateTime, Duration, Months, Utc};
 use fenzbd_config::units::from_units;
 use fenzbd_config::{Config, FilterType, PostProc, Priority as CfgPriority, RssFeed, RssFilter};
-use regex::{Regex, RegexBuilder};
+use regex::RegexBuilder;
+use std::sync::LazyLock;
 
 /// What a rule looks at.
 #[derive(Debug, Clone, Copy)]
@@ -55,91 +56,67 @@ pub struct Evaluation {
     pub priority: Option<i8>,
 }
 
-fn norm_str(v: &str) -> Option<String> {
+/// A configured text value, or `None` when blank or one of the "use the default" spellings.
+fn explicit(v: &str) -> Option<String> {
     let t = v.trim();
-    (!t.is_empty() && !matches!(t.to_lowercase().as_str(), "*" | "default")).then(|| t.to_owned())
+    let is_default = t.is_empty() || t == "*" || t.eq_ignore_ascii_case("default");
+    (!is_default).then(|| t.to_owned())
 }
 
-fn norm_priority(p: CfgPriority) -> Option<i8> {
-    match p.as_i64() {
-        -100 => None,
-        n => i8::try_from(n).ok(),
-    }
+/// A configured priority, or `None` for "default" (-100).
+fn explicit_priority(p: CfgPriority) -> Option<i8> {
+    Some(p.as_i64())
+        .filter(|&n| n != -100)
+        .and_then(|n| i8::try_from(n).ok())
 }
 
-fn norm_pp(p: &PostProc) -> Option<u8> {
-    p.as_str()
-        .trim()
-        .parse::<u8>()
-        .ok()
-        .filter(|n| (0..=3).contains(n))
+/// A configured post-processing level 0..=3, or `None`.
+fn explicit_pp(p: &PostProc) -> Option<u8> {
+    p.as_str().trim().parse::<u8>().ok().filter(|n| *n <= 3)
 }
 
-/// Lowercased wildcard to regex source (`misc.wildcard_to_re`).
-fn wildcard_to_re(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() * 2);
-    for ch in text.chars() {
-        match ch {
-            '\\' => out.push_str(r"\\"),
-            '^' => out.push_str(r"\^"),
-            '$' => out.push_str(r"\$"),
-            '.' => out.push_str(r"\."),
-            '[' => out.push_str(r"\["),
-            ']' => out.push_str(r"\]"),
-            '(' => out.push_str(r"\("),
-            ')' => out.push_str(r"\)"),
-            '+' => out.push_str(r"\+"),
-            '?' => out.push('.'),
-            '|' => out.push_str(r"\|"),
-            '{' => out.push_str(r"\{"),
-            '}' => out.push_str(r"\}"),
-            '*' => out.push_str(".*"),
-            c => out.push(c),
+/// Regex source for a wildcard pattern: `*` is any run, `?` any one character, everything
+/// else is literal.
+fn wildcard_source(pattern: &str) -> String {
+    let mut src = String::with_capacity(pattern.len() * 2);
+    for piece in pattern.split_inclusive(['*', '?']) {
+        let (text, wild) = match piece.chars().last() {
+            Some(c @ ('*' | '?')) => (&piece[..piece.len() - 1], Some(c)),
+            _ => (piece, None),
+        };
+        src.push_str(&regex::escape(text));
+        match wild {
+            Some('*') => src.push_str(".*"),
+            Some(_) => src.push('.'),
+            None => {}
         }
     }
-    out
+    src
 }
 
-/// Compile a filter pattern (`misc.convert_filter`). `None` when it does not compile.
+/// Compile a rule pattern (wildcard, or regex after `re:`). `None` when it does not compile.
 pub fn convert_filter(text: &str) -> Option<fancy_regex::Regex> {
-    let text = text.trim().to_lowercase();
-    let src = match text.strip_prefix("re:") {
-        Some(rest) => rest.trim().to_owned(),
-        None => wildcard_to_re(&text),
-    };
-    match fancy_regex::Regex::new(&format!("(?i){src}")) {
-        Ok(r) => Some(r),
-        Err(e) => {
-            tracing::warn!("Could not compile RSS filter regex {text:?}: {e}");
-            None
-        }
-    }
+    let lowered = text.trim().to_lowercase();
+    let source = lowered
+        .strip_prefix("re:")
+        .map_or_else(|| wildcard_source(&lowered), |re| re.trim().to_owned());
+    fancy_regex::Regex::new(&format!("(?i){source}"))
+        .inspect_err(|e| tracing::warn!("Could not compile RSS filter regex {lowered:?}: {e}"))
+        .ok()
 }
 
-static RE_SP: LazyLock<Regex> = LazyLock::new(|| {
-    #[allow(clippy::expect_used)]
-    RegexBuilder::new(r"s*(\d+)[ex](\d+)")
-        .case_insensitive(true)
-        .build()
-        .expect("static regex")
-});
-static RE_AGE: LazyLock<Regex> = LazyLock::new(|| {
-    #[allow(clippy::expect_used)]
-    RegexBuilder::new(r"^\s*(<=|>=|=<|=>|[<>])?\s*(\d+)\s*(mo|[ywdhms])?\s*$")
-        .case_insensitive(true)
-        .build()
-        .expect("static regex")
-});
-static RE_GUESS: LazyLock<Regex> = LazyLock::new(|| {
-    #[allow(clippy::expect_used)]
-    Regex::new(r"(?i)(?:^|[^a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})|(?:^|[^0-9])(\d{1,2})x(\d{2,3})(?:[^0-9]|$)")
-        .expect("static regex")
+#[allow(clippy::expect_used)]
+static SEASON_EPISODE_IN_TITLE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?i)(?:^|[^a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})|(?:^|[^0-9])(\d{1,2})x(\d{2,3})(?:[^0-9]|$)",
+    )
+    .expect("static regex")
 });
 
-/// Best-effort season/episode from a release name (sabnzbd asks its sorting analyser; this
-/// covers `S01E02` and `1x02`, the forms RSS `F`/`S` filters care about).
+/// Best-effort season/episode from a release name (`S01E02` and `1x02` forms, which is what
+/// the `F`/`S` rules need); `(0, 0)` when neither is found.
 pub fn guess_season_episode(title: &str) -> (i64, i64) {
-    RE_GUESS
+    SEASON_EPISODE_IN_TITLE
         .captures(title)
         .and_then(|c| {
             let (s, e) = c.get(1).zip(c.get(2)).or_else(|| c.get(3).zip(c.get(4)))?;
@@ -153,7 +130,7 @@ pub fn guess_season_episode(title: &str) -> (i64, i64) {
 pub struct Rule {
     kind: FilterType,
     value: String,
-    regex: Option<fancy_regex::Regex>,
+    pattern: Option<fancy_regex::Regex>,
     category: Option<String>,
     priority: Option<i8>,
     pp: Option<u8>,
@@ -164,7 +141,7 @@ pub struct Rule {
 impl Rule {
     /// Compile a configured filter.
     pub fn new(f: &RssFilter) -> Self {
-        let numeric = matches!(
+        let textual = !matches!(
             f.filter_type,
             FilterType::AtMost
                 | FilterType::AtLeast
@@ -175,11 +152,15 @@ impl Rule {
         Rule {
             kind: f.filter_type.clone(),
             value: f.value.clone(),
-            regex: (!numeric).then(|| convert_filter(&f.value)).flatten(),
-            category: norm_str(&f.category),
-            priority: norm_priority(f.priority),
-            pp: norm_pp(&f.pp),
-            script: norm_str(&f.script),
+            pattern: if textual {
+                convert_filter(&f.value)
+            } else {
+                None
+            },
+            category: explicit(&f.category),
+            priority: explicit_priority(f.priority),
+            pp: explicit_pp(&f.pp),
+            script: explicit(&f.script),
             enabled: f.enabled,
         }
     }
@@ -189,56 +170,44 @@ impl Rule {
         &self.kind
     }
 
-    /// `Some(true)` accept, `Some(false)` reject, `None` rule does not decide.
-    pub fn matches(&self, f: &Facts<'_>, now: i64) -> Option<bool> {
-        match &self.kind {
-            FilterType::Category => {
-                if let Some(cat) = f.category.filter(|c| !c.is_empty()) {
-                    let found = self
-                        .regex
-                        .as_ref()
-                        .is_some_and(|r| r.is_match(cat).unwrap_or(false));
-                    if !found {
-                        return Some(false);
-                    }
-                }
-            }
-            FilterType::AtMost if f.size > 0 => {
-                if from_units(&self.value) < size_f64(f.size) {
-                    return Some(false);
-                }
-            }
-            FilterType::AtLeast if f.size > 0 => {
-                if from_units(&self.value) > size_f64(f.size) {
-                    return Some(false);
-                }
-            }
-            FilterType::Age => {
-                if let Some(age) = f.age
-                    && !age_matches(age, &self.value, now)
-                {
-                    return Some(false);
-                }
-            }
-            FilterType::From if !episode_matches(f.season, f.episode, &self.value, None) => {
-                return Some(false);
-            }
-            FilterType::FromShow
-                if episode_matches(f.season, f.episode, &self.value, Some(f.title)) =>
-            {
-                return Some(true);
-            }
-            _ => {}
-        }
-
-        let found = self
-            .regex
+    fn pattern_finds(&self, text: &str) -> bool {
+        self.pattern
             .as_ref()
-            .is_some_and(|r| r.is_match(f.title).unwrap_or(false));
+            .is_some_and(|p| p.is_match(text).unwrap_or(false))
+    }
+
+    /// `Some(true)` accept, `Some(false)` reject, `None` when this rule does not decide.
+    ///
+    /// Only accept rules (`A`) and show rules (`S`) can accept; every other kind can only
+    /// reject or pass the entry on. Size, age and category rules do not apply when the entry
+    /// lacks that information.
+    pub fn matches(&self, f: &Facts<'_>, now: i64) -> Option<bool> {
+        const ACCEPT: Option<bool> = Some(true);
+        const REJECT: Option<bool> = Some(false);
+        let decide = |cond: bool, verdict: Option<bool>| if cond { verdict } else { None };
+        let size = || size_f64(f.size);
         match self.kind {
-            FilterType::MustMatch if !found => Some(false),
-            FilterType::Accept if found => Some(true),
-            FilterType::Reject if found => Some(false),
+            FilterType::Accept => decide(self.pattern_finds(f.title), ACCEPT),
+            FilterType::Reject => decide(self.pattern_finds(f.title), REJECT),
+            FilterType::MustMatch => decide(!self.pattern_finds(f.title), REJECT),
+            FilterType::Category => {
+                let cat = f.category.filter(|c| !c.is_empty());
+                decide(cat.is_some_and(|c| !self.pattern_finds(c)), REJECT)
+            }
+            FilterType::AtMost => decide(f.size > 0 && from_units(&self.value) < size(), REJECT),
+            FilterType::AtLeast => decide(f.size > 0 && from_units(&self.value) > size(), REJECT),
+            FilterType::Age => decide(
+                f.age.is_some_and(|age| !age_matches(age, &self.value, now)),
+                REJECT,
+            ),
+            FilterType::From => decide(
+                !episode_matches(f.season, f.episode, &self.value, None),
+                REJECT,
+            ),
+            FilterType::FromShow => decide(
+                episode_matches(f.season, f.episode, &self.value, Some(f.title)),
+                ACCEPT,
+            ),
             _ => None,
         }
     }
@@ -249,164 +218,266 @@ fn size_f64(v: u64) -> f64 {
     v as f64
 }
 
-/// Does `age` satisfy the age bound `expr` (`>3d`, `<=12h`, `1y`, `6mo`)? Unparseable
-/// expressions pass.
-pub fn age_matches(age: i64, expr: &str, now: i64) -> bool {
-    let Some(m) = RE_AGE.captures(expr) else {
-        return true;
-    };
-    let comparator = m.get(1).map_or("<", |c| c.as_str());
-    let Ok(amount) = m[2].parse::<u32>() else {
-        return true;
-    };
-    let unit = m
-        .get(3)
-        .map_or_else(|| "d".to_owned(), |u| u.as_str().to_lowercase());
-    let now_dt: DateTime<Utc> = DateTime::from_timestamp(now, 0).unwrap_or_default();
-    let amount_i = i64::from(amount);
-    let cutoff = match unit.as_str() {
-        "y" => amount
-            .checked_mul(12)
-            .and_then(|m| now_dt.checked_sub_months(Months::new(m))),
-        "mo" => now_dt.checked_sub_months(Months::new(amount)),
-        "w" => now_dt.checked_sub_signed(Duration::weeks(amount_i)),
-        "h" => now_dt.checked_sub_signed(Duration::hours(amount_i)),
-        "m" => now_dt.checked_sub_signed(Duration::minutes(amount_i)),
-        "s" => now_dt.checked_sub_signed(Duration::seconds(amount_i)),
-        _ => now_dt.checked_sub_signed(Duration::days(amount_i)),
-    };
-    let Some(cutoff) = cutoff else {
-        return true;
-    };
-    match comparator {
-        ">" | ">=" | "=>" => age <= cutoff.timestamp(),
-        _ => age >= cutoff.timestamp(),
-    }
+/// A parsed age bound such as `>3d`, `<=12h`, `1y` or `6mo`.
+#[derive(Debug, PartialEq, Eq)]
+struct AgeBound {
+    /// `true` for "older than" (`>`, `>=`, `=>`), `false` for "newer than" (the default).
+    older: bool,
+    amount: u32,
+    unit: AgeUnit,
 }
 
-/// `F`/`S` filters: is `season`/`episode` at or beyond the `SxxEyy` in `expr`? With a `title`
-/// the show name (the text before `SxxEyy`) must also match.
-pub fn episode_matches(season: i64, episode: i64, expr: &str, title: Option<&str>) -> bool {
-    let Some(m) = RE_SP.captures(expr) else {
-        return true;
-    };
-    let (Ok(req_season), Ok(req_episode)) = (m[1].parse::<i64>(), m[2].parse::<i64>()) else {
-        return true;
-    };
-    if season > req_season || (season == req_season && episode >= req_episode) {
-        let Some(title) = title else {
-            return true;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AgeUnit {
+    Years,
+    Months,
+    Weeks,
+    Days,
+    Hours,
+    Minutes,
+    Seconds,
+}
+
+impl AgeBound {
+    /// Parse `[comparator] number [unit]` with optional spaces; unit defaults to days.
+    fn parse(expr: &str) -> Option<Self> {
+        let rest = expr.trim();
+        let (older, rest) = [">=", "=>", "<=", "=<", ">", "<"]
+            .iter()
+            .find_map(|op| {
+                rest.strip_prefix(op)
+                    .map(|r| (op.starts_with('>') || op.ends_with('>'), r))
+            })
+            .unwrap_or((false, rest));
+        let rest = rest.trim_start();
+        let digits = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        if digits == 0 {
+            return None;
+        }
+        let amount = rest[..digits].parse().ok()?;
+        let unit_text = rest[digits..].trim().to_lowercase();
+        let unit = match unit_text.as_str() {
+            "" | "d" => AgeUnit::Days,
+            "y" => AgeUnit::Years,
+            "mo" => AgeUnit::Months,
+            "w" => AgeUnit::Weeks,
+            "h" => AgeUnit::Hours,
+            "m" => AgeUnit::Minutes,
+            "s" => AgeUnit::Seconds,
+            _ => return None,
         };
-        let start = m.get(0).map_or(0, |g| g.start());
-        let show = expr[..start]
-            .replace(['.', '_'], " ")
-            .trim()
-            .replace(' ', "[._ ]+");
-        RegexBuilder::new(&show)
-            .case_insensitive(true)
-            .build()
-            .is_ok_and(|r| r.is_match(title))
-    } else {
-        false
+        Some(Self {
+            older,
+            amount,
+            unit,
+        })
+    }
+
+    /// The moment `amount` units before `now` (calendar months and years).
+    fn cutoff(&self, now: DateTime<Utc>) -> Option<i64> {
+        let n = self.amount;
+        let back = |d: Duration| now.checked_sub_signed(d);
+        let t = match self.unit {
+            AgeUnit::Years => n
+                .checked_mul(12)
+                .and_then(|m| now.checked_sub_months(Months::new(m))),
+            AgeUnit::Months => now.checked_sub_months(Months::new(n)),
+            AgeUnit::Weeks => back(Duration::weeks(n.into())),
+            AgeUnit::Days => back(Duration::days(n.into())),
+            AgeUnit::Hours => back(Duration::hours(n.into())),
+            AgeUnit::Minutes => back(Duration::minutes(n.into())),
+            AgeUnit::Seconds => back(Duration::seconds(n.into())),
+        };
+        t.map(|t| t.timestamp())
     }
 }
 
+/// Does `age` satisfy the age bound `expr` (`>3d`, `<=12h`, `1y`, `6mo`)? Unparseable
+/// expressions pass. The comparator only says older or newer; equality counts either way.
+pub fn age_matches(age: i64, expr: &str, now: i64) -> bool {
+    let Some(bound) = AgeBound::parse(expr) else {
+        return true;
+    };
+    let now: DateTime<Utc> = DateTime::from_timestamp(now, 0).unwrap_or_default();
+    match bound.cutoff(now) {
+        None => true,
+        Some(cutoff) if bound.older => age <= cutoff,
+        Some(cutoff) => age >= cutoff,
+    }
+}
+
+/// Locate a `[s…]<season>(e|x)<episode>` reference in a rule value: the byte offset where
+/// it starts (including any run of `s` right before the season) and the two numbers.
+fn find_episode_reference(expr: &str) -> Option<(usize, &str, &str)> {
+    let bytes = expr.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if !bytes[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let season_end = i + bytes[i..].iter().take_while(|b| b.is_ascii_digit()).count();
+        let sep_ok = bytes
+            .get(season_end)
+            .is_some_and(|b| matches!(b.to_ascii_lowercase(), b'e' | b'x'));
+        let ep_len = bytes
+            .get(season_end + 1..)
+            .map_or(0, |r| r.iter().take_while(|b| b.is_ascii_digit()).count());
+        if sep_ok && ep_len > 0 {
+            let start = expr[..i].trim_end_matches(['s', 'S']).len();
+            return Some((
+                start,
+                &expr[i..season_end],
+                &expr[season_end + 1..season_end + 1 + ep_len],
+            ));
+        }
+        i = season_end;
+    }
+    None
+}
+
+/// `F`/`S` rules: is `season`/`episode` at or beyond the episode named in `expr`? With a
+/// `title`, the show name written before the episode in `expr` must also be found in it
+/// (dots, underscores and spaces in the name match any run of those).
+pub fn episode_matches(season: i64, episode: i64, expr: &str, title: Option<&str>) -> bool {
+    let Some((start, s, e)) = find_episode_reference(expr) else {
+        return true;
+    };
+    let (Ok(want_season), Ok(want_episode)) = (s.parse::<i64>(), e.parse::<i64>()) else {
+        return true;
+    };
+    if (season, episode) < (want_season, want_episode) {
+        return false;
+    }
+    let Some(title) = title else {
+        return true;
+    };
+    // Every single separator becomes "one or more separators"; the name is not escaped.
+    let name = expr[..start].replace(['.', '_'], " ");
+    let pattern = name.trim().split(' ').collect::<Vec<_>>().join("[._ ]+");
+    RegexBuilder::new(&pattern)
+        .case_insensitive(true)
+        .build()
+        .is_ok_and(|r| r.is_match(title))
+}
+
+/// What a category supplies to a job.
 #[derive(Debug, Clone)]
-struct Cat {
+struct CategoryEntry {
     name: String,
-    tags: Vec<String>,
+    /// Indexer category patterns (the `newzbin` option).
+    indexer_tags: Vec<String>,
     pp: Option<u8>,
     script: String,
     priority: i64,
 }
 
-/// Snapshot of the category table, for `cat_convert` and `cat_to_opts`.
+/// Options resolved through the category table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CategoryOptions {
+    name: String,
+    pp: Option<u8>,
+    script: String,
+    priority: i64,
+}
+
+/// Snapshot of the category table: indexer-category conversion and per-category options.
 #[derive(Debug, Clone)]
 pub struct CategoryTable {
-    cats: Vec<Cat>,
-    star: Cat,
+    named: Vec<CategoryEntry>,
+    fallback: CategoryEntry,
 }
 
 impl CategoryTable {
-    /// Build from the configuration (ordered like sabnzbd's category list, `*` first).
+    /// Build from the configuration, in configured order, with `*` kept apart as fallback.
     pub fn from_config(cfg: &Config) -> Self {
-        let conv = |c: &fenzbd_config::Category| Cat {
+        let entry = |c: &fenzbd_config::Category| CategoryEntry {
             name: c.name.clone(),
-            tags: c.newzbin.clone(),
-            pp: norm_pp(&c.pp),
+            indexer_tags: c.newzbin.clone(),
+            pp: explicit_pp(&c.pp),
             script: c.script.clone(),
             priority: c.priority.as_i64(),
         };
-        let star = conv(cfg.category(fenzbd_config::Category::DEFAULT_NAME));
-        let cats = cfg
-            .categories_sorted()
-            .into_iter()
-            .filter(|c| c.name != fenzbd_config::Category::DEFAULT_NAME)
-            .map(conv)
-            .collect();
-        Self { cats, star }
+        let star = fenzbd_config::Category::DEFAULT_NAME;
+        Self {
+            named: cfg
+                .categories_sorted()
+                .into_iter()
+                .filter(|c| c.name != star)
+                .map(entry)
+                .collect(),
+            fallback: entry(cfg.category(star)),
+        }
     }
 
     /// Is `name` a configured category other than `*`?
     pub fn contains(&self, name: &str) -> bool {
-        self.find(name).is_some()
+        self.lookup(name).is_some()
     }
 
-    fn find(&self, name: &str) -> Option<&Cat> {
-        self.cats.iter().find(|c| c.name.eq_ignore_ascii_case(name))
+    fn lookup(&self, name: &str) -> Option<&CategoryEntry> {
+        self.named
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case(name))
     }
 
-    /// Map an indexer category to a user category (`misc.cat_convert`): newznab tags
-    /// (wildcards, whole-string), then exact name, then prefix.
+    /// Map an indexer category to a user category. Tried in turn: a category whose indexer
+    /// patterns (wildcards, whole string, any case) match; a category with that exact name;
+    /// a category whose name starts the indexer category. Blank and `none` map to nothing.
     pub fn convert(&self, indexer: &str) -> Option<String> {
         if indexer.trim().is_empty() || indexer.eq_ignore_ascii_case("none") {
             return None;
         }
         let lower = indexer.to_lowercase();
-        for c in &self.cats {
-            for tag in &c.tags {
-                let pat = format!("^{}$", wildcard_to_re(tag));
-                if RegexBuilder::new(&pat)
+        let tag_hit = |c: &&CategoryEntry| {
+            c.indexer_tags.iter().any(|tag| {
+                RegexBuilder::new(&format!("^{}$", wildcard_source(tag)))
                     .case_insensitive(true)
                     .build()
                     .is_ok_and(|r| r.is_match(indexer))
-                {
-                    return Some(c.name.clone());
-                }
-            }
-        }
-        if let Some(c) = self.cats.iter().find(|c| c.name.to_lowercase() == lower) {
-            return Some(c.name.clone());
-        }
-        self.cats
-            .iter()
-            .find(|c| lower.starts_with(&c.name.to_lowercase()))
+            })
+        };
+        let by_tag = || self.named.iter().find(tag_hit);
+        let by_name = || self.named.iter().find(|c| c.name.to_lowercase() == lower);
+        let by_prefix = || {
+            self.named
+                .iter()
+                .find(|c| lower.starts_with(&c.name.to_lowercase()))
+        };
+        by_tag()
+            .or_else(by_name)
+            .or_else(by_prefix)
             .map(|c| c.name.clone())
     }
 
-    /// Options a category supplies (`misc.cat_to_opts`): `(category or "*", pp, script,
-    /// priority)`; unknown categories resolve to `*`.
-    fn to_opts(&self, cat: &str) -> (String, Option<u8>, String, i64) {
-        let lower = cat.trim().to_lowercase();
-        let my = if matches!(lower.as_str(), "" | "none" | "default") {
+    /// Options for a user category; unknown, blank, `none` and `default` resolve to `*`.
+    /// Settings the category leaves at "default" come from `*`.
+    fn options(&self, cat: &str) -> CategoryOptions {
+        let key = cat.trim().to_lowercase();
+        let own = if matches!(key.as_str(), "" | "none" | "default") {
             None
         } else {
-            self.find(&lower)
+            self.lookup(&key)
         };
-        let name = my.map_or_else(|| "*".to_owned(), |c| c.name.clone());
-        let c = my.unwrap_or(&self.star);
-        let pp = c.pp.or(self.star.pp);
-        let script = if matches!(c.script.to_lowercase().as_str(), "" | "default") {
-            self.star.script.clone()
-        } else {
-            c.script.clone()
-        };
-        let priority = if c.priority == -100 {
-            self.star.priority
-        } else {
-            c.priority
-        };
-        (name, pp, script, priority)
+        let src = own.unwrap_or(&self.fallback);
+        let star = &self.fallback;
+        let script_is_default = src.script.is_empty() || src.script.eq_ignore_ascii_case("default");
+        CategoryOptions {
+            name: own.map_or_else(|| "*".to_owned(), |c| c.name.clone()),
+            pp: src.pp.or(star.pp),
+            script: if script_is_default {
+                star.script.clone()
+            } else {
+                src.script.clone()
+            },
+            priority: if src.priority == -100 {
+                star.priority
+            } else {
+                src.priority
+            },
+        }
     }
 }
 
@@ -427,99 +498,98 @@ impl FeedFilter {
     /// Compile a configured feed against the current categories.
     pub fn from_config(feed: &RssFeed, cfg: &Config) -> Self {
         let cats = CategoryTable::from_config(cfg);
-        let default_cat = norm_str(&feed.cat).filter(|c| cats.contains(c));
         Self {
             rules: feed.filters.iter().map(Rule::new).collect(),
-            default_cat,
-            default_pp: norm_pp(&feed.pp),
-            default_script: norm_str(&feed.script),
-            default_priority: norm_priority(feed.priority),
+            default_cat: explicit(&feed.cat).filter(|c| cats.contains(c)),
+            default_pp: explicit_pp(&feed.pp),
+            default_script: explicit(&feed.script),
+            default_priority: explicit_priority(feed.priority),
             cats,
             fetch_duplicates: feed.fetch_duplicates,
         }
     }
 
-    fn has_type(&self, types: &[FilterType]) -> bool {
-        self.rules.iter().any(|r| types.contains(&r.kind))
+    /// The first enabled rule with a verdict: `(index, rule, accepted)`.
+    fn decide(&self, f: &Facts<'_>, now: i64) -> Option<(usize, &Rule, bool)> {
+        self.rules
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.enabled)
+            .find_map(|(i, r)| r.matches(f, now).map(|v| (i, r, v)))
     }
 
     /// Run the rules. `now` is the current unix time (for age rules).
+    ///
+    /// When the feed has `F`/`S` rules and the entry lacks a season or episode, both are
+    /// taken from the title. The job's category is: the feed default for an entry no rule
+    /// accepted; else the accepting rule's category; else, without a feed default, the
+    /// indexer category converted through the category table; else the feed default.
+    ///
+    /// Post-processing and script come from the deciding rule when it sets them; otherwise
+    /// from the category when neither the rule nor the entry names a category, else from the
+    /// feed. Priority comes from the deciding rule when it sets one; from the category only
+    /// when no rule decided and the entry has no indexer category; else from the feed.
     pub fn evaluate(&self, f: &Facts<'_>, now: i64) -> Evaluation {
         let entry_cat = f.category.filter(|c| !c.trim().is_empty());
-        let (mut season, mut episode) = (f.season, f.episode);
-        if self.has_type(&[FilterType::From, FilterType::FromShow]) && (season == 0 || episode == 0)
-        {
-            (season, episode) = guess_season_episode(f.title);
-        }
+        let wants_numbers = self
+            .rules
+            .iter()
+            .any(|r| matches!(r.kind, FilterType::From | FilterType::FromShow));
+        let (season, episode) = if wants_numbers && (f.season == 0 || f.episode == 0) {
+            guess_season_episode(f.title)
+        } else {
+            (f.season, f.episode)
+        };
         let facts = Facts {
             season,
             episode,
             ..*f
         };
 
-        let mut matched = false;
-        let mut last: Option<(usize, &Rule)> = None;
-        for (idx, rule) in self.rules.iter().enumerate() {
-            if !rule.enabled {
-                continue;
+        let decision = self.decide(&facts, now);
+        let matched = decision.is_some_and(|(_, _, accepted)| accepted);
+        let rule = decision.map(|(_, r, _)| r);
+        let rule_cat = rule.and_then(|r| r.category.clone());
+
+        let job_cat = match (matched, &rule_cat, entry_cat, &self.default_cat) {
+            (false, _, _, Some(default)) => Some(default.clone()),
+            (true, Some(from_rule), _, _) => Some(from_rule.clone()),
+            (_, _, Some(indexer), None) => self.cats.convert(indexer),
+            _ => self.default_cat.clone(),
+        };
+        let opts = job_cat.as_deref().map(|c| self.cats.options(c));
+
+        let use_category = rule_cat.is_none() && entry_cat.is_none();
+        let pp = rule.and_then(|r| r.pp).or_else(|| {
+            if use_category {
+                opts.as_ref().and_then(|o| o.pp)
+            } else {
+                self.default_pp
             }
-            if let Some(outcome) = rule.matches(&facts, now) {
-                last = Some((idx, rule));
-                matched = outcome;
-                break;
+        });
+        let script = rule.and_then(|r| r.script.clone()).or_else(|| {
+            if use_category {
+                opts.as_ref().and_then(|o| explicit(&o.script))
+            } else {
+                self.default_script.clone()
             }
-        }
-        let rule_cat = last.and_then(|(_, r)| r.category.clone());
-
-        let effective: Option<String> = if !matched && self.default_cat.is_some() {
-            self.default_cat.clone()
-        } else if matched && rule_cat.is_some() {
-            rule_cat.clone()
-        } else if let (Some(ec), None) = (entry_cat, &self.default_cat) {
-            self.cats.convert(ec)
-        } else {
-            self.default_cat.clone()
-        };
-
-        let (resolved_cat, cat_pp, cat_script, cat_prio) = match &effective {
-            Some(ec) => {
-                let (name, pp, script, prio) = self.cats.to_opts(ec);
-                (
-                    norm_str(&name),
-                    pp,
-                    norm_str(&script),
-                    i8::try_from(prio).ok().filter(|p| *p != -100),
-                )
+        });
+        let priority = rule.and_then(|r| r.priority).or_else(|| {
+            if rule.is_none() && entry_cat.is_none() {
+                opts.as_ref()
+                    .and_then(|o| i8::try_from(o.priority).ok())
+                    .filter(|p| *p != -100)
+            } else {
+                self.default_priority
             }
-            None => (None, None, None, None),
-        };
-
-        let rule_has_category = rule_cat.is_some();
-        let no_category = !(rule_has_category || entry_cat.is_some());
-
-        let pp = match last {
-            Some((_, r)) if r.pp.is_some() => r.pp,
-            _ if no_category => cat_pp,
-            _ => self.default_pp,
-        };
-        let script = match last {
-            Some((_, r)) if r.script.is_some() => r.script.clone(),
-            _ if no_category => cat_script,
-            _ => self.default_script.clone(),
-        };
-        // Quirk kept from sabnzbd: once any rule decided, the category priority is not used.
-        let priority = match last {
-            Some((_, r)) if r.priority.is_some() => r.priority,
-            None if entry_cat.is_none() => cat_prio,
-            _ => self.default_priority,
-        };
+        });
 
         Evaluation {
             matched,
-            rule_index: last.map_or(0, |(i, _)| i),
+            rule_index: decision.map_or(0, |(i, _, _)| i),
             season,
             episode,
-            cat: resolved_cat,
+            cat: opts.as_ref().and_then(|o| explicit(&o.name)),
             pp,
             script,
             priority,
@@ -560,12 +630,12 @@ mod tests {
             Rule::new(&f("A", pat)).matches(&facts(title), NOW) == Some(true)
         };
         assert!(m("*", "anything"));
-        assert!(m("show*720p", "My.Show.S01E01.720p.x264"));
-        assert!(m("S?ow", "the show"));
+        assert!(m("show*1080i", "Other.Show.S02E09.1080i.x264"));
+        assert!(m("Sh?w", "a show"));
         assert!(!m("a.b", "axb"), "dot is literal in wildcards");
         assert!(m("a.b", "a.b"));
         assert!(m("(x)", "a (x) b"));
-        assert!(m("re:^my\\.show\\.s\\d+", "My.Show.S01E01"));
+        assert!(m("re:^other\\.show\\.s\\d+", "Other.Show.S02E09"));
         assert!(m("re:  foo|bar  ", "xbarx"));
         assert!(!m("re:(unclosed", "x"), "bad regex never matches");
         assert!(m("re:x(?=y)", "xy"), "look-around works (fancy-regex)");
@@ -575,12 +645,12 @@ mod tests {
 
     #[test]
     fn rule_types() {
-        let t = "Title";
+        let t = "Some Program";
         let rule = |k: &str, v: &str| Rule::new(&f(k, v));
-        assert_eq!(rule("R", "tit*").matches(&facts(t), NOW), Some(false));
+        assert_eq!(rule("R", "some*").matches(&facts(t), NOW), Some(false));
         assert_eq!(rule("R", "xyz").matches(&facts(t), NOW), None);
         assert_eq!(rule("M", "xyz").matches(&facts(t), NOW), Some(false));
-        assert_eq!(rule("M", "tit*").matches(&facts(t), NOW), None);
+        assert_eq!(rule("M", "some*").matches(&facts(t), NOW), None);
         assert_eq!(rule("A", "xyz").matches(&facts(t), NOW), None);
 
         // sizes
@@ -599,11 +669,11 @@ mod tests {
 
         // category
         let mut with_cat = facts(t);
-        with_cat.category = Some("TV > HD");
-        assert_eq!(rule("C", "tv*").matches(&with_cat, NOW), None);
-        assert_eq!(rule("C", "movies*").matches(&with_cat, NOW), Some(false));
+        with_cat.category = Some("Series > UHD");
+        assert_eq!(rule("C", "series*").matches(&with_cat, NOW), None);
+        assert_eq!(rule("C", "films*").matches(&with_cat, NOW), Some(false));
         assert_eq!(
-            rule("C", "movies*").matches(&facts(t), NOW),
+            rule("C", "films*").matches(&facts(t), NOW),
             None,
             "no category -> rule does not apply"
         );
@@ -612,22 +682,22 @@ mod tests {
     #[test]
     fn from_and_from_show() {
         let rule = |k: &str, v: &str| Rule::new(&f(k, v));
-        let mut e = facts("My Show S05E02");
-        e.season = 5;
-        e.episode = 2;
-        assert_eq!(rule("F", "S03E08").matches(&e, NOW), None);
-        e.season = 1;
-        assert_eq!(rule("F", "S03E08").matches(&e, NOW), Some(false));
+        let mut e = facts("Other Show S06E04");
+        e.season = 6;
+        e.episode = 4;
+        assert_eq!(rule("F", "S04E09").matches(&e, NOW), None);
+        e.season = 2;
+        assert_eq!(rule("F", "S04E09").matches(&e, NOW), Some(false));
         assert_eq!(rule("F", "").matches(&e, NOW), None, "unparsable passes");
         assert_eq!(rule("F", "garbage").matches(&e, NOW), None);
 
-        let mut e = facts("My.Show.S05E02.720p");
-        e.season = 5;
-        e.episode = 2;
-        assert_eq!(rule("S", "my show s03e08").matches(&e, NOW), Some(true));
-        assert_eq!(rule("S", "My.Show.S06E01").matches(&e, NOW), None);
-        assert_eq!(rule("S", "other show S01E01").matches(&e, NOW), None);
-        assert_eq!(rule("S", "my_show S05E02").matches(&e, NOW), Some(true));
+        let mut e = facts("Other.Show.S06E04.720p");
+        e.season = 6;
+        e.episode = 4;
+        assert_eq!(rule("S", "other show s04e09").matches(&e, NOW), Some(true));
+        assert_eq!(rule("S", "Other.Show.S07E01").matches(&e, NOW), None);
+        assert_eq!(rule("S", "third show S01E01").matches(&e, NOW), None);
+        assert_eq!(rule("S", "other_show S06E04").matches(&e, NOW), Some(true));
     }
 
     #[test]
@@ -681,17 +751,17 @@ mod tests {
 
     #[test]
     fn guess() {
-        assert_eq!(guess_season_episode("Show.S04E03.720p"), (4, 3));
-        assert_eq!(guess_season_episode("Show s1e12"), (1, 12));
-        assert_eq!(guess_season_episode("Show 3x07 HDTV"), (3, 7));
-        assert_eq!(guess_season_episode("Movie.2018.1080p"), (0, 0));
+        assert_eq!(guess_season_episode("Program.S07E01.720p"), (7, 1));
+        assert_eq!(guess_season_episode("Program s2e15"), (2, 15));
+        assert_eq!(guess_season_episode("Program 4x09 HDTV"), (4, 9));
+        assert_eq!(guess_season_episode("Film.2017.1080p"), (0, 0));
     }
 
     fn config() -> Config {
         let mut cfg = Config::default();
         let tv = Category {
             name: "tv".into(),
-            newzbin: vec!["TV > *".into(), "tv.groups.x".into()],
+            newzbin: vec!["Series > *".into(), "alt.series.z".into()],
             pp: PostProc::Unpack,
             script: "tv.sh".into(),
             priority: CfgPriority::High,
@@ -700,19 +770,19 @@ mod tests {
         };
         let movies = Category {
             name: "movies".into(),
-            newzbin: vec!["Movies > *".into()],
+            newzbin: vec!["Films > *".into()],
             order: 2,
             ..Category::default()
         };
-        let evaluator = Category {
-            name: "evaluator".into(),
+        let special = Category {
+            name: "special".into(),
             pp: PostProc::Delete,
-            script: "evaluator.py".into(),
+            script: "special.sh".into(),
             priority: CfgPriority::Force,
             order: 3,
             ..Category::default()
         };
-        cfg.categories.extend([tv, movies, evaluator]);
+        cfg.categories.extend([tv, movies, special]);
         cfg
     }
 
@@ -762,13 +832,11 @@ mod tests {
         )
     }
 
-    // The matrix below is ported from sabnzbd tests/test_rss.py::test_feedconfig_evaluator.
-
     #[test]
     fn evaluator_default_accept() {
         let e = eval(
             feed("", "", "", -100, vec![RssFilter::default()]),
-            "Title",
+            "Some Program",
             None,
             1000,
             (0, 0),
@@ -783,7 +851,13 @@ mod tests {
             filt("", "", "", ">", "500", -100),
             filt("", "", "", "A", "*", -100),
         ];
-        let e = eval(feed("", "", "", -100, filters), "Title", None, 1000, (0, 0));
+        let e = eval(
+            feed("", "", "", -100, filters),
+            "Some Program",
+            None,
+            1000,
+            (0, 0),
+        );
         assert_eq!(e.rule_index, 1);
         assert!(e.matched);
     }
@@ -795,54 +869,66 @@ mod tests {
                 filt("", "", "", "G", v, -100),
                 filt("", "", "", "A", "*", -100),
             ];
-            eval(feed("", "", "", -100, filters), "Title", None, 1000, (0, 0))
+            eval(
+                feed("", "", "", -100, filters),
+                "Some Program",
+                None,
+                1000,
+                (0, 0),
+            )
         };
-        for v in [">30d", ">12h", ">=1y"] {
+        for v in [">45d", ">6h", ">=1y"] {
             let e = run(v);
             assert!(e.matched, "{v}");
             assert_eq!(e.rule_index, 1, "{v}");
         }
-        for v in ["<1y", "<=30d", "<30d", "30d"] {
+        for v in ["<=1y", "<=45d", "<45d", "45d"] {
             let e = run(v);
             assert!(!e.matched, "{v}");
             assert_eq!(e.rule_index, 0, "{v}");
         }
         let filters = vec![
-            filt("", "", "", "G", ">30d", -100),
-            filt("", "", "", "G", "<36500d", -100),
+            filt("", "", "", "G", ">45d", -100),
+            filt("", "", "", "G", "<40000d", -100),
             filt("", "", "", "A", "*", -100),
         ];
-        let e = eval(feed("", "", "", -100, filters), "Title", None, 1000, (0, 0));
+        let e = eval(
+            feed("", "", "", -100, filters),
+            "Some Program",
+            None,
+            1000,
+            (0, 0),
+        );
         assert_eq!((e.matched, e.rule_index), (true, 2));
     }
 
     #[test]
     fn evaluator_from_rule_derives_season_episode_from_title() {
         let filters = vec![
-            filt("", "", "", "F", "S03E08", -100),
+            filt("", "", "", "F", "S04E09", -100),
             filt("", "", "", "A", "*", -100),
         ];
         let e = eval(
             feed("", "", "", -100, filters.clone()),
-            "Title S05E02",
+            "Some Program S06E04",
             None,
             1000,
             (0, 0),
         );
         assert_eq!(
             (e.matched, e.rule_index, e.season, e.episode),
-            (true, 1, 5, 2)
+            (true, 1, 6, 4)
         );
         let e = eval(
             feed("", "", "", -100, filters),
-            "Title S01E02",
+            "Some Program S02E01",
             None,
             1000,
             (0, 0),
         );
         assert_eq!(
             (e.matched, e.rule_index, e.season, e.episode),
-            (false, 0, 1, 2)
+            (false, 0, 2, 1)
         );
     }
 
@@ -851,7 +937,7 @@ mod tests {
         let low = -1;
         let e = eval(
             feed("", "", "", low, vec![filt("", "", "", "A", "*", -100)]),
-            "Title",
+            "Some Program",
             None,
             1000,
             (0, 0),
@@ -859,7 +945,7 @@ mod tests {
         assert_eq!(e.priority, Some(-1), "feed default priority");
         let e = eval(
             feed("", "", "", low, vec![filt("", "", "", "A", "*", 1)]),
-            "Title",
+            "Some Program",
             None,
             1000,
             (0, 0),
@@ -867,8 +953,8 @@ mod tests {
         assert_eq!(e.priority, Some(1), "rule priority wins");
         let e = eval(
             feed("", "", "", -2, vec![filt("", "", "", "A", "*", -100)]),
-            "Title",
-            Some("TV > HD"),
+            "Some Program",
+            Some("Series > UHD"),
             1000,
             (0, 0),
         );
@@ -880,7 +966,7 @@ mod tests {
         // feed pp=1 and no category anywhere: the category-derived pp (none) replaces it
         let e = eval(
             feed("", "1", "", -100, vec![RssFilter::default()]),
-            "Title",
+            "Some Program",
             None,
             1000,
             (0, 0),
@@ -889,7 +975,7 @@ mod tests {
         // a rule pp overrides
         let e = eval(
             feed("", "1", "", -100, vec![filt("", "3", "", "A", "*", -100)]),
-            "Title",
+            "Some Program",
             None,
             1000,
             (0, 0),
@@ -899,21 +985,21 @@ mod tests {
 
     #[test]
     fn evaluator_category_overrides() {
-        // feed default category tv, rule category evaluator, rule has no pp/script
+        // feed default category tv, rule category special, rule has no pp/script
         let e = eval(
             feed(
                 "tv",
                 "1",
                 "",
                 -100,
-                vec![filt("evaluator", "", "", "A", "*", -100)],
+                vec![filt("special", "", "", "A", "*", -100)],
             ),
-            "Title",
+            "Some Program",
             None,
             1000,
             (0, 0),
         );
-        assert_eq!(e.cat.as_deref(), Some("evaluator"));
+        assert_eq!(e.cat.as_deref(), Some("special"));
         assert_eq!(e.pp, Some(1), "rule has a category: feed default pp stays");
         assert_eq!(e.script, None);
         assert_eq!(e.priority, None);
@@ -924,22 +1010,22 @@ mod tests {
                 "1",
                 "",
                 -100,
-                vec![filt("evaluator", "2", "override.py", "A", "*", -100)],
+                vec![filt("special", "2", "custom.sh", "A", "*", -100)],
             ),
-            "Title",
+            "Some Program",
             None,
             1000,
             (0, 0),
         );
-        assert_eq!((e.pp, e.script.as_deref()), (Some(2), Some("override.py")));
+        assert_eq!((e.pp, e.script.as_deref()), (Some(2), Some("custom.sh")));
     }
 
     #[test]
     fn evaluator_indexer_category_conversion() {
         let e = eval(
             feed("", "", "", -2, vec![filt("", "", "", "A", "*", -100)]),
-            "Title",
-            Some("TV > HD"),
+            "Some Program",
+            Some("Series > UHD"),
             1000,
             (0, 0),
         );
@@ -948,8 +1034,8 @@ mod tests {
         // F rule with empty value passes; explicit season/episode are kept
         let e = eval(
             feed("", "", "", -2, vec![filt("", "", "", "F", "", -100)]),
-            "Title",
-            Some("TV > HD"),
+            "Some Program",
+            Some("Series > UHD"),
             1000,
             (3, 5),
         );
@@ -961,8 +1047,8 @@ mod tests {
     fn category_conversion_rules() {
         let cfg = config();
         let t = CategoryTable::from_config(&cfg);
-        assert_eq!(t.convert("TV > HD").as_deref(), Some("tv"));
-        assert_eq!(t.convert("tv.groups.x").as_deref(), Some("tv"));
+        assert_eq!(t.convert("Series > UHD").as_deref(), Some("tv"));
+        assert_eq!(t.convert("alt.series.z").as_deref(), Some("tv"));
         assert_eq!(
             t.convert("MOVIES").as_deref(),
             Some("movies"),
@@ -988,12 +1074,42 @@ mod tests {
         off.enabled = false;
         let e = eval(
             feed("", "", "", -100, vec![off]),
-            "Title",
+            "Some Program",
             None,
             1000,
             (0, 0),
         );
         assert!(!e.matched);
         assert_eq!(e.rule_index, 0);
+    }
+
+    #[test]
+    fn wildcards_escape_everything_but_star_and_question_mark() {
+        let m = |pat: &str, title: &str| {
+            Rule::new(&f("A", pat)).matches(&facts(title), NOW) == Some(true)
+        };
+        assert!(m("a-b#c&d~e", "x a-b#c&d~e y"));
+        assert!(m("[x]{2}", "[x]{2}"));
+        assert!(!m("[x]{2}", "xx"));
+        assert!(m("1+1=2", "1+1=2"));
+        assert!(m("^a$", "^a$"));
+    }
+
+    #[test]
+    fn show_name_separators() {
+        assert!(episode_matches(
+            3,
+            1,
+            "night..owl S03E01",
+            Some("Night..Owl.S03E01")
+        ));
+        assert!(!episode_matches(
+            3,
+            1,
+            "night..owl S03E01",
+            Some("Night.Owl.S03E01")
+        ));
+        assert!(episode_matches(3, 1, "ss03x01", Some("anything")));
+        assert!(!episode_matches(2, 9, "S03E01", None));
     }
 }

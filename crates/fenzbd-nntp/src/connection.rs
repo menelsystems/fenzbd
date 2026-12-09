@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-use crate::error::{ArticleError, AuthError, Error, clues_too_many, clues_too_many_ip};
+use crate::error::{ArticleError, AuthError, Error, says_connection_limit, says_ip_limit};
 use crate::message_id::MessageId;
 use crate::options::{ConnectOptions, IpPreference, TlsMode};
 use crate::reader::{FrameReader, Status};
@@ -574,9 +574,9 @@ fn reject_crlf(s: &str) -> Result<(), Error> {
 
 /// Classify a refusal to connect/log in, as sabnzbd's downloader does from the text.
 fn rejection(code: u16, message: String) -> Error {
-    if matches!(code, 502 | 481 | 482) && clues_too_many_ip(&message) {
+    if matches!(code, 502 | 481 | 482) && says_ip_limit(&message) {
         Error::TooManyIps { code, message }
-    } else if matches!(code, 502 | 400 | 481 | 482) && clues_too_many(&message) {
+    } else if matches!(code, 502 | 400 | 481 | 482) && says_connection_limit(&message) {
         Error::TooManyConnections { code, message }
     } else {
         Error::Rejected { code, message }

@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use crate::guess::{Guess, MediaKind, guess_release};
 use crate::sanitize::sanitize_foldername;
 use crate::template::{
-    Mapping, descriptions, ends_in_file, format_numbers, generic_markers, path_subst,
-    replace_after, strip_path_elements, titles, to_lowercase,
+    Marker, descriptions, ends_in_file, expand, format_numbers, lowercase_braced,
+    strip_path_elements, tidy_joints, titles,
 };
 
 /// Content type a sorter is restricted to (sabnzbd's numeric `sort_type` codes).
@@ -414,68 +414,66 @@ fn build_layout(sel: &Selection<'_>, meta: &JobMeta<'_>) -> SortLayout {
         is_season_pack = false;
     }
 
-    let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
-    let mut mapping: Mapping = vec![
-        pair("%title", &title.plain),
-        pair("%.title", &title.dots),
-        pair("%_title", &title.underscores),
-        pair("%t", &title.plain),
-        pair("%.t", &title.dots),
-        pair("%_t", &title.underscores),
-        pair("%sN", &title.plain),
-        pair("%s.N", &title.dots),
-        pair("%s_N", &title.underscores),
-        pair("%sn", &title_case.plain),
-        pair("%s.n", &title_case.dots),
-        pair("%s_n", &title_case.underscores),
-        pair("%dn", &sel.job_name),
-        pair("%r", g.screen_size.as_deref().unwrap_or("")),
-        pair("%year", &year),
-        pair("%y", &year),
-        pair("%decade", &decade),
-        pair("%0decade", &decade_two),
-        pair("%en", &ep_name.plain),
-        pair("%e.n", &ep_name.dots),
-        pair("%e_n", &ep_name.underscores),
-    ];
-    // Legacy %desc: only meaningful for dated shows with an episode name.
-    mapping.push(if sel.kind == JobKind::Date && !ep_name.plain.is_empty() {
-        pair("%desc", &ep_name.plain)
+    // Value of each marker. Episode numbers are held back while the season-pack file name
+    // is built, so that it keeps them as markers for the per-file rename.
+    let desc = if sel.kind == JobKind::Date {
+        ep_name.plain.as_str()
     } else {
-        pair("%desc", "")
-    });
-    mapping.extend([
-        pair("%s", &season),
-        pair("%0s", &season_two),
-        pair("%m", &month),
-        pair("%0m", &month_two),
-        pair("%d", &day),
-        pair("%0d", &day_two),
-    ]);
-    // Generic %GI<prop> markers; the episode property waits until after season pack handling.
-    for (marker, spacer, prop) in generic_markers(&sort_string) {
-        if prop != "episode" {
-            let mut value = g.property(&prop).unwrap_or_default();
-            if !spacer.is_empty() {
-                value = value.replace(' ', &spacer);
-            }
-            mapping.push((marker, value));
+        ""
+    };
+    let value_of = |marker: &Marker<'_>, with_episode: bool| -> Option<String> {
+        if marker.is_episode() && !with_episode {
+            return None;
         }
-    }
+        let text = match *marker {
+            Marker::Guessed {
+                property: "episode",
+                ..
+            } => episode.as_str(),
+            Marker::Guessed { spacer, property } => {
+                let v = g.property(property).unwrap_or_default();
+                return Some(match spacer {
+                    Some(c) => v.replace(' ', &c.to_string()),
+                    None => v,
+                });
+            }
+            Marker::Fixed(m) => match m {
+                "%title" | "%t" | "%sN" => title.plain.as_str(),
+                "%.title" | "%.t" | "%s.N" => title.dots.as_str(),
+                "%_title" | "%_t" | "%s_N" => title.underscores.as_str(),
+                "%sn" => title_case.plain.as_str(),
+                "%s.n" => title_case.dots.as_str(),
+                "%s_n" => title_case.underscores.as_str(),
+                "%dn" => sel.job_name.as_str(),
+                "%r" => g.screen_size.as_deref().unwrap_or(""),
+                "%year" | "%y" => year.as_str(),
+                "%decade" => decade.as_str(),
+                "%0decade" => decade_two.as_str(),
+                "%en" => ep_name.plain.as_str(),
+                "%e.n" => ep_name.dots.as_str(),
+                "%e_n" => ep_name.underscores.as_str(),
+                // Legacy: only dated shows have a description.
+                "%desc" => desc,
+                "%s" => season.as_str(),
+                "%0s" => season_two.as_str(),
+                "%m" => month.as_str(),
+                "%0m" => month_two.as_str(),
+                "%d" => day.as_str(),
+                "%0d" => day_two.as_str(),
+                "%e" => episode.as_str(),
+                "%0e" => episode_two.as_str(),
+                // `%fn`, `%ext` (and anything else) are filled in per file later.
+                _ => return None,
+            },
+        };
+        Some(text.to_owned())
+    };
     if is_season_pack {
-        season_pack_name = replace_after(&path_subst(&season_pack_name, &mapping));
+        season_pack_name = tidy_joints(&expand(&season_pack_name, |m| value_of(m, false)));
     }
-    // Episode numbers must come last (after %en and the season pack name).
-    mapping.extend([
-        pair("%e", &episode),
-        pair("%0e", &episode_two),
-        pair("%GI<episode>", &episode),
-        pair("%G.I<episode>", &episode),
-        pair("%G_I<episode>", &episode),
-    ]);
 
-    let path = replace_after(&path_subst(&sort_string, &mapping));
-    let path = strip_path_elements(&to_lowercase(&path));
+    let path = tidy_joints(&expand(&sort_string, |m| value_of(m, true)));
+    let path = strip_path_elements(&lowercase_braced(&path));
     let path = if path == "." { String::new() } else { path };
 
     let (dir, filename) = if extension {
@@ -583,138 +581,145 @@ mod tests {
         assert_eq!(split_last("a/c"), ("a", "c"));
     }
 
-    // ---- ported from TestSortingFunctions::test_eval_sort ------------------------------------
     #[test]
-    fn eval_sort_table() {
-        let job = "SABnzbd.ftw.2023.divx.480i-Team";
+    fn eval_sort_previews() {
+        let job = "Fenzbd.rocks.2024.xvid.576p-Crew";
         assert_eq!(eval_sort("", "", ""), None);
-        assert_eq!(eval_sort("AAA", "", ""), None);
-        assert_eq!(eval_sort("", "BBB", ""), None);
+        assert_eq!(eval_sort("XYZ", "", ""), None);
+        assert_eq!(eval_sort("", "Job", ""), None);
         assert_eq!(
-            eval_sort("%y/%r/%sn", job, "").as_deref(),
-            Some("2023/480i/Sabnzbd Ftw/")
+            eval_sort("%r/%y/%sn", job, "").as_deref(),
+            Some("576p/2024/Fenzbd Rocks/")
         );
         assert_eq!(
-            eval_sort("%y/%r/%sn.%ext", job, "").as_deref(),
-            Some("2023/480i/Sabnzbd Ftw.ext")
+            eval_sort("%r/%y/%sn.%ext", job, "").as_deref(),
+            Some("576p/2024/Fenzbd Rocks.ext")
         );
         assert_eq!(
-            eval_sort("{%s.n.%y.%r}-%GI<release_group>", job, "").as_deref(),
-            Some("sabnzbd.ftw.2023.480i-Team/")
+            eval_sort("{%s.n.%r.%y}+%GI<release_group>", job, "").as_deref(),
+            Some("fenzbd.rocks.576p.2024+Crew/")
         );
         assert_eq!(
-            eval_sort("%s_n_%y_%r_%GI<release_group>_%1.%ext", job, "cd%1").as_deref(),
-            Some("Sabnzbd_Ftw_2023_480i_Team_cd1.ext")
+            eval_sort("%s_n_%r_%y_%GI<release_group>%1.%ext", job, "_part%1").as_deref(),
+            Some("Fenzbd_Rocks_576p_2024_Crew_part1.ext")
         );
         assert_eq!(
-            eval_sort("{%s.n.%y.%r}-%GI<release_group>/%fn", job, "").as_deref(),
-            Some("sabnzbd.ftw.2023.480i-Team/Original Filename.ext")
+            eval_sort("{%s.n.%r.%y}+%GI<release_group>/%fn", job, "").as_deref(),
+            Some("fenzbd.rocks.576p.2024+Crew/Original Filename.ext")
         );
         assert_eq!(
-            eval_sort("%dn_%1.%ext", job, "cd%1").as_deref(),
-            Some("SABnzbd.ftw.2023.divx.480i-Team_cd1.ext")
+            eval_sort("%dn%1.%ext", job, "-part%1").as_deref(),
+            Some("Fenzbd.rocks.2024.xvid.576p-Crew-part1.ext")
         );
     }
 
-    // ---- ported from TestSortingSorter::test_sorter_get_final_path ---------------------------
     #[test]
     fn final_path_and_filename_cases() {
-        // (class, job, sort string, dir, filename)
+        // (job, sort string, dir, filename)
         let cases: &[(&str, &str, &str, &str)] = &[
+            // dated show, padded and unpadded date parts, %desc
             (
-                "My.EveryDay.Show.20210203.Great.Success.1080p.aac.hdtv-mygrp.mkv",
-                "%y-%0m/%t - %y-%0m-%0d - %desc.%ext",
-                "2021-02",
-                "My EveryDay Show - 2021-02-03 - Great Success",
+                "Their.Daily.Program.20290305.Big.Win.1080p.aac.hdtv-grpx.mkv",
+                "%0m.%y/%t (%0d.%0m.%y) %desc.%ext",
+                "03.2029",
+                "Their Daily Program (05.03.2029) Big Win",
             ),
             (
-                "My.EveryDay.Show.20210606.Greater.Successes.2160p.dts.bluray-mygrp.mkv",
-                "%y-%m/%t - %y-%m-%d - %desc.%ext",
-                "2021-6",
-                "My EveryDay Show - 2021-6-6 - Greater Successes",
+                "Their.Daily.Program.20290707.Bigger.Wins.2160p.dts.bluray-grpx.mkv",
+                "%m.%y/%t (%d.%m.%y) %desc.%ext",
+                "7.2029",
+                "Their Daily Program (7.7.2029) Bigger Wins",
+            ),
+            // lower-cased directory, decade
+            (
+                "WOW!.1988.11.30.720p.hd-tv",
+                "{%t}/%r_%0decade/%t %0d-%0m-%y.%ext",
+                "wow!/720p_1980",
+                "WOW! 30-11-1988",
+            ),
+            // day-month-year date and the raw job name
+            (
+                "1999 B.C. 17-03-2001 360i dvd-r.avi",
+                "%0d/%0m/%y/%dn.%r.%ext",
+                "17/03/2001",
+                "1999 B.C. 17-03-2001 360i dvd-r.avi.360i",
             ),
             (
-                "ME!.1999.12.31.720p.hd-tv",
-                "{%t}/%0decade_%r/%t - %y-%0m-%0d.%ext",
-                "me!/1990_720p",
-                "ME! - 1999-12-31",
+                "Hallo_Hallo_09-OCT-1985",
+                "%0m/%0d/%y/%.t.%ext",
+                "10/09/1985",
+                "Hallo.Hallo",
+            ),
+            // generic properties; unknown or missing ones expand to nothing
+            (
+                "www.example.net Hallo_Hallo_09-OCT-1985",
+                "%GI<website>/%GI<missing_prop>/%y-%0m-%0d/%.t%GI<audio_codec>.%ext",
+                "www.example.net/1985-10-09",
+                "Hallo.Hallo",
+            ),
+            // title case keeps minor words lower case
+            (
+                "wilbur.joins.the.circus.s07e55-crw.mkv",
+                "%sn/S%s/%sn %sx%0e %en.%ext",
+                "Wilbur Joins the Circus/S7",
+                "Wilbur Joins the Circus 7x55 crw",
+            ),
+            // no season or episode: markers vanish, joints are tidied
+            (
+                "dot's_SILLY_cafe",
+                "%sn/E%0e S%0s - %en/%sn - E%0eS%0s - %en.%ext",
+                "Dot's Silly Cafe/E S -",
+                "Dot's Silly Cafe - ES -",
             ),
             (
-                "2000 A.D. 28-01-2000 360i dvd-r.avi",
-                "%y/%0m/%0d/%r.%dn.%ext",
-                "2000/01/28",
-                "360i.2000 A.D. 28-01-2000 360i dvd-r.avi",
+                "Baking with Marjorie S01E14 Scones 2160p DD5.1 Tea",
+                "{%s.N}/%0sx%e %en/%s_N %0sx%0e %en (%r).%ext",
+                "baking.with.marjorie/01x14 Scones",
+                "Baking_with_Marjorie 01x14 Scones (2160p)",
             ),
             (
-                "Allo_Allo_07-SEP-1984",
-                "%y/%0m/%0d/%.t.%ext",
-                "1984/09/07",
-                "Allo.Allo",
-            ),
-            (
-                "www.example.org Allo_Allo_07-SEP-1984",
-                "%GI<website>/%GI<nonexistent>/%y/%0m/%0d/%.t%GI<audio_codec>.%ext",
-                "www.example.org/1984/09/07",
-                "Allo.Allo",
-            ),
-            (
-                "onslow.goes.to.university.s06e66-grp.mkv",
-                "%sn/Season %s/%sn - %sx%0e - %en.%ext",
-                "Onslow Goes To University/Season 6",
-                "Onslow Goes To University - 6x66 - grp",
-            ),
-            (
-                "rose's_BEAUTY_parlour",
-                "%sn/S%0sE%0e - %en/%sn - S%0sE%0e - %en.%ext",
-                "Rose's Beauty Parlour/SE -",
-                "Rose's Beauty Parlour - SE -",
-            ),
-            (
-                "Cooking with Hyacinth S01E13 Biscuits 2160p DD5.1 Cookies",
-                "{%s.N}/%sx%0e - %en/%s_N - %0sx%0e - %en (%r).%ext",
-                "cooking.with.hyacinth/1x13 - Biscuits",
-                "Cooking_with_Hyacinth - 01x13 - Biscuits (2160p)",
-            ),
-            (
-                "Daisy _ (1987) _ S01E02 _ 480i.avi",
+                "Poppy _ (1989) _ S01E03 _ 480i.avi",
                 "%dn.%ext",
                 "",
-                "Daisy _ (1987) _ S01E02 _ 480i.avi",
+                "Poppy _ (1989) _ S01E03 _ 480i.avi",
             ),
+            // %desc is empty outside dated shows
             (
-                "Bruce.and.Violet.S126E202.Oh.Dear.Benz.4320p.mkv",
-                "%sn/Season W%s/W%0e_%desc.%ext",
-                "Bruce and Violet/Season W126",
-                "W202",
+                "Cats.and.Dogs.S125E201.Oh.My.Word.4320p.mkv",
+                "%sn/Series %s/X%0e_%desc.%ext",
+                "Cats and Dogs/Series 125",
+                "X201",
             ),
+            // spacer variants of generic properties
             (
-                "[www.sabnzbd.org]Candle.Light.Dinners.S02E13.Elite.Soups.dts.hvec-NZBLuv.mkv",
-                "%s.N.S%0sE%0e.(%e.n).%G.I<audio_codec>.%GI<website>-%GI<release_group>.%ext",
+                "[www.example.com]Window.Box.Gardens.S03E14.Herb.Pots.dts.hvec-GrpLuv.mkv",
+                "%s.N.%G.I<audio_codec>.S%0sE%0e.(%e.n).%GI<release_group>@%GI<website>.%ext",
                 "",
-                "Candle.Light.Dinners.S02E13.(Elite.Soups).DTS.www.sabnzbd.org-hvec-NZBLuv",
+                "Window.Box.Gardens.DTS.S03E14.(Herb.Pots).hvec-GrpLuv@www.example.com",
             ),
             (
-                "Candle.Light.Dinners.S02E13.DD+5.1.x265.Hi10-NZBLuv.mkv",
-                "%s_N_S%0sE%0e_%G_I<video_codec>_%G.I<color_depth>_%G_I<audio_codec>.%ext",
+                "Window.Box.Gardens.S03E14.DD+5.1.x265.Hi10-GrpLuv.mkv",
+                "%s_N_%G_I<audio_codec>_%G.I<color_depth>_%G_I<video_codec>_S%0sE%0e.%ext",
                 "",
-                "Candle_Light_Dinners_S02E13_H.265_10-bit_Dolby_Digital_Plus",
+                "Window_Box_Gardens_Dolby_Digital_Plus_10-bit_H.265_S03E14",
             ),
             (
-                "Pantomimes.Lumineuses.1982.2160p.WEB-DL.DDP5.1.H.264-TheOpt.mkv",
-                "%r/%year/%title-%G.I<release_group>.%ext",
-                "2160p/1982",
-                "Pantomimes Lumineuses-TheOpt",
+                "Lumieres.Dansantes.1983.2160p.WEB-DL.DDP5.1.H.264-OptGrp.mkv",
+                "%year/%r/%title+%G.I<release_group>.%ext",
+                "1983/2160p",
+                "Lumieres Dansantes+OptGrp",
             ),
             (
-                "The Lucky Dog 1921 540i Tape ac3 mono-LnH proof sample.avi",
-                "%year/%_t-%G.I<other>.%ext",
-                "1921",
-                "The_Lucky_Dog-Proof-Sample",
+                "The Lucky Cat 1922 540i Tape ac3 mono-HnL proof sample.avi",
+                "%year/%_t_%G.I<other>.%ext",
+                "1922",
+                "The_Lucky_Cat_Proof-Sample",
             ),
+            // no file part: everything is directory
             (
-                "Kid_Auto_Races_at_Venice_[2014]",
-                "%0decades/%y_%_t",
-                "2010s/2014_Kid_Auto_Races_at_Venice",
+                "Toy_Car_Races_at_Brighton_[2015]",
+                "%0decade-era/%_t_%y",
+                "2010-era/Toy_Car_Races_at_Brighton_2015",
                 "",
             ),
         ];
@@ -755,7 +760,7 @@ mod tests {
 
     #[test]
     fn empty_leading_marker_never_makes_a_path_absolute() {
-        // %r is empty: "/ Sabnzbd" must not become "/Sabnzbd"
+        // %r is empty: "/ Title" must not become "/Title"
         let l = layout_of("%r/%sn.%ext", "Some.Movie.2020");
         assert_eq!(l.dir, PathBuf::new());
         assert!(!l.dir.has_root());
@@ -785,10 +790,10 @@ mod tests {
 
     #[test]
     fn season_pack_detection() {
-        let s = sorter("%sn s%0se%0e.%ext");
+        let s = sorter("%sn.S%0sE%0e.%ext");
         let opts = SortOptions::default();
         for (job, expected) in [
-            ("Pack.Renamer.S23.2160p-SABnzbd", true),
+            ("Box.Set.Sorter.S31.2160p-Crew", true),
             ("Show.Name.S01E01-E03.720p.HDTV", true),
             ("Show.Name.S01E01.720p.HDTV", false),
             ("Show.Name.S01-S03.720p.HDTV", false),
@@ -804,7 +809,7 @@ mod tests {
         let off = SortOptions {
             enable_season_sorting: false,
         };
-        let l = select_forced(&s, "Pack.Renamer.S23.2160p", &off)
+        let l = select_forced(&s, "Box.Set.Sorter.S31.2160p", &off)
             .expect("sel")
             .layout(&JobMeta::default());
         assert!(!l.is_season_pack());
@@ -814,28 +819,34 @@ mod tests {
     fn season_pack_cancelled_without_episode_marker_or_file_part() {
         // (sort string, should stay a pack)
         for (sort_string, keep) in [
-            ("%sn s%0se%0e.%ext", true),
-            ("%sn s%se%e.%ext", true),
-            ("{%sn }s%se%e.%ext", true),
+            ("%sn.S%0sE%0e.%ext", true),
+            ("%sn.S%sE%e.%ext", true),
+            ("{%sn.}S%sE%e.%ext", true),
             ("%sn.%ext", false),
-            ("%sn_%0se%0e", false),
-            ("%r/%sn s%0se%0e.%ext", true),
-            ("%r/{%sn} s%se%e.%ext", true),
+            ("%sn_S%0sE%0e", false),
+            ("%r/%sn.S%0sE%0e.%ext", true),
+            ("%r/{%sn}.S%sE%e.%ext", true),
             ("%r/%sn.%ext", false),
-            ("%r/%sn_%0se%0e", false),
-            ("%sn s%GI<episode>.%ext", true),
+            ("%r/%sn_S%0sE%0e", false),
+            ("%sn.E%GI<episode>.%ext", true),
         ] {
-            let l = layout_of(sort_string, "Pack.Renamer.S23.2160p-SABnzbd");
+            let l = layout_of(sort_string, "Box.Set.Sorter.S31.2160p-Crew");
             assert_eq!(l.is_season_pack(), keep, "{sort_string}");
         }
     }
 
     #[test]
     fn season_pack_name_keeps_episode_markers() {
-        let l = layout_of("%r/%sn s%0se%0e.%ext", "Pack.Renamer.S23.2160p-SABnzbd");
-        assert_eq!(l.season_pack_name.as_deref(), Some("Pack Renamer s23e%0e"));
-        let l = layout_of("{%sn} s%se%e.%ext", "Pack.Renamer.S23.2160p-SABnzbd");
-        assert_eq!(l.season_pack_name.as_deref(), Some("{Pack Renamer} s23e%e"));
+        let l = layout_of("%r/%sn.S%0sE%0e.%ext", "Box.Set.Sorter.S31.2160p-Crew");
+        assert_eq!(
+            l.season_pack_name.as_deref(),
+            Some("Box Set Sorter.S31E%0e")
+        );
+        let l = layout_of("{%sn}.S%sE%e.%ext", "Box.Set.Sorter.S31.2160p-Crew");
+        assert_eq!(
+            l.season_pack_name.as_deref(),
+            Some("{Box Set Sorter}.S31E%e")
+        );
     }
 
     #[test]
@@ -855,8 +866,8 @@ mod tests {
 
     #[test]
     fn year_decade_fallbacks() {
-        let l = layout_of("%decade/%0decade/%y", "ME!.1999.12.31.720p");
-        assert_eq!(l.dir, PathBuf::from("90/1990/1999"));
+        let l = layout_of("%decade/%0decade/%y", "WOW!.1988.11.30.720p");
+        assert_eq!(l.dir, PathBuf::from("80/1980/1988"));
         let l = layout_of("%decade/%y/%sn", "No.Year.Here.720p");
         assert_eq!(l.dir, PathBuf::from("No Year Here"));
     }
@@ -957,14 +968,14 @@ mod tests {
         let o = SortOptions::default();
         let kind = |job: &str| select_forced(&s, job, &o).expect("sel").kind;
         assert_eq!(
-            kind("OGEL.NinjaGo.Masters.of.Jinspitzu.S13.1080p.CN.WEB-DL.AAC2.0.H.264"),
+            kind("KCOLB.Builders.of.Spinzone.S12.1080p.CN.WEB-DL.AAC2.0.H.264"),
             JobKind::Tv
         );
-        assert_eq!(kind("가요무대.1985-11-18.480p.Sat.KorSub"), JobKind::Date);
+        assert_eq!(kind("노래자랑.1986-10-19.480p.Sun.KorSub"), JobKind::Date);
         assert_eq!(kind("Virus.cmd"), JobKind::Unknown);
         assert_eq!(
             kind(
-                "The.Hunt.for.Blue.November.1990.NORDiC.REMUX.2160p.DV.HDR.UHD-BluRay.HEVC.TrueHD.5.1-SLoWGoaTS"
+                "The.Search.for.Green.October.1991.NORDiC.REMUX.2160p.DV.HDR.UHD-BluRay.HEVC.TrueHD.5.1-FaSTSHeeP"
             ),
             JobKind::Movie
         );

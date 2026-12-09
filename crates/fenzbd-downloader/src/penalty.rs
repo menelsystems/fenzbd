@@ -1,4 +1,4 @@
-//! Login-failure classification (sabnzbd's penalty matrix, spec section 4.4).
+//! Login-failure classification: how long a refusing server is left alone (spec section 4.4).
 
 use std::time::Duration;
 
@@ -20,40 +20,57 @@ const fn minutes(m: f64) -> Duration {
     Duration::from_millis((m * 60_000.0) as u64)
 }
 
+/// How long a server stays blocked, by the kind of refusal.
 const UNKNOWN: Duration = minutes(3.0);
 const PENALTY_502: Duration = minutes(5.0);
 const PENALTY_LONG: Duration = minutes(10.0);
 const VERY_SHORT: Duration = minutes(0.1);
 
-fn clues_login(msg: &str) -> bool {
-    let t = msg.to_ascii_lowercase();
-    ["username", "password", "invalid", "authen", "access denied"]
-        .iter()
-        .any(|c| t.contains(c))
+/// Why a server refused a connection or login.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    /// Credentials refused (by code, or a 500/502 whose text mentions them).
+    Credentials,
+    /// A 502 about the account itself: payment, expiry, quota.
+    Account,
+    /// Any other 502 ("service unavailable").
+    Unavailable,
+    /// 400: the server is going away; try again almost at once.
+    GoingAway,
+    /// Anything else.
+    Other,
 }
 
-fn clues_pay(msg: &str) -> bool {
-    let t = msg.to_ascii_lowercase();
-    ["credits", "paym", "expired", "exceeded", "quota"]
-        .iter()
-        .any(|c| t.contains(c))
-}
-
-/// Penalty for a negative reply with `code` and `msg` (steps 3-6 of the matrix).
-fn by_code(code: u16, msg: &str) -> Duration {
-    if matches!(code, 452 | 481 | 482 | 381) || (matches!(code, 500 | 502) && clues_login(msg)) {
-        PENALTY_LONG
-    } else if matches!(code, 502 | 482) {
-        if clues_pay(msg) {
-            PENALTY_LONG
-        } else {
-            PENALTY_502
+impl Refusal {
+    fn of(code: u16, msg: &str) -> Self {
+        const CREDENTIAL_WORDS: &[&str] =
+            &["username", "password", "invalid", "authen", "access denied"];
+        const ACCOUNT_WORDS: &[&str] = &["credits", "paym", "expired", "exceeded", "quota"];
+        let lower = msg.to_ascii_lowercase();
+        let says = |words: &[&str]| words.iter().any(|w| lower.contains(w));
+        match code {
+            381 | 452 | 481 | 482 => Self::Credentials,
+            500 | 502 if says(CREDENTIAL_WORDS) => Self::Credentials,
+            502 if says(ACCOUNT_WORDS) => Self::Account,
+            502 => Self::Unavailable,
+            400 => Self::GoingAway,
+            _ => Self::Other,
         }
-    } else if code == 400 {
-        VERY_SHORT
-    } else {
-        UNKNOWN
     }
+
+    fn penalty(self) -> Duration {
+        match self {
+            Self::Credentials | Self::Account => PENALTY_LONG,
+            Self::Unavailable => PENALTY_502,
+            Self::GoingAway => VERY_SHORT,
+            Self::Other => UNKNOWN,
+        }
+    }
+}
+
+/// Penalty for a negative reply with `code` and `msg`.
+fn by_code(code: u16, msg: &str) -> Duration {
+    Refusal::of(code, msg).penalty()
 }
 
 /// Terse, SABnzbd-style penalty reason: the raw reply (`481 too many connections`), without
@@ -124,15 +141,22 @@ mod tests {
 
     #[test]
     fn matrix() {
-        assert_eq!(wait(classify(&rejected(502, "bad username"))), PENALTY_LONG);
-        assert_eq!(wait(classify(&rejected(502, "no way"))), PENALTY_502);
         assert_eq!(
-            wait(classify(&rejected(502, "Account expired"))),
+            wait(classify(&rejected(502, "Wrong PASSWORD"))),
             PENALTY_LONG
         );
-        assert_eq!(wait(classify(&rejected(400, ""))), VERY_SHORT);
-        assert_eq!(wait(classify(&rejected(500, "what"))), UNKNOWN);
-        assert_eq!(wait(classify(&rejected(500, "invalid"))), PENALTY_LONG);
+        assert_eq!(wait(classify(&rejected(502, "try later"))), PENALTY_502);
+        assert_eq!(
+            wait(classify(&rejected(502, "Subscription payment overdue"))),
+            PENALTY_LONG
+        );
+        assert_eq!(wait(classify(&rejected(400, "bye"))), VERY_SHORT);
+        assert_eq!(wait(classify(&rejected(500, "huh"))), UNKNOWN);
+        assert_eq!(
+            wait(classify(&rejected(500, "authentication required"))),
+            PENALTY_LONG
+        );
+        assert_eq!(wait(classify(&rejected(503, "invalid"))), UNKNOWN);
         let auth = |code, m: &str| {
             Error::Auth(AuthError::Unexpected {
                 code,

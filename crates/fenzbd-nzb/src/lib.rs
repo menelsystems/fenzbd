@@ -44,6 +44,7 @@ mod container;
 mod error;
 mod jobname;
 mod model;
+mod obfuscation;
 mod parse;
 mod subject;
 mod write;
@@ -55,6 +56,7 @@ pub use jobname::{
     sanitize_foldername, sanitize_path, scan_password,
 };
 pub use model::{MessageId, Meta, Nzb, NzbFile, ParseReport, Segment};
+pub use obfuscation::is_probably_obfuscated;
 pub use subject::{DownloadOrderKey, FileKind, Par2Volume, filename_from_subject};
 
 impl Nzb {

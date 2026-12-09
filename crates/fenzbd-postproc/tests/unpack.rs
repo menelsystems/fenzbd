@@ -369,10 +369,10 @@ async fn obfuscated_names_are_replaced_by_the_job_name() {
     let mut job = env.job("Great.Movie.2020");
     add_file(
         &mut job,
-        "599c1c9e2bdfb5114044bf25152b7eaa.mkv",
+        "c0ffee00c0ffee00c0ffee00c0ffee00.mkv",
         &blob(20_000, 1),
     );
-    add_file(&mut job, "599c1c9e2bdfb5114044bf25152b7eaa.srt", b"sub");
+    add_file(&mut job, "c0ffee00c0ffee00c0ffee00c0ffee00.srt", b"sub");
     let (out, _) = run(env.config(), job).await;
     assert_eq!(out.status, JobStatus::Completed, "{out:?}");
     let dest = env.complete.join("Great.Movie.2020");
@@ -390,7 +390,7 @@ async fn deobfuscation_can_be_disabled() {
     let mut job = env.job("Great.Movie.2020");
     add_file(
         &mut job,
-        "599c1c9e2bdfb5114044bf25152b7eaa.mkv",
+        "c0ffee00c0ffee00c0ffee00c0ffee00.mkv",
         &blob(20_000, 1),
     );
     let mut cfg = env.config();
@@ -398,7 +398,7 @@ async fn deobfuscation_can_be_disabled() {
     let (out, _) = run(cfg, job).await;
     assert_eq!(
         out.storage.file_name().unwrap().to_string_lossy(),
-        "599c1c9e2bdfb5114044bf25152b7eaa.mkv"
+        "c0ffee00c0ffee00c0ffee00c0ffee00.mkv"
     );
 }
 
