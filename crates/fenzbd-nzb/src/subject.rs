@@ -12,7 +12,8 @@ use crate::jobname::splitext;
 ///
 /// Order of preference:
 /// 1. the text of the first `"..."` pair that is not blank (any extension, or none),
-/// 2. the first file-name-like token (see [`find_name_token`]),
+/// 2. the first token that reads like `name.ext`: letters, digits and `_-+()' .,` (with optional
+///    `[...]` groups) ending in a dot and a 2-4 character alphanumeric extension,
 /// 3. the subject itself.
 pub fn filename_from_subject(subject: &str) -> &str {
     quoted_name(subject)
