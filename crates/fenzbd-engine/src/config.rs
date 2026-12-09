@@ -320,7 +320,7 @@ impl EngineConfig {
     }
 }
 
-/// Category, pp, script and priority after resolving defaults (sabnzbd `cat_to_opts`).
+/// Category, pp, script and priority after resolving defaults.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResolvedOpts {
     pub category: String,
@@ -329,8 +329,12 @@ pub(crate) struct ResolvedOpts {
     pub priority: Priority,
 }
 
-/// sabnzbd's `cat_to_opts`: unknown / empty / `none` / `default` categories become `*`;
-/// explicit pp/script/priority win over the category's, which win over `*`'s.
+/// Resolve a job's options through the category table.
+///
+/// A missing, blank, unknown, `none` or `default` category means `*`. Each of pp, script and
+/// priority comes from the first place that sets it: the explicit value, the job's category,
+/// then `*` (a priority nobody sets is Normal). A script spelled `default` counts as unset and
+/// a resolved script `none` as no script.
 pub(crate) fn cat_to_opts(
     config: &EngineConfig,
     cat: Option<&str>,
@@ -338,87 +342,63 @@ pub(crate) fn cat_to_opts(
     script: Option<&str>,
     priority: Priority,
 ) -> ResolvedOpts {
-    let def = config.default_category();
-    let cat_name = match cat.map(str::trim) {
-        None => "*",
-        Some(c)
-            if c.is_empty()
-                || c.eq_ignore_ascii_case("none")
-                || c.eq_ignore_ascii_case("default") =>
-        {
-            "*"
-        }
-        Some(c) => c,
+    let star = config.default_category();
+    let means_star = |c: &str| {
+        c.is_empty() || c.eq_ignore_ascii_case("none") || c.eq_ignore_ascii_case("default")
     };
-    let my = config
-        .category(cat_name)
-        .cloned()
-        .unwrap_or_else(|| def.clone());
-    let category = if my.name == "*" {
-        "*".to_owned()
-    } else {
-        my.name.clone()
+    let own = cat
+        .map(str::trim)
+        .filter(|c| !means_star(c))
+        .and_then(|c| config.category(c))
+        .filter(|c| c.name != "*");
+    let src = own.unwrap_or(&star);
+
+    let set_script = |s: Option<&str>| {
+        s.filter(|s| {
+            let t = s.trim();
+            !t.is_empty() && !t.eq_ignore_ascii_case("default")
+        })
+        .map(str::to_owned)
     };
-    let pp = pp.or(my.pp).or(def.pp).unwrap_or_default();
-    let is_default_script =
-        |s: &str| s.trim().is_empty() || s.trim().eq_ignore_ascii_case("default");
-    let script = match script.filter(|s| !is_default_script(s)) {
-        Some(s) => Some(s.to_owned()),
-        None => match my.script.as_deref().filter(|s| !is_default_script(s)) {
-            Some(s) => Some(s.to_owned()),
-            None => def.script.clone().filter(|s| !is_default_script(s)),
-        },
-    };
-    let script = script.filter(|s| !s.eq_ignore_ascii_case("none"));
-    let priority = if priority == Priority::Default {
-        if my.priority == Priority::Default {
-            if def.priority == Priority::Default {
-                Priority::Normal
-            } else {
-                def.priority
-            }
-        } else {
-            my.priority
-        }
-    } else {
-        priority
-    };
+    let script = set_script(script)
+        .or_else(|| set_script(src.script.as_deref()))
+        .or_else(|| set_script(star.script.as_deref()))
+        .filter(|s| !s.eq_ignore_ascii_case("none"));
+    let priority = [priority, src.priority, star.priority]
+        .into_iter()
+        .find(|p| *p != Priority::Default)
+        .unwrap_or(Priority::Normal);
     ResolvedOpts {
-        category,
-        pp,
+        category: own.map_or_else(|| "*".to_owned(), |c| c.name.clone()),
+        pp: pp.or(src.pp).or(star.pp).unwrap_or_default(),
         script,
         priority,
     }
 }
 
-/// sabnzbd's `cat_convert`: map an indexer category or newsgroup to a user category.
-/// Patterns first (whole-string wildcard match, case-insensitive), then an exact name match,
-/// then a user category the value starts with.
+/// Map an indexer category or newsgroup to a user category: a category whose patterns match
+/// the whole value (wildcards, any case), else one with exactly that name, else one whose name
+/// the value starts with. Blank and `none` map to nothing.
 pub(crate) fn cat_convert(config: &EngineConfig, value: &str) -> Option<String> {
     let value = value.trim();
     if value.is_empty() || value.eq_ignore_ascii_case("none") {
         return None;
     }
-    let user = || config.categories.iter().filter(|c| c.name != "*");
-    for c in user() {
-        if c.newzbin
-            .iter()
-            .any(|p| crate::naming::wildcard_match(p, value))
-        {
-            return Some(c.name.clone());
-        }
-    }
-    if let Some(c) = user().find(|c| c.name.eq_ignore_ascii_case(value)) {
-        return Some(c.name.clone());
-    }
     let lower = value.to_lowercase();
-    user()
-        .find(|c| lower.starts_with(&c.name.to_lowercase()))
+    let named = || config.categories.iter().filter(|c| c.name != "*");
+    named()
+        .find(|c| {
+            c.newzbin
+                .iter()
+                .any(|p| crate::naming::wildcard_match(p, value))
+        })
+        .or_else(|| named().find(|c| c.name.eq_ignore_ascii_case(value)))
+        .or_else(|| named().find(|c| lower.starts_with(&c.name.to_lowercase())))
         .map(|c| c.name.clone())
 }
 
 /// The first of the category's and the default category's priority that is neither Paused
-/// nor Force, else Normal (sabnzbd `set_stateless_priority`).
+/// nor Force, else Normal.
 pub(crate) fn stateless_priority(config: &EngineConfig, category: &str) -> Priority {
     let ok = |p: Priority| !matches!(p, Priority::Paused | Priority::Force | Priority::Default);
     config

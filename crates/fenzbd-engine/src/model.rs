@@ -54,9 +54,26 @@ pub(crate) struct Article {
     /// Connection failures since the last server change.
     pub conn_failures: u8,
     pub written: Option<Written>,
+    /// Server that delivered the article: `0` = unknown (or not delivered), else the
+    /// server's [`ServerIdx`] plus one. One byte per article; not persisted.
+    pub delivered_by: u8,
 }
 
 impl Article {
+    /// Records `server` as the deliverer (unknown when its index does not fit a byte).
+    pub(crate) fn set_delivered_by(&mut self, server: Option<ServerIdx>) {
+        self.delivered_by = server
+            .and_then(|s| u8::try_from(s.0.checked_add(1)?).ok())
+            .unwrap_or(0);
+    }
+
+    /// The server that delivered the article, if known.
+    pub(crate) fn delivered_by(&self) -> Option<ServerIdx> {
+        self.delivered_by
+            .checked_sub(1)
+            .map(|i| ServerIdx(u16::from(i)))
+    }
+
     pub(crate) fn new(number: u32, bytes: u32, message_id: Arc<str>) -> Self {
         Self {
             number,
@@ -66,6 +83,7 @@ impl Article {
             tried: ServerSet::new(),
             conn_failures: 0,
             written: None,
+            delivered_by: 0,
         }
     }
 }

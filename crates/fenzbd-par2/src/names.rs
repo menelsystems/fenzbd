@@ -138,14 +138,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn analyse_names() {
+    fn volume_names() {
         let cases = [
-            ("Release.vol07+08.par2", "Release", 7, 8),
-            ("Release.vol-01.par2", "Release", 1, 0),
-            ("Release.vol-010.par2", "Release", 10, 0),
-            ("Release.par2", "Release", 0, 0),
-            ("Release.VOL002+04.PAR2", "Release", 2, 4),
-            ("a.b.vol126+73.par2", "a.b", 126, 73),
+            ("Pack.vol03+05.par2", "Pack", 3, 5),
+            ("Pack.vol-07.par2", "Pack", 7, 0),
+            ("Pack.vol-0042.par2", "Pack", 42, 0),
+            ("Pack.par2", "Pack", 0, 0),
+            ("Pack.VOL031+32.PAR2", "Pack", 31, 32),
+            ("x.y.z.vol0+1.par2", "x.y.z", 0, 1),
         ];
         for (name, set, vol, blocks) in cases {
             let v = parse_volume_name(name);
@@ -155,22 +155,22 @@ mod tests {
                 "{name}"
             );
         }
-        assert!(has_par2_in_filename("x.PAR2.tmp"));
-        assert!(!has_par2_in_filename("x.par"));
+        assert!(has_par2_in_filename("y.Par2.part"));
+        assert!(!has_par2_in_filename("y.par"));
     }
 
-    // Ported from sabnzbd tests/test_par2file.py::TestUncoveredBlocks
     #[test]
     fn uncovered() {
-        let u = |r: &[(u64, u64)]| uncovered_blocks(r, 1000, 10, 9500);
-        assert_eq!(u(&[(0, 9500)]), 0);
-        assert_eq!(u(&[]), 10);
-        assert_eq!(u(&[(0, 9499)]), 1);
-        assert_eq!(u(&[(0, 5000), (5100, 9500)]), 1);
-        assert_eq!(u(&[(0, 4900), (5100, 9500)]), 2);
-        assert_eq!(u(&[(0, 4000), (4000, 9500)]), 0);
-        let arrived = [(0, 2500), (5000, 9500)];
-        assert_eq!(uncovered_blocks(&arrived, 1000, 10, 9500), 3);
-        assert_eq!(uncovered_blocks(&arrived, 5000, 2, 9500), 1);
+        // 8 blocks of 500 bytes over a 3 800 byte file (last block short).
+        let u = |r: &[(u64, u64)]| uncovered_blocks(r, 500, 8, 3_800);
+        assert_eq!(u(&[(0, 3_800)]), 0);
+        assert_eq!(u(&[]), 8);
+        assert_eq!(u(&[(0, 3_799)]), 1);
+        assert_eq!(u(&[(0, 1_200), (1_300, 3_800)]), 1);
+        assert_eq!(u(&[(0, 1_100), (1_600, 3_800)]), 2);
+        assert_eq!(u(&[(0, 2_000), (2_000, 3_800)]), 0);
+        let arrived = [(0, 900), (2_500, 3_800)];
+        assert_eq!(uncovered_blocks(&arrived, 500, 8, 3_800), 4);
+        assert_eq!(uncovered_blocks(&arrived, 2_000, 2, 3_800), 2);
     }
 }

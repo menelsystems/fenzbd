@@ -1,0 +1,113 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // react-hooks: oxlint ships rules-of-hooks and exhaustive-deps inside the `react` plugin.
+  "plugins": ["react", "jsx-a11y", "typescript", "import", "unicorn", "promise", "oxc"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "pedantic": "error",
+    "perf": "error",
+    "style": "error",
+    "restriction": "error"
+  },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+
+    // ---- Configured, not disabled -------------------------------------------------------
+    "func-style": ["error", "declaration", { "allowArrowFunctions": true }],
+    "one-var": ["error", "never"],
+    "capitalized-comments": ["error", "always", { "ignorePattern": "oxlint", "ignoreConsecutiveComments": true }],
+    "sort-imports": ["error", { "ignoreDeclarationSort": true }],
+    "id-length": ["error", { "min": 2, "exceptions": ["_", "x", "y", "t"], "properties": "never" }],
+    "max-lines-per-function": ["error", { "max": 160, "skipBlankLines": true, "skipComments": true }],
+    "max-statements": ["error", 30],
+    "max-params": ["error", 4],
+    "max-lines": ["error", { "max": 450, "skipBlankLines": true, "skipComments": true }],
+    "no-void": ["error", { "allowAsStatement": true }],
+    "no-magic-numbers": [
+      "error",
+      {
+        "ignore": [-1, 0, 1, 2, 100, 1000, 1024],
+        "ignoreArrayIndexes": true,
+        "ignoreDefaultValues": true,
+        "ignoreTypeIndexes": true,
+        "ignoreEnums": true,
+        "ignoreNumericLiteralTypes": true,
+        "ignoreReadonlyClassProperties": true,
+        "enforceConst": true,
+        "detectObjects": false
+      }
+    ],
+    "typescript/consistent-type-definitions": ["error", "type"],
+    "import/consistent-type-specifier-style": ["error", "prefer-top-level"],
+    "import/max-dependencies": ["error", { "max": 20 }],
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css", "@testing-library/jest-dom/vitest"] }],
+    "react/jsx-filename-extension": ["error", { "extensions": [".tsx"] }],
+    "react/jsx-max-depth": ["error", { "max": 8 }],
+    "react/no-multi-comp": ["error", { "ignoreStateless": true }],
+    "react/forbid-component-props": ["error", { "forbid": ["style"] }],
+    "react/jsx-props-no-spreading": ["error", { "html": "ignore", "custom": "enforce" }],
+    "react/only-export-components": ["error", { "allowExportNames": ["Route"] }],
+    "unicorn/filename-case": ["error", { "cases": { "kebabCase": true, "pascalCase": true } }],
+    "no-duplicate-imports": ["error", { "allowSeparateTypeImports": true }],
+
+    // ---- Disabled, with reasons ---------------------------------------------------------
+    // The automatic JSX runtime needs no React import.
+    "react/react-in-jsx-scope": "off",
+    // UI copy is literal English; there is no i18n layer to route strings through.
+    "react/jsx-no-literals": "off",
+    // TanStack file routes must export a named `Route`; every module uses named exports, so
+    // the default-export family (and the "single export list at the bottom" style) conflicts.
+    "import/no-named-export": "off",
+    "import/prefer-default-export": "off",
+    "import/group-exports": "off",
+    "import/exports-last": "off",
+    // Return types are inferred on purpose: TanStack Query/Router types are precise only when
+    // inferred, and annotating them by hand drifts.
+    "typescript/explicit-function-return-type": "off",
+    "typescript/explicit-module-boundary-types": "off",
+    // Conditional JSX is written as ternaries; nested ternaries stay banned.
+    "no-ternary": "off",
+    // The API contract and React both use null; exactOptionalPropertyTypes needs undefined.
+    "unicorn/no-null": "off",
+    "no-undefined": "off",
+    // Object keys follow the API contract and reading order, not the alphabet.
+    "sort-keys": "off",
+    // These three ban ES2018+ syntax (spread, async/await, ?.) that the ES2022 target has.
+    "oxc/no-rest-spread-properties": "off",
+    "oxc/no-async-await": "off",
+    "oxc/no-optional-chaining": "off"
+  },
+  "overrides": [
+    {
+      // Fixtures and expectations are literal data.
+      "files": ["src/mocks/**", "src/**/*.test.ts", "src/**/*.test.tsx"],
+      "rules": { "no-magic-numbers": "off" }
+    },
+    {
+      "files": ["src/routes/**"],
+      "rules": { "unicorn/filename-case": "off" }
+    },
+    {
+      "files": ["*.config.ts"],
+      "rules": { "import/no-default-export": "off", "import/no-nodejs-modules": "off" }
+    },
+    {
+      "files": ["src/**/*.test.ts", "src/**/*.test.tsx"],
+      "plugins": ["vitest"],
+      "rules": {
+        "vitest/max-expects": ["error", { "max": 8 }],
+        "vitest/valid-title": ["error", { "ignoreTypeOfDescribeName": true }],
+        // Contradicts vitest/prefer-called-times, which is kept.
+        "vitest/prefer-called-once": "off",
+        // Tests run under Vitest's global timeout and use findBy* (implicit async assertions).
+        "vitest/require-test-timeout": "off",
+        "vitest/prefer-expect-assertions": "off",
+        // Explicit `import { describe } from "vitest"` is preferred over injected globals.
+        "vitest/no-importing-vitest-globals": "off"
+      }
+    }
+  ],
+  "ignorePatterns": ["src/routeTree.gen.ts", "src/api/generated/**", "dev-public/**", "dist/**"]
+}

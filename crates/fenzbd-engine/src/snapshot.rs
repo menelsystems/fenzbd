@@ -97,6 +97,14 @@ pub(crate) fn build(queue: &[&Job], pp: Vec<PpSlot>, g: Globals) -> QueueSnapsho
         } else {
             0
         };
+        let (article_count, articles_done) = job
+            .files
+            .iter()
+            .filter(|f| !f.postponed && !f.removed)
+            .fold((0u64, 0u64), |(n, d), f| {
+                let len = f.articles.len() as u64;
+                (n + len, d + len.saturating_sub(u64::from(f.unsettled)))
+            });
         slots.push(QueueSlot {
             index,
             nzo_id: job.nzo_id.clone(),
@@ -120,6 +128,12 @@ pub(crate) fn build(queue: &[&Job], pp: Vec<PpSlot>, g: Globals) -> QueueSnapsho
             propagation_left_min: job.propagation_left_min(g.now),
             direct_unpack: None,
             file_count: job.files.iter().filter(|f| !f.removed).count(),
+            article_count,
+            articles_done,
+            propagate_until: job
+                .propagation_left_min(g.now)
+                .and(job.propagate_until)
+                .filter(|_| !forced),
         });
     }
     let status = if g.paused {
@@ -185,6 +199,9 @@ mod tests {
         assert_eq!(s[2].status, JobStatus::Propagating);
         assert_eq!(s[2].labels, vec!["PROPAGATING 2 min".to_string()]);
         assert_eq!(s[2].timeleft_secs, 0);
+        assert_eq!(s[2].propagate_until, Some(1120));
+        assert_eq!(s[0].propagate_until, None);
+        assert_eq!((s[0].article_count, s[0].articles_done), (10, 0));
 
         let snap = build(
             &[&a],

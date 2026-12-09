@@ -1,6 +1,6 @@
 //! Deobfuscation of downloaded file names.
 //!
-//! Many posts use meaningless file names (`599c1c9e2bdfb5114044bf25152b7eaa.mkv`). When a job
+//! Many posts use meaningless file names (`c0ffee00c0ffee00c0ffee00c0ffee00.mkv`). When a job
 //! contains one clearly biggest file whose name looks obfuscated, it and its look-alikes
 //! (`-sample`, `.srt`, ...) are renamed after the job. Everything here is a pure planner that
 //! returns [`Rename`]s; [`apply_renames`] performs them.
@@ -14,9 +14,6 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
-
-use regex::Regex;
 
 use crate::apply::unique_path;
 use crate::error::{Error, Result};
@@ -38,67 +35,7 @@ pub struct Rename {
     pub to: PathBuf,
 }
 
-macro_rules! re {
-    ($name:ident, $pat:expr) => {
-        static $name: LazyLock<Regex> = LazyLock::new(|| {
-            #[allow(clippy::expect_used)]
-            Regex::new($pat).expect("static regex is valid")
-        });
-    };
-}
-
-re!(RE_HEX32, r"^[a-f0-9]{32}$");
-re!(RE_HEX40, r"^[a-f0-9.]{40,}$");
-re!(RE_HEX30, r"[a-f0-9]{30}");
-re!(RE_BRACKET_WORD, r"\[\w+\]");
-
-fn base_name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
-}
-
-/// Whether a file name (or path) looks obfuscated. The default is `true`: only names with
-/// clear signs of being human-readable are accepted.
-///
-/// Obfuscated: pure hex names, long hex/dot runs, bracketed tags around a long hex run, names
-/// starting with `abc.xyz`, and anything lacking the signs of a readable name (words separated
-/// by spaces/dots, mixed case, a leading capital with mostly lowercase letters).
-#[must_use]
-pub fn is_probably_obfuscated(name: &str) -> bool {
-    let (base, _) = split_ext(base_name(name));
-
-    if RE_HEX32.is_match(base) || RE_HEX40.is_match(base) {
-        return true;
-    }
-    if RE_HEX30.is_match(base) && RE_BRACKET_WORD.find_iter(base).count() >= 2 {
-        return true;
-    }
-    if base.starts_with("abc.xyz") {
-        return true;
-    }
-
-    let decimals = base.chars().filter(|c| c.is_numeric()).count();
-    let upper = base.chars().filter(|c| c.is_uppercase()).count();
-    let lower = base.chars().filter(|c| c.is_lowercase()).count();
-    let spacesdots = base
-        .chars()
-        .filter(|c| matches!(c, ' ' | '.' | '_'))
-        .count();
-
-    if upper >= 2 && lower >= 2 && spacesdots >= 1 {
-        return false;
-    }
-    if spacesdots >= 3 {
-        return false;
-    }
-    if upper + lower >= 4 && decimals >= 4 && spacesdots >= 1 {
-        return false;
-    }
-    let first_upper = base.chars().next().is_some_and(char::is_uppercase);
-    if first_upper && lower > 2 && (upper as f64) / (lower as f64) <= 0.25 {
-        return false;
-    }
-    true
-}
+pub use fenzbd_nzb::is_probably_obfuscated;
 
 /// The biggest file when it is more than three times the size of the runner-up, or the only
 /// file. `None` for an empty list, for no clear winner, and (like sabnzbd) when the runner-up
@@ -263,16 +200,69 @@ pub fn plan_subtitle_renames(files: &[(PathBuf, u64)]) -> Vec<Rename> {
 // ---------------------------------------------------------------------------------------------
 // extensions
 
-const POPULAR_EXT: &str = "3g2 3gp 7z aac abw ai aif apk arc arj asp aspx avi azw bak bat bin bmp bz bz2 c cab cda cer cfg cfm cgi class com cpl cpp cs csh css csv cur dat db dbf deb dll dmg dmp doc docx drv email eml emlx eot epub exe flv fnt fon gadget gif gz h h264 htm html icns ico ics ini iso jar java jpeg jpg js json jsonld jsp key lnk log m4v mdb mid midi mjs mkv mov mp3 mp4 mpa mpeg mpg mpkg msg msi odp ods odt oft oga ogg ogv ogx opus ost otf part pdf php pkg pl png pps ppt pptx ps psd pst py rar rm rpm rss rtf sav sh sql svg swf swift sys tar tex tif tiff tmp toast ts ttf txt vb vcd vcf vsd wav weba webm webp wma wmv woff woff2 wpd wpl wsf xhtml xls xlsm xlsx xml xul z zip";
-const DOWNLOAD_EXT: &str = "ass avi azw3 bat bdmv bin bup cbr cbz clpi crx db diz djvu docx epub exe flac gif gz htm html icns ico idx ifo img inf info ini iso jpg log m2ts m3u m4a m4b mkv mobi mp3 mp4 mpls nfo nib nzb otf par2 part pdf pem plist png py rar releaseinfo rev sfv sh srr srs srt ssa strings sub sup sys tif ttf txt url vob wmv xpi";
+/// Extensions that mark a file as properly named, grouped by kind. Files
+/// with one of these are never given a guessed extension.
+const KNOWN_EXTENSIONS: &[&[&str]] = &[
+    // video
+    &[
+        "3g2", "3gp", "asf", "avi", "divx", "flv", "h264", "m2ts", "m4v", "mkv", "mov", "mp4",
+        "mpeg", "mpg", "mts", "ogm", "ogv", "rm", "rmvb", "ts", "vob", "webm", "wmv", "xvid",
+    ],
+    // audio
+    &[
+        "aac", "ac3", "aif", "aiff", "ape", "cda", "dts", "flac", "m4a", "m4b", "mid", "midi",
+        "mka", "mp2", "mp3", "mpa", "oga", "ogg", "opus", "wav", "weba", "wma", "wv",
+    ],
+    // pictures
+    &[
+        "bmp", "gif", "heic", "ico", "icns", "jpeg", "jpg", "png", "psd", "svg", "tga", "tif",
+        "tiff", "webp",
+    ],
+    // subtitles and disc metadata
+    &[
+        "ass", "bup", "clpi", "idx", "ifo", "mpls", "smi", "srt", "ssa", "sub", "sup", "vtt",
+    ],
+    // archives, disk images and their checksums
+    &[
+        "7z", "ace", "arj", "bz", "bz2", "cab", "cbr", "cbz", "deb", "dmg", "gz", "img", "iso",
+        "jar", "lz", "lzh", "lzma", "nrg", "par", "par2", "pkg", "rar", "rpm", "sfv", "tar", "tbz",
+        "tgz", "txz", "xz", "z", "zip", "zst", "md5", "sha1", "sha256",
+    ],
+    // books and documents
+    &[
+        "azw", "azw3", "cbt", "chm", "djvu", "doc", "docx", "epub", "fb2", "mobi", "odp", "ods",
+        "odt", "pdf", "pps", "ppt", "pptx", "rtf", "tex", "xls", "xlsm", "xlsx",
+    ],
+    // plain text, release notes, indexer files
+    &[
+        "cfg", "conf", "csv", "diz", "info", "ini", "json", "log", "m3u", "md", "nfo", "nzb",
+        "plist", "srr", "srs", "torrent", "txt", "url", "xml", "yaml", "yml",
+    ],
+    // programs, scripts, web and fonts
+    &[
+        "apk", "app", "bat", "bin", "cmd", "com", "dll", "exe", "msi", "ps1", "py", "sh", "so",
+        "sys", "css", "htm", "html", "js", "php", "eot", "otf", "ttf", "woff", "woff2",
+    ],
+    // assorted data
+    &["bak", "dat", "db", "sqlite", "part", "tmp"],
+];
 
-re!(
-    RE_RAR_EXT,
-    r"(?i)\.(part\d*\.rar|rar|r\d\d|s\d\d|t\d\d|u\d\d|v\d\d|\d\d\d?\d)$"
-);
+/// Whether `bare` (lower case, no dot) is in [`KNOWN_EXTENSIONS`].
+fn is_known_extension(bare: &str) -> bool {
+    KNOWN_EXTENSIONS.iter().any(|group| group.contains(&bare))
+}
+
+/// RAR volume and numbered-piece endings: `.rar`, `.partN.rar`, `.r00`..`.v99`,
+/// `.001`/`.0001`.
+fn is_archive_volume(name: &str) -> bool {
+    matches!(
+        fenzbd_nzb::FileKind::from_filename(name),
+        fenzbd_nzb::FileKind::Rar | fenzbd_nzb::FileKind::Split
+    )
+}
 
 /// Whether the file has a well-known extension (so it is assumed to be named properly), a RAR
-/// volume extension, or one of `extra` (sabnzbd's `ext_rename_ignore`, given without dot).
+/// volume extension, or one of `extra` (the `ext_rename_ignore` option, given without dot).
 #[must_use]
 pub fn has_popular_extension(path: &Path, extra: &[String]) -> bool {
     let name = path
@@ -283,12 +273,11 @@ pub fn has_popular_extension(path: &Path, extra: &[String]) -> bool {
         return false;
     }
     let bare = &ext[1..];
-    POPULAR_EXT.split(' ').any(|e| e == bare)
-        || DOWNLOAD_EXT.split(' ').any(|e| e == bare)
+    is_known_extension(bare)
         || extra
             .iter()
             .any(|e| e.trim_start_matches('.').eq_ignore_ascii_case(bare))
-        || RE_RAR_EXT.is_match(&name)
+        || is_archive_volume(&name)
 }
 
 /// File signatures: `(offset, bytes, extension)`.

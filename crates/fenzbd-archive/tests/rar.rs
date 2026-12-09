@@ -363,7 +363,7 @@ exit 99
     }
 
     #[test]
-    fn command_line_matches_sabnzbd() {
+    fn command_line_flags() {
         let (res, dest) = run("args.rar", &ExtractOptions::default());
         res.unwrap();
         let args = fs::read_to_string(dest.join("args.txt")).unwrap();

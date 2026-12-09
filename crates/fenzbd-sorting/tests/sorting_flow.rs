@@ -37,7 +37,7 @@ fn sorters() -> Vec<Sorter> {
         sorter(
             "Movies",
             1,
-            "%s.n/Movie_DVD.%ext",
+            "%s.n/Film_Disc.%ext",
             " CD%1",
             &[SortType::Movie],
         ),
@@ -73,22 +73,22 @@ fn season_pack_with_missing_episode() {
     let tmp = TempDir::new().expect("tmp");
     let (dir, names) = run_job(
         tmp.path(),
-        "sea_sort_s01_4k_uhd-SABnzbd",
+        "bay_tide_s01_4k_uhd-crew",
         &[
-            ("sea.sort.s01e01.iso", 2000),
-            ("sea.sort.s01e02.iso", 2000),
-            ("sea.sort.s01e03.iso", 2000),
-            ("sea.sort.s01e05.iso", 2000),
+            ("bay.tide.s01e01.iso", 2000),
+            ("bay.tide.s01e02.iso", 2000),
+            ("bay.tide.s01e03.iso", 2000),
+            ("bay.tide.s01e05.iso", 2000),
         ],
     );
-    assert!(dir.ends_with("Sea Sort/Season 1"));
+    assert!(dir.ends_with("Bay Tide/Season 1"));
     assert_eq!(
         names,
         [
-            "Sea.Sort.S01E01.iso",
-            "Sea.Sort.S01E02.iso",
-            "Sea.Sort.S01E03.iso",
-            "Sea.Sort.S01E05.iso"
+            "Bay.Tide.S01E01.iso",
+            "Bay.Tide.S01E02.iso",
+            "Bay.Tide.S01E03.iso",
+            "Bay.Tide.S01E05.iso"
         ]
     );
 }
@@ -98,21 +98,21 @@ fn season_pack_with_episode_markers_only() {
     let tmp = TempDir::new().expect("tmp");
     let (_, names) = run_job(
         tmp.path(),
-        "sea_sort_s02_4k_uhd-SABnzbd",
+        "bay_tide_s02_4k_uhd-crew",
         &[
-            ("sea.sort.e04.iso", 2000),
-            ("sea.sort.e06.iso", 2000),
-            ("sea.sort.e07.iso", 2000),
-            ("sea.sort.e09.iso", 2000),
+            ("bay.tide.e04.iso", 2000),
+            ("bay.tide.e06.iso", 2000),
+            ("bay.tide.e07.iso", 2000),
+            ("bay.tide.e09.iso", 2000),
         ],
     );
     assert_eq!(
         names,
         [
-            "Sea.Sort.S02E04.iso",
-            "Sea.Sort.S02E06.iso",
-            "Sea.Sort.S02E07.iso",
-            "Sea.Sort.S02E09.iso"
+            "Bay.Tide.S02E04.iso",
+            "Bay.Tide.S02E06.iso",
+            "Bay.Tide.S02E07.iso",
+            "Bay.Tide.S02E09.iso"
         ]
     );
 }
@@ -122,7 +122,7 @@ fn sequential_cd_files() {
     let tmp = TempDir::new().expect("tmp");
     let (_, names) = run_job(
         tmp.path(),
-        "Long_live_CDs_2023_576i_mono-SABnzbd",
+        "Many_Discs_2022_576i_mono-Crew",
         &[
             ("data.CD1.iso", 3000),
             ("data.CD2.iso", 3000),
@@ -132,9 +132,9 @@ fn sequential_cd_files() {
     assert_eq!(
         names,
         [
-            "Movie_DVD CD1.iso",
-            "Movie_DVD CD2.iso",
-            "Movie_DVD CD3.iso"
+            "Film_Disc CD1.iso",
+            "Film_Disc CD2.iso",
+            "Film_Disc CD3.iso"
         ]
     );
 }
@@ -144,7 +144,7 @@ fn sequential_part_files() {
     let tmp = TempDir::new().expect("tmp");
     let (_, names) = run_job(
         tmp.path(),
-        "Its_all_about_parts_2023_576i_mono-SABnzbd",
+        "Split_In_Parts_2022_576i_mono-Crew",
         &[
             ("data-part6.iso", 3000),
             ("data-part7.iso", 3000),
@@ -154,9 +154,9 @@ fn sequential_part_files() {
     assert_eq!(
         names,
         [
-            "Movie_DVD CD6.iso",
-            "Movie_DVD CD7.iso",
-            "Movie_DVD CD8.iso"
+            "Film_Disc CD6.iso",
+            "Film_Disc CD7.iso",
+            "Film_Disc CD8.iso"
         ]
     );
 }
@@ -164,33 +164,30 @@ fn sequential_part_files() {
 #[test]
 fn single_episode_twice_gets_unique_names() {
     let tmp = TempDir::new().expect("tmp");
-    let job = "SINGLE_sort_s23e06_480i-SABnzbd";
+    let job = "LONE_tide_s27e04_480i-Crew";
     let (_, names) = run_job(tmp.path(), job, &[("a.mov", 2000)]);
-    assert_eq!(names, ["Single.Sort.S23E06.mov"]);
+    assert_eq!(names, ["Lone.Tide.S27E04.mov"]);
     let (_, names) = run_job(tmp.path(), job, &[("b.mov", 2000)]);
-    assert_eq!(
-        names,
-        ["Single.Sort.S23E06.1.mov", "Single.Sort.S23E06.mov"]
-    );
+    assert_eq!(names, ["Lone.Tide.S27E04.1.mov", "Lone.Tide.S27E04.mov"]);
 }
 
 #[test]
 fn single_episode_with_associated_smaller_file() {
     let tmp = TempDir::new().expect("tmp");
-    let job = "single-ep_sort_s06e66_4k_uhd-SABnzbd";
+    let job = "one-off_tide_s05e55_4k_uhd-crew";
     let (_, names) = run_job(tmp.path(), job, &[("data.avi", 4000), ("data.srt", 100)]);
     assert_eq!(
         names,
-        ["Single-Ep.Sort.S06E66.avi", "Single-Ep.Sort.S06E66.srt"]
+        ["One-Off.Tide.S05E55.avi", "One-Off.Tide.S05E55.srt"]
     );
     let (_, names) = run_job(tmp.path(), job, &[("data.avi", 4000), ("data.srt", 100)]);
     assert_eq!(
         names,
         [
-            "Single-Ep.Sort.S06E66.1.avi",
-            "Single-Ep.Sort.S06E66.1.srt",
-            "Single-Ep.Sort.S06E66.avi",
-            "Single-Ep.Sort.S06E66.srt"
+            "One-Off.Tide.S05E55.1.avi",
+            "One-Off.Tide.S05E55.1.srt",
+            "One-Off.Tide.S05E55.avi",
+            "One-Off.Tide.S05E55.srt"
         ]
     );
 }

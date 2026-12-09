@@ -97,12 +97,12 @@ fn find(store: &Store, url: &str) -> fenzbd_store::model::RssItem {
 }
 
 const NEWZNAB_ITEM: &str = r#"<item>
-<title>FakeShow.S04E03.720p.WEB.H264-Obfuscated</title>
-<guid isPermaLink="true">https://example.com/download.php?guid=FakeKey</guid>
-<link>http://dl.example.test/cdn?t=get&amp;id=FakeKey</link>
-<pubDate>Tue, 20 May 2025 18:21:01 +0000</pubDate>
+<title>SampleSeries.S02E08.1080p.WEB.H265-Hidden</title>
+<guid isPermaLink="true">https://example.com/download.php?guid=k3y42</guid>
+<link>http://dl.example.test/cdn?t=get&amp;id=k3y42</link>
+<pubDate>Wed, 21 May 2025 18:21:01 +0000</pubDate>
 <category>TV &gt; HD</category>
-<enclosure url="http://dl.example.test/cdn?t=get&amp;id=FakeKey" length="1209464000" type="application/x-nzb" />
+<enclosure url="http://dl.example.test/cdn?t=get&amp;id=k3y42" length="1209464000" type="application/x-nzb" />
 <newznab:attr name="season" value="S04" /><newznab:attr name="episode" value="E03" />
 <newznab:attr name="usenetdate" value="Fri, 13 Apr 2018 05:46:25 +0000" />
 </item>"#;
@@ -119,13 +119,13 @@ async fn newznab_item_is_parsed_and_stored_without_download_on_first_scan() {
     );
     assert!(r.sink.added.lock().unwrap().is_empty());
 
-    let it = find(&r.store, "http://dl.example.test/cdn?t=get&id=FakeKey");
+    let it = find(&r.store, "http://dl.example.test/cdn?t=get&id=k3y42");
     assert_eq!(it.state, RssState::Good);
     assert!(it.initial_scan);
-    assert_eq!(it.title, "FakeShow.S04E03.720p.WEB.H264-Obfuscated");
+    assert_eq!(it.title, "SampleSeries.S02E08.1080p.WEB.H265-Hidden");
     assert_eq!(
         it.infourl.as_deref(),
-        Some("https://example.com/download.php?guid=FakeKey")
+        Some("https://example.com/download.php?guid=k3y42")
     );
     assert_eq!(it.category.as_deref(), Some("TV > HD"));
     assert_eq!(it.cat.as_deref(), Some("tv"));
@@ -161,7 +161,7 @@ async fn new_items_after_the_first_scan_are_downloaded_with_resolved_options() {
         "{}{}",
         item("Old.Release", "http://dl/old.nzb", None, 100),
         item(
-            "New.Show.S01E01",
+            "Fresh.Series.S01E03",
             "http://dl/new.nzb",
             Some("TV > HD"),
             2048
@@ -169,13 +169,13 @@ async fn new_items_after_the_first_scan_are_downloaded_with_resolved_options() {
     );
     r.server.set("/feed.xml", Resp::ok(rss_doc(&doc)));
     let report = r.svc.process_feed("feed", ProcessOptions::SCHEDULED).await;
-    assert_eq!(report.downloaded, ["New.Show.S01E01"]);
+    assert_eq!(report.downloaded, ["Fresh.Series.S01E03"]);
 
     let added = r.sink.added.lock().unwrap().clone();
     assert_eq!(added.len(), 1);
     let (url, opts) = &added[0];
     assert_eq!(url, "http://dl/new.nzb");
-    assert_eq!(opts.nzbname.as_deref(), Some("New.Show.S01E01"));
+    assert_eq!(opts.nzbname.as_deref(), Some("Fresh.Series.S01E03"));
     assert_eq!(opts.cat.as_deref(), Some("tv"));
     assert_eq!(opts.info.rss.as_deref(), Some("feed"));
     assert!(opts.dup_check);

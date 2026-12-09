@@ -2,7 +2,7 @@
 //!
 //! * [`feed`] parses RSS/Atom (with newznab attributes) into [`feed::FeedEntry`]s.
 //! * [`filter`] holds the filter rules (types `A M R C < > F S G`) and the category/option
-//!   resolution, ported from sabnzbd's `rss.py`.
+//!   resolution, see `docs/spec/ancillary.md` §2.
 //! * [`RssService`] ties them to the store: per `(feed, url)` it keeps the `G`ood / `B`ad /
 //!   `D`ownloaded / e`X`pired state ([`fenzbd_store::Store::rss_upsert`] and friends), starts
 //!   downloads through a [`UrlSubmit`], and runs on an interval

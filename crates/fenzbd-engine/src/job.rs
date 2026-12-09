@@ -104,13 +104,17 @@ pub(crate) fn apply_outcome(
             });
             if *crc_ok {
                 settle(job, fi, ai, Settled::Done, &mut ap);
+                job.files[fi].articles[ai].set_delivered_by(Some(server));
             } else {
                 // Bad data: try another server first; keep it for par2 if none is left.
                 ap.server_failed = true;
                 fail_on_server(job, fi, ai, server, table, FailKind::Malformed, &mut ap);
             }
         }
-        ArticleResult::Exists => settle(job, fi, ai, Settled::Done, &mut ap),
+        ArticleResult::Exists => {
+            settle(job, fi, ai, Settled::Done, &mut ap);
+            job.files[fi].articles[ai].set_delivered_by(Some(server));
+        }
         ArticleResult::NotFound => {
             ap.server_failed = true;
             fail_on_server(job, fi, ai, server, table, FailKind::Missing, &mut ap);

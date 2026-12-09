@@ -53,12 +53,9 @@ jobs:
           crate=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml)
           [[ "${TAG#v}" == "$crate" ]] || { echo "tag $TAG != workspace version $crate" >&2; exit 1; }
 
-      # The web UI is built inside the Dockerfile (`web` stage), with
-      # `pnpm -C web install --frozen-lockfile && pnpm -C web build` when web/package.json
-      # exists, so the binaries and the image embed exactly the same assets.
-      - name: Report web UI presence
-        run: |
-          if [ -f web/package.json ]; then echo "web/ present: built by the Dockerfile web stage"; else echo "no web/: embedding the committed crates/fenzbd-api/ui"; fi
+      # The web UI is built inside the Dockerfile (`web` stage: pnpm install --frozen-lockfile
+      # --ignore-scripts, pnpm -C web build -> web/dist/client), so the binaries and the image
+      # embed exactly the same assets.
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 

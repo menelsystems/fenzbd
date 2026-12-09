@@ -1,7 +1,8 @@
 //! Job names, embedded passwords and filesystem-safe names.
 //!
-//! Ports sabnzbd's `scan_password`, `strip_extensions`, `name_to_cat`,
-//! `sanitize_filename` and `sanitize_foldername`.
+//! Behaviour follows the job-naming rules of `docs/spec/engine.md` §1.6:
+//! passwords and categories embedded in NZB names, and file/folder name
+//! sanitising.
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -216,86 +217,119 @@ fn strip_extensions(name: &str) -> &str {
     }
 }
 
-fn strip_dots_spaces(s: &str) -> &str {
+/// Trim the separators that surround an embedded password.
+fn trim_separators(s: &str) -> &str {
     s.trim_matches(['.', ' '])
 }
 
-/// Split an embedded password off a name; port of sabnzbd's `scan_password`.
+/// The ways a password can be written into a job name.
+#[derive(Clone, Copy, Debug)]
+enum Notation {
+    /// `name / secret`: a slash with a space on each side.
+    SpacedSlash,
+    /// `name/secret`, only considered while the slash comes before any `{{`.
+    EarlySlash,
+    /// `name password=secret`.
+    Keyword,
+    /// `name{{secret}}`, up to the last `}}`.
+    Braces,
+    /// `name/secret` with the slash anywhere (after a `{{`, say).
+    AnySlash,
+}
+
+const KEYWORD: &str = "password=";
+
+/// Byte positions of the markers that can introduce a password.
+#[derive(Debug)]
+struct Markers {
+    /// First `/`, unless it is the very first character.
+    slash: Option<usize>,
+    /// First `{{` that is not at the very start (a leading `{{` names a category).
+    braces: Option<usize>,
+    /// Last `}}`.
+    closing: Option<usize>,
+    /// First `password=`.
+    keyword: Option<usize>,
+}
+
+impl Markers {
+    fn find(text: &str) -> Self {
+        let skip = text.chars().next().map_or(0, char::len_utf8);
+        Self {
+            slash: text.find('/').filter(|&i| i > 0),
+            braces: text[skip..].find("{{").map(|i| i + skip),
+            closing: text.rfind("}}"),
+            keyword: text.find(KEYWORD),
+        }
+    }
+
+    /// The first slash, if it precedes any `{{` and no `password=` occurs.
+    fn early_slash(&self) -> Option<usize> {
+        self.slash
+            .filter(|&s| self.braces.is_none_or(|b| s < b) && self.keyword.is_none())
+    }
+}
+
+impl Notation {
+    const ORDER: [Self; 5] = [
+        Self::SpacedSlash,
+        Self::EarlySlash,
+        Self::Keyword,
+        Self::Braces,
+        Self::AnySlash,
+    ];
+
+    /// Where this notation splits `text`: `(name end, password start, password end)`.
+    fn locate(self, text: &str, m: &Markers) -> Option<(usize, usize, usize)> {
+        match self {
+            Self::SpacedSlash => {
+                let s = m.early_slash()?;
+                let spaced = text[..s].ends_with(' ') && text[s + 1..].starts_with(' ');
+                spaced.then_some((s - 1, s + 2, text.len()))
+            }
+            Self::EarlySlash => m.early_slash().map(|s| (s, s + 1, text.len())),
+            Self::Keyword => m
+                .keyword
+                .filter(|&k| k > 0)
+                .map(|k| (k, k + KEYWORD.len(), text.len())),
+            Self::Braces => {
+                let (open, close) = (m.braces?, m.closing?);
+                (close > open).then_some((open, open + 2, close))
+            }
+            Self::AnySlash => m.slash.map(|s| (s, s + 1, text.len())),
+        }
+    }
+}
+
+/// Split an embedded password off a job name.
 ///
-/// Recognised, in this order, after removing `.nzb`/`.par2` suffixes:
-/// `name/password` and `name / password` (only when the slash precedes any `{{`
-/// and the name has no `password=`), `name password=pw`, `name{{pw}}` (greedy to the
-/// last `}}`). Names containing `http://` or `https://` are left alone.
-/// The returned name has the suffixes removed and the separators trimmed.
+/// After removing `.nzb`/`.par`/`.par2` suffixes, the notations are tried in
+/// this order and the first that leaves a non-blank name wins:
+/// `name / secret` and `name/secret` (only when that slash comes before any
+/// `{{` and the text has no `password=`), `name password=secret`,
+/// `name{{secret}}` (up to the last `}}`), and finally `name/secret` with
+/// the slash anywhere. A leading `/` or `{{` never starts a password.
+/// Names containing `http://` or `https://` are returned unchanged.
+///
+/// The name is trimmed of surrounding dots and spaces; the password is
+/// returned as written.
 pub fn scan_password(name: &str) -> (String, Option<String>) {
     if name.contains("http://") || name.contains("https://") {
         return (name.to_owned(), None);
     }
-    let name = strip_extensions(name);
-
-    // Position of the first "{{" after the first character.
-    let first_len = name.chars().next().map_or(0, char::len_utf8);
-    let braces = name[first_len..]
-        .find("{{")
-        .map_or(name.len(), |i| i + first_len);
-    let slash = name.find('/');
-
-    if let Some(slash) = slash
-        && slash > 0
-        && slash < braces
-        && !name.contains("password=")
-    {
-        // "name / password" notation
-        if name.find(" / ").map(|i| i + 1) == Some(slash) {
-            let n = strip_dots_spaces(&name[..slash - 1]);
-            if !n.is_empty() {
-                return (n.to_owned(), Some(name[slash + 2..].to_owned()));
-            }
-        }
-        let n = strip_dots_spaces(&name[..slash]);
-        if !n.is_empty() {
-            return (n.to_owned(), Some(name[slash + 1..].to_owned()));
-        }
-    }
-
-    // "name password=password"
-    if let Some(pw) = name.find("password=")
-        && pw > 0
-    {
-        let n = strip_dots_spaces(&name[..pw]);
-        if !n.is_empty() {
-            return (
-                n.to_owned(),
-                Some(name[pw + "password=".len()..].to_owned()),
-            );
-        }
-    }
-
-    // "name{{password}}"
-    if braces < name.len()
-        && let Some(closing) = name.rfind("}}")
-        && closing > braces
-    {
-        let n = strip_dots_spaces(&name[..braces]);
-        if !n.is_empty() {
-            return (n.to_owned(), Some(name[braces + 2..closing].to_owned()));
-        }
-    }
-
-    // "name/password" fallback (slash after a `{{`)
-    if let Some(slash) = slash
-        && slash > 0
-    {
-        let n = strip_dots_spaces(&name[..slash]);
-        if !n.is_empty() {
-            return (n.to_owned(), Some(name[slash + 1..].to_owned()));
-        }
-    }
-
-    (name.to_owned(), None)
+    let text = strip_extensions(name);
+    let markers = Markers::find(text);
+    Notation::ORDER
+        .iter()
+        .filter_map(|n| n.locate(text, &markers))
+        .find_map(|(name_end, pw_start, pw_end)| {
+            let job = trim_separators(&text[..name_end]);
+            (!job.is_empty()).then(|| (job.to_owned(), Some(text[pw_start..pw_end].to_owned())))
+        })
+        .unwrap_or_else(|| (text.to_owned(), None))
 }
 
-/// Strip a leading `{{category}}` prefix, as sabnzbd's `name_to_cat`.
+/// Split a leading `{{category}}` prefix off a name.
 fn split_category(name: &str) -> (&str, Option<&str>) {
     if let Some(rest) = name.strip_prefix("{{")
         && let Some(end) = rest.find("}}")
@@ -372,59 +406,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scan_password_cases_from_sabnzbd() {
+    fn scan_password_notations() {
         let cases: &[(&str, &str, Option<&str>)] = &[
-            (
-                "my_awesome_nzb_file{{password}}",
-                "my_awesome_nzb_file",
-                Some("password"),
-            ),
-            (
-                "file_with_text_after_pw{{passw0rd}}_[180519]",
-                "file_with_text_after_pw",
-                Some("passw0rd"),
-            ),
-            ("file_without_pw", "file_without_pw", None),
-            (
-                "multiple_pw{{first-pw}}_{{second-pw}}",
-                "multiple_pw",
-                Some("first-pw}}_{{second-pw"),
-            ),
-            ("デビアン", "デビアン", None),
-            (
-                "Gentoo_Hobby_Edition {{secret}}",
-                "Gentoo_Hobby_Edition",
-                Some("secret"),
-            ),
-            ("Test {{secret}}.nzb", "Test", Some("secret")),
-            ("Mandrake{{top{{secret}}", "Mandrake", Some("top{{secret")),
-            ("Красная}}{{Шляпа}}", "Красная}}", Some("Шляпа")),
-            ("{{Jobname{{PassWord}}", "{{Jobname", Some("PassWord")),
-            ("Hello/kITTY", "Hello", Some("kITTY")),
-            ("Hello/kITTY.nzb", "Hello", Some("kITTY")),
-            ("/Jobname", "/Jobname", None),
-            ("Jobname/Top{{Secret}}", "Jobname", Some("Top{{Secret}}")),
-            ("Jobname / Top{{Secret}}", "Jobname", Some("Top{{Secret}}")),
-            (
-                "Jobname / Top{{Secret}}.nzb",
-                "Jobname",
-                Some("Top{{Secret}}"),
-            ),
-            ("לינוקס/معلومات سرية", "לינוקס", Some("معلومات سرية")),
-            ("לינוקס{{معلومات سرية}}", "לינוקס", Some("معلومات سرية")),
-            (
-                "thư điện tử password=mật_khẩu",
-                "thư điện tử",
-                Some("mật_khẩu"),
-            ),
-            (
-                "password=PartOfTheJobname",
-                "password=PartOfTheJobname",
-                None,
-            ),
-            ("Job password=Test.par2", "Job", Some("Test")),
-            ("Job}}Name{{FTW", "Job}}Name{{FTW", None),
-            ("./Text", "./Text", None),
+            // braces
+            ("holiday_clips{{s3same}}", "holiday_clips", Some("s3same")),
+            ("report_q3{{k3y}}_[2024-10]", "report_q3", Some("k3y")),
+            ("plain_job_name", "plain_job_name", None),
+            ("twice{{one}}-{{two}}", "twice", Some("one}}-{{two")),
+            ("ヘルプ", "ヘルプ", None),
+            ("Garden Notes {{hidden}}", "Garden Notes", Some("hidden")),
+            ("Sample {{hidden}}.nzb", "Sample", Some("hidden")),
+            ("Outer{{in{{ner}}", "Outer", Some("in{{ner")),
+            ("Время}}{{Пароль}}", "Время}}", Some("Пароль")),
+            // a leading `{{` is not a password marker
+            ("{{Label{{Code}}", "{{Label", Some("Code")),
+            // slash forms
+            ("Album/xYz", "Album", Some("xYz")),
+            ("Album/xYz.par2", "Album", Some("xYz")),
+            ("/Album", "/Album", None),
+            ("Album/Key{{Part}}", "Album", Some("Key{{Part}}")),
+            ("Album / Key{{Part}}", "Album", Some("Key{{Part}}")),
+            ("Album / Key{{Part}}.NZB", "Album", Some("Key{{Part}}")),
+            ("שלום/כלמה סודית", "שלום", Some("כלמה סודית")),
+            ("שלום{{כלמה סודית}}", "שלום", Some("כלמה סודית")),
+            // keyword
+            ("tệp mới password=khóa_bí", "tệp mới", Some("khóa_bí")),
+            ("password=OnlyTheName", "password=OnlyTheName", None),
+            ("Batch password=Abc.par2", "Batch", Some("Abc")),
+            // closing before opening: no password
+            ("Odd}}Order{{X", "Odd}}Order{{X", None),
+            // nothing left of the slash once dots are trimmed
+            ("./Data", "./Data", None),
+            // a slash after `{{` only counts when nothing else matched
+            ("Name{{x/y", "Name{{x", Some("y")),
+            // `password=` disables the early slash forms
+            ("a/b password=c", "a/b", Some("c")),
         ];
         for (arg, name, pw) in cases {
             assert_eq!(
@@ -590,8 +606,8 @@ mod tests {
     #[test]
     fn job_name_from_api_name_keeps_slash_password() {
         let r = unix();
-        let p = JobName::from_job_name_with("Jobname / Top{{Secret}}", &r);
-        assert_eq!(p.name, "Jobname");
-        assert_eq!(p.password.as_deref(), Some("Top{{Secret}}"));
+        let p = JobName::from_job_name_with("Album / Key{{Part}}", &r);
+        assert_eq!(p.name, "Album");
+        assert_eq!(p.password.as_deref(), Some("Key{{Part}}"));
     }
 }

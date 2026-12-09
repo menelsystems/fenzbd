@@ -22,7 +22,7 @@ use regex::Regex;
 use crate::guess::{Guess, ParseOptions, parse_release};
 use crate::sanitize::{sanitize_filename, split_ext};
 use crate::sorter::SortLayout;
-use crate::template::{Mapping, path_subst, to_lowercase};
+use crate::template::{Marker, expand, lowercase_braced};
 
 /// Extensions never renamed (DVD images and similar).
 const EXCLUDED_EXTS: [&str; 2] = [".vob", ".bin"];
@@ -35,6 +35,17 @@ static RE_SAMPLE: LazyLock<Regex> = LazyLock::new(|| {
     #[allow(clippy::expect_used)]
     Regex::new(r"(?i)(^|[\W_])(sample|proof)").expect("static regex is valid")
 });
+
+/// Fill the per-file markers of a file-name template: `%fn` (the file's stem), `%ext` (its
+/// extension without the dot) and, for multi-part jobs, `%1` (the part number).
+fn fill_file_markers(template: &str, stem: &str, ext: &str, part: Option<u32>) -> String {
+    expand(template, |m| match *m {
+        Marker::Fixed("%fn") => Some(stem.to_owned()),
+        Marker::Fixed("%ext") => Some(ext.trim_start_matches('.').to_owned()),
+        Marker::Fixed("%1") => part.map(|n| n.to_string()),
+        _ => None,
+    })
+}
 
 /// A file of a finished job.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -266,19 +277,22 @@ impl Planner<'_> {
                 continue;
             }
             let (plain, padded) = crate::template::format_numbers(&episodes);
-            let mapping: Mapping = [
-                ("%e", plain.as_str()),
-                ("%GI<episode>", &plain),
-                ("%G.I<episode>", &plain),
-                ("%G_I<episode>", &plain),
-                ("%0e", &padded),
-                ("%fn", &stem),
-                ("%ext", ext.trim_start_matches('.')),
-            ]
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect();
-            let new_stem = to_lowercase(&path_subst(pack_name, &mapping));
+            let bare_ext = ext.trim_start_matches('.');
+            let filled = expand(pack_name, |m| {
+                let v = match *m {
+                    Marker::Guessed {
+                        property: "episode",
+                        ..
+                    }
+                    | Marker::Fixed("%e") => &plain,
+                    Marker::Fixed("%0e") => &padded,
+                    Marker::Fixed("%fn") => stem.as_str(),
+                    Marker::Fixed("%ext") => bare_ext,
+                    _ => return None,
+                };
+                Some(v.to_owned())
+            });
+            let new_stem = lowercase_braced(&filled);
             self.set_cur(idx, &format!("{new_stem}{ext}"));
             success = true;
 
@@ -327,16 +341,13 @@ impl Planner<'_> {
                 continue;
             };
             let (stem, ext) = split_ext(name);
-            let mapping: Mapping = [
-                ("%1", number.to_string()),
-                ("%fn", stem.to_owned()),
-                ("%ext", ext.trim_start_matches('.').to_owned()),
-            ]
-            .into_iter()
-            .map(|(k, v)| (k.to_owned(), v))
-            .collect();
-            let base = path_subst(&format!("{template}{}", layout.multipart_label), &mapping);
-            let new_name = format!("{}{ext}", to_lowercase(&base));
+            let base = fill_file_markers(
+                &format!("{template}{}", layout.multipart_label),
+                stem,
+                ext,
+                Some(*number),
+            );
+            let new_name = format!("{}{ext}", lowercase_braced(&base));
             let target = self.set_cur(idx, &new_name);
             renamed.insert(target);
             done.push((idx, ext.to_owned()));
@@ -360,16 +371,9 @@ impl Planner<'_> {
         let Some(idx) = largest else { return };
         let name = file_name(&self.files[idx].cur);
         let (stem, ext) = split_ext(&name);
-        let mapping: Mapping = [
-            ("%fn", stem.to_owned()),
-            ("%ext", ext.trim_start_matches('.').to_owned()),
-        ]
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), v))
-        .collect();
         let new_name = sanitize_filename(&format!(
             "{}{ext}",
-            to_lowercase(&path_subst(template, &mapping))
+            lowercase_braced(&fill_file_markers(template, stem, ext, None))
         ));
         let new_path = self.workdir.join(&new_name);
         let ext = ext.to_owned();
@@ -399,14 +403,7 @@ impl Planner<'_> {
             let new_name = if ext.to_lowercase() == skip_ext {
                 name.clone()
             } else {
-                let mapping: Mapping = [
-                    ("%fn", stem.to_owned()),
-                    ("%ext", ext.trim_start_matches('.').to_owned()),
-                ]
-                .into_iter()
-                .map(|(k, v)| (k.to_owned(), v))
-                .collect();
-                format!("{}{ext}", path_subst(template, &mapping))
+                format!("{}{ext}", fill_file_markers(template, stem, ext, None))
             };
             let target = self.workdir.join(sanitize_filename(&new_name));
             if target != cur {

@@ -1,4 +1,4 @@
-//! Config conversions (`cfg.config_conversions`), ported from sabnzbd's tests.
+//! Config conversions (see docs/spec/config.md §2.4).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use fenzbd_config::ini::Document;
@@ -13,11 +13,11 @@ fn load(text: &str) -> (Config, Document) {
 #[test]
 fn par_option_conversion() {
     for (line, threads, file_threads) in [
-        ("par_option = -t4 -T 2 -N", 4, 2),
-        ("par_option = -T8", 0, 8),
-        ("par_option = -N -v", 0, 0),
-        ("par_option = -t4, -T2", 4, 2),
-        ("par_option = -t3,", 3, 0),
+        ("par_option = -v -t6 -T 3", 6, 3),
+        ("par_option = -T5", 0, 5),
+        ("par_option = -q -N", 0, 0),
+        ("par_option = -T1, -t2", 2, 1),
+        ("par_option = -t7,", 7, 0),
         ("par_option = ", 0, 0),
         ("", 0, 0),
     ] {

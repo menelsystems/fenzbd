@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-//! Parser behaviour tests (ported from and extending sabnzbd's `test_nzbparser.py`).
+//! Parser behaviour tests.
 
 use fenzbd_nzb::{Error, MessageId, Nzb, NzbFile, ParseReport, parse_container};
 

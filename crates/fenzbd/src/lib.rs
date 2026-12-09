@@ -24,6 +24,7 @@ mod control;
 pub mod convert;
 #[cfg(unix)]
 pub mod daemon;
+mod dashboard;
 pub mod glue;
 pub mod healthcheck;
 pub mod logging;

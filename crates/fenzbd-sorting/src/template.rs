@@ -1,59 +1,125 @@
-//! Sort-string machinery: token substitution, `{...}` lowercasing, path element cleaning, and the
-//! title/episode-title formatting helpers behind `%t`, `%sn`, `%en` and friends.
-
-use std::sync::LazyLock;
-
-use regex::Regex;
+//! Sort strings: marker expansion, `{...}` lowercasing, path element cleaning, and the
+//! title/episode-title spellings behind `%t`, `%sn`, `%en` and friends.
+//!
+//! A sort string is a path template. `%`-markers stand for properties of the job (the
+//! vocabulary is the user-facing format documented in `docs/spec/postproc.md` §5.3);
+//! text in `{}` is lower-cased; everything else is copied.
 
 use crate::guess::Guess;
 use crate::sanitize::sanitize_foldername;
 
-/// Words that stay lower-case in title-cased titles (`%sn`).
-const LOWERCASE_WORDS: [&str; 14] = [
-    "the", "of", "and", "at", "vs", "a", "an", "but", "nor", "for", "on", "so", "yet", "with",
-];
-/// Words that stay upper-case in title-cased titles.
-const UPPERCASE_WORDS: [&str; 3] = ["III", "II", "IV"];
-
-/// Substitutions applied (in order, one pass each) after token expansion.
-const REPLACE_AFTER: [(&str, &str); 5] = [
-    ("()", ""),
-    ("..", "."),
-    ("__", "_"),
-    ("  ", " "),
-    (" .%ext", ".%ext"),
+/// Every fixed marker. Where one is a prefix of another (`%t` / `%title`) the longer one
+/// is preferred, falling back to the shorter one when the longer has no value.
+const FIXED_MARKERS: &[&str] = &[
+    "%title", "%.title", "%_title", "%t", "%.t", "%_t", "%sN", "%s.N", "%s_N", "%sn", "%s.n",
+    "%s_n", "%dn", "%r", "%year", "%y", "%decade", "%0decade", "%en", "%e.n", "%e_n", "%desc",
+    "%s", "%0s", "%m", "%0m", "%d", "%0d", "%e", "%0e", "%ext", "%fn", "%1",
 ];
 
-static RE_GI: LazyLock<Regex> = LazyLock::new(|| {
-    #[allow(clippy::expect_used)]
-    Regex::new(r"(%G([._]?)I<(\w+)>)").expect("static regex is valid")
-});
-static RE_LOWERCASE: LazyLock<Regex> = LazyLock::new(|| {
-    #[allow(clippy::expect_used)]
-    Regex::new(r"\{([^{]*)\}").expect("static regex is valid")
-});
-static RE_ENDEXT: LazyLock<Regex> = LazyLock::new(|| {
-    #[allow(clippy::expect_used)]
-    Regex::new(r"(?i)\.%ext\}?$").expect("static regex is valid")
-});
-static RE_ENDFN: LazyLock<Regex> = LazyLock::new(|| {
-    #[allow(clippy::expect_used)]
-    Regex::new(r"(?i)%fn\}?$").expect("static regex is valid")
-});
-static RE_MULTI_DOT: LazyLock<Regex> = LazyLock::new(|| {
-    #[allow(clippy::expect_used)]
-    Regex::new(r"\.{2,}").expect("static regex is valid")
-});
-static RE_MULTI_UNDERSCORE: LazyLock<Regex> = LazyLock::new(|| {
-    #[allow(clippy::expect_used)]
-    Regex::new(r"_{2,}").expect("static regex is valid")
-});
+/// A marker found in a sort string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Marker<'a> {
+    /// One of [`FIXED_MARKERS`].
+    Fixed(&'static str),
+    /// `%GI<property>`; `%G.I<..>` and `%G_I<..>` put a `.` or `_` where the value has spaces.
+    Guessed {
+        spacer: Option<char>,
+        property: &'a str,
+    },
+}
 
-/// One `(marker, value)` pair of the substitution table. Earlier pairs win at a given position.
-pub(crate) type Mapping = Vec<(String, String)>;
+impl Marker<'_> {
+    /// Whether this marker stands for the episode number(s).
+    pub(crate) fn is_episode(&self) -> bool {
+        match self {
+            Self::Fixed(m) => matches!(*m, "%e" | "%0e"),
+            Self::Guessed { property, .. } => *property == "episode",
+        }
+    }
+}
 
-/// Parse sabnzbd's size notation (`50M`, `1.5G`, `1024`, `-1`) into bytes. Unparseable input
-/// and negative values give `0` (meaning "no limit").
+/// Read a `%G[._]I<word>` marker at the start of `s`.
+fn guessed_marker(s: &str) -> Option<(Marker<'_>, usize)> {
+    let rest = s.strip_prefix("%G")?;
+    let (spacer, rest) = match rest.chars().next() {
+        Some(c @ ('.' | '_')) => (Some(c), &rest[1..]),
+        _ => (None, rest),
+    };
+    let body = rest.strip_prefix("I<")?;
+    let name_len = body
+        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .unwrap_or(body.len());
+    if name_len == 0 || !body[name_len..].starts_with('>') {
+        return None;
+    }
+    let total = s.len() - body.len() + name_len + 1;
+    Some((
+        Marker::Guessed {
+            spacer,
+            property: &body[..name_len],
+        },
+        total,
+    ))
+}
+
+/// Markers that could start at the beginning of `s`, best first.
+fn candidates(s: &str) -> Vec<(Marker<'_>, usize)> {
+    if let Some(found) = guessed_marker(s) {
+        return vec![found];
+    }
+    // `%ext` is only ever itself, never `%e` followed by `xt`.
+    if s.starts_with("%ext") {
+        return vec![(Marker::Fixed("%ext"), 4)];
+    }
+    let mut found: Vec<(Marker<'_>, usize)> = FIXED_MARKERS
+        .iter()
+        .filter(|m| s.starts_with(**m))
+        .map(|m| (Marker::Fixed(m), m.len()))
+        .collect();
+    found.sort_by_key(|(_, len)| std::cmp::Reverse(*len));
+    found
+}
+
+/// Expand the markers of `template`. `value` gives the text for a marker, or `None` to
+/// leave it as written; values are inserted as they are, never expanded again.
+pub(crate) fn expand<'a>(
+    template: &'a str,
+    mut value: impl FnMut(&Marker<'a>) -> Option<String>,
+) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut pos = 0;
+    while let Some(offset) = template[pos..].find('%') {
+        let at = pos + offset;
+        out.push_str(&template[pos..at]);
+        let hit = candidates(&template[at..])
+            .into_iter()
+            .find_map(|(marker, len)| value(&marker).map(|v| (v, len)));
+        match hit {
+            Some((text, len)) => {
+                out.push_str(&text);
+                pos = at + len;
+            }
+            None => {
+                out.push('%');
+                pos = at + 1;
+            }
+        }
+    }
+    out.push_str(&template[pos..]);
+    out
+}
+
+/// Every `%GI<..>` marker of a sort string (for listing which properties it uses).
+#[cfg(test)]
+pub(crate) fn guessed_markers(template: &str) -> Vec<Marker<'_>> {
+    template
+        .match_indices('%')
+        .filter_map(|(i, _)| guessed_marker(&template[i..]).map(|(m, _)| m))
+        .collect()
+}
+
+/// Parse a size with an optional binary unit (`50M`, `1.5G`, `1024`, `-1`) into bytes.
+/// Unparseable input and negative values give `0` (meaning "no limit").
 #[must_use]
 pub fn from_units(value: &str) -> u64 {
     let v = value.trim().to_uppercase();
@@ -66,70 +132,71 @@ pub fn from_units(value: &str) -> u64 {
     let Ok(number) = v[..digits_end].trim_end_matches('.').parse::<f64>() else {
         return 0;
     };
-    let unit = v[digits_end..].trim_start().chars().next();
-    let mult = match unit {
-        Some('K') => 1024.0,
-        Some('M') => 1024.0 * 1024.0,
-        Some('G') => 1024.0 * 1024.0 * 1024.0,
-        Some('T') => 1024.0_f64.powi(4),
-        Some('P') => 1024.0_f64.powi(5),
-        _ => 1.0,
+    let power = match v[digits_end..].trim_start().chars().next() {
+        Some('K') => 1,
+        Some('M') => 2,
+        Some('G') => 3,
+        Some('T') => 4,
+        Some('P') => 5,
+        _ => 0,
     };
-    (number * mult) as u64
+    (number * 1024f64.powi(power)) as u64
 }
 
-/// True when the sort string ends in `.%ext` or `%fn` (optionally followed by one `}`), i.e.
-/// when the last path element names the renamed file.
+/// True when the sort string ends in `.%ext` or `%fn` (either may be followed by a single
+/// `}`, any case), i.e. when its last path element names the renamed file.
 #[must_use]
 pub fn ends_in_file(path: &str) -> bool {
-    RE_ENDEXT.is_match(path) || RE_ENDFN.is_match(path)
+    let tail = path.strip_suffix('}').unwrap_or(path);
+    let lower = tail.to_lowercase();
+    lower.ends_with(".%ext") || lower.ends_with("%fn")
 }
 
-/// Replace sort-string markers with their values; anything else is copied verbatim.
+/// Tidy the joints that empty values leave behind: an empty `()`, doubled separators, and a
+/// space before the extension. Each rule is one replace-all pass, in this order.
+pub(crate) fn tidy_joints(s: &str) -> String {
+    s.replace("()", "")
+        .replace("..", ".")
+        .replace("__", "_")
+        .replace("  ", " ")
+        .replace(" .%ext", ".%ext")
+}
+
+/// Lower-case text inside `{}` and remove the braces.
 ///
-/// At every `%` the first pair of `mapping` whose marker matches wins, which is why the table is
-/// ordered (`%title` before `%t`, `%dn` before `%d`). `%ext` is never matched by a shorter
-/// marker such as `%e`; it is only replaced when the table has an explicit `%ext` entry.
-pub(crate) fn path_subst(path: &str, mapping: &[(String, String)]) -> String {
-    let mut out = String::with_capacity(path.len());
-    let mut rest = path;
-    while let Some(c) = rest.chars().next() {
-        if c == '%' {
-            // `%ext` may only be matched by its own key, never by a shorter one such as `%e`.
-            let protect = rest.starts_with("%ext");
-            if let Some((key, value)) = mapping
-                .iter()
-                .find(|(k, _)| rest.starts_with(k.as_str()) && (!protect || k == "%ext"))
-            {
-                out.push_str(value);
-                rest = &rest[key.len()..];
-                continue;
+/// Pairs are resolved from the left: an opening brace pairs with the last `}` before the next
+/// `{` (later `}` in that stretch stay inside the pair). Once paired, the braces vanish and
+/// the search starts over, so an outer `{` can then reach a `}` beyond an inner pair. Braces
+/// left unpaired are dropped.
+pub(crate) fn lowercase_braced(path: &str) -> String {
+    let mut text: Vec<char> = path.chars().collect();
+    'pairs: loop {
+        let mut open = None;
+        for (i, &c) in text.iter().enumerate() {
+            match c {
+                '{' => open = Some(i),
+                '}' => {
+                    if let Some(o) = open {
+                        // extend to the last `}` before the next `{`
+                        let close = (i..text.len())
+                            .take_while(|&k| text[k] != '{')
+                            .filter(|&k| text[k] == '}')
+                            .last()
+                            .unwrap_or(i);
+                        let inner: String = text[o + 1..close].iter().collect();
+                        let lowered: Vec<char> = inner.to_lowercase().chars().collect();
+                        text.splice(o..=close, lowered);
+                        continue 'pairs;
+                    }
+                }
+                _ => {}
             }
         }
-        out.push(c);
-        rest = &rest[c.len_utf8()..];
+        break;
     }
-    out
-}
-
-/// Apply [`REPLACE_AFTER`].
-pub(crate) fn replace_after(s: &str) -> String {
-    REPLACE_AFTER
-        .iter()
-        .fold(s.to_owned(), |acc, (from, to)| acc.replace(from, to))
-}
-
-/// Lower-case everything wrapped in `{}` and drop all braces.
-pub(crate) fn to_lowercase(path: &str) -> String {
-    let mut path = path.to_owned();
-    while let Some(caps) = RE_LOWERCASE.captures(&path) {
-        let (Some(whole), Some(inner)) = (caps.get(0), caps.get(1)) else {
-            break;
-        };
-        let replacement = inner.as_str().to_lowercase();
-        path.replace_range(whole.range(), &replacement);
-    }
-    path.replace(['{', '}'], "")
+    text.into_iter()
+        .filter(|c| !matches!(c, '{' | '}'))
+        .collect()
 }
 
 /// Strip whitespace and underscores from every `/`-separated element and drop empty, `.` and
@@ -161,59 +228,85 @@ pub fn strip_path_elements(path: &str) -> String {
     format!("{prefix}{}", elements.join("/"))
 }
 
-/// Python's `str.title()`: upper-case a letter that follows a non-letter, lower-case the rest.
-fn py_title(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut prev_cased = false;
-    for c in s.chars() {
-        if c.is_alphabetic() {
-            if prev_cased {
-                out.extend(c.to_lowercase());
-            } else {
-                out.extend(c.to_uppercase());
-            }
-            prev_cased = true;
-        } else {
-            out.push(c);
-            prev_cased = false;
-        }
-    }
-    out
-}
+/// Small words that stay lower case inside a title-cased title: articles, short
+/// conjunctions and prepositions.
+const MINOR_WORDS: [&str; 14] = [
+    "a", "an", "and", "at", "but", "for", "nor", "of", "on", "so", "the", "vs", "with", "yet",
+];
+/// Roman numerals that stay upper case.
+const NUMERALS: [&str; 3] = ["II", "III", "IV"];
 
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// Replace whole words equal (ignoring case) to `word` by `replacement`, except the very first
-/// word of the string.
-fn replace_word(input: &str, word: &str, replacement: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut chars = input.char_indices().peekable();
-    let mut first = true;
-    while let Some((i, c)) = chars.next() {
-        if !is_word_char(c) {
-            out.push(c);
-            continue;
-        }
-        let mut end = i + c.len_utf8();
-        while let Some(&(j, n)) = chars.peek() {
-            if is_word_char(n) {
-                end = j + n.len_utf8();
-                chars.next();
+/// Title-case a title: every letter that follows a non-letter is upper case, others lower
+/// case (`'S` after an apostrophe is lowered back); then, except for the first word, minor
+/// words are lower case and roman numerals upper case; the first character is upper case.
+fn title_case(s: &str) -> String {
+    let mut cased = String::with_capacity(s.len());
+    let mut after_letter = false;
+    for c in s.chars() {
+        if c.is_alphabetic() {
+            if after_letter {
+                cased.extend(c.to_lowercase());
             } else {
-                break;
+                cased.extend(c.to_uppercase());
             }
-        }
-        let w = &input[i..end];
-        if !first && w.to_lowercase() == word.to_lowercase() {
-            out.push_str(replacement);
         } else {
-            out.push_str(w);
+            cased.push(c);
         }
-        first = false;
+        after_letter = c.is_alphabetic();
     }
-    out
+    let cased = cased.replace("'S", "'s");
+
+    let mut out = String::with_capacity(cased.len());
+    let mut word = String::new();
+    let mut words_seen = 0usize;
+    let flush = |word: &mut String, out: &mut String, words_seen: &mut usize| {
+        if word.is_empty() {
+            return;
+        }
+        let lower = word.to_lowercase();
+        if *words_seen > 0 && MINOR_WORDS.contains(&lower.as_str()) {
+            out.push_str(&lower);
+        } else if let Some(n) = NUMERALS
+            .iter()
+            .find(|n| *words_seen > 0 && n.to_lowercase() == lower)
+        {
+            out.push_str(n);
+        } else {
+            out.push_str(word);
+        }
+        *words_seen += 1;
+        word.clear();
+    };
+    for c in cased.chars() {
+        if is_word_char(c) {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut out, &mut words_seen);
+            out.push(c);
+        }
+    }
+    flush(&mut word, &mut out, &mut words_seen);
+
+    let mut chars = out.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => out,
+    }
+}
+
+/// Collapse runs of `sep` into one and drop trailing ones.
+fn squeeze(s: &str, sep: char) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if !(c == sep && out.ends_with(sep)) {
+            out.push(c);
+        }
+    }
+    out.trim_end_matches(sep).to_owned()
 }
 
 /// A title in its three spellings.
@@ -230,19 +323,10 @@ pub(crate) struct Titles {
 impl Titles {
     fn from_title(title: &str) -> Self {
         let dotted = title.replace(" - ", "-").replace([' ', '_', '(', ')'], ".");
-        let dots = RE_MULTI_DOT
-            .replace_all(&dotted, ".")
-            .trim_end_matches('.')
-            .to_owned();
-        let under = title.replace([' ', '.'], "_");
-        let underscores = RE_MULTI_UNDERSCORE
-            .replace_all(&under, "_")
-            .trim_end_matches('_')
-            .to_owned();
         Titles {
             plain: title.to_owned(),
-            dots,
-            underscores,
+            dots: squeeze(&dotted, '.'),
+            underscores: squeeze(&title.replace([' ', '.'], "_"), '_'),
         }
     }
 }
@@ -252,7 +336,7 @@ pub(crate) fn titles(
     proper_name: Option<&str>,
     guess: &Guess,
     job_name: &str,
-    title_case: bool,
+    want_title_case: bool,
 ) -> Titles {
     let meta = proper_name.map(sanitize_foldername).unwrap_or_default();
     if !meta.is_empty() {
@@ -265,18 +349,8 @@ pub(crate) fn titles(
             .trim_matches(|c: char| c.is_whitespace() || c == '.' || c == '_' || c == '-')
             .to_owned();
     }
-    if title_case {
-        title = py_title(&title).replace("'S", "'s");
-        for w in LOWERCASE_WORDS {
-            title = replace_word(&title, w, w);
-        }
-        for w in UPPERCASE_WORDS {
-            title = replace_word(&title, w, w);
-        }
-        if let Some(first) = title.chars().next() {
-            let upper: String = first.to_uppercase().collect();
-            title = upper + &title[first.len_utf8()..];
-        }
+    if want_title_case {
+        title = title_case(&title);
     }
     if let Some(country) = &guess.country {
         title.push(' ');
@@ -306,33 +380,11 @@ pub(crate) fn descriptions(episode_name: Option<&str>, guess: &Guess) -> Titles 
     }
 }
 
-/// `%GI<prop>` markers found in a sort string: `(marker, spacer, property)`.
-pub(crate) fn generic_markers(sort_string: &str) -> Vec<(String, String, String)> {
-    RE_GI
-        .captures_iter(sort_string)
-        .filter_map(|c| {
-            Some((
-                c.get(1)?.as_str().to_owned(),
-                c.get(2)?.as_str().to_owned(),
-                c.get(3)?.as_str().to_owned(),
-            ))
-        })
-        .collect()
-}
-
 /// Season/episode number formatting: plain and zero-padded, `-` joined for several numbers.
 pub(crate) fn format_numbers(numbers: &[u32]) -> (String, String) {
-    let plain = numbers
-        .iter()
-        .map(u32::to_string)
-        .collect::<Vec<_>>()
-        .join("-");
-    let padded = numbers
-        .iter()
-        .map(|n| format!("{n:02}"))
-        .collect::<Vec<_>>()
-        .join("-");
-    (plain, padded)
+    let join =
+        |f: &dyn Fn(u32) -> String| numbers.iter().map(|&n| f(n)).collect::<Vec<_>>().join("-");
+    (join(&|n| n.to_string()), join(&|n| format!("{n:02}")))
 }
 
 #[cfg(test)]
@@ -340,27 +392,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn to_lowercase_cases() {
+    fn braces_lower_case_their_content() {
         for (input, expected) in [
-            ("/Foo/Bar", "/Foo/Bar"),
-            ("/{Foo}/Bar", "/foo/Bar"),
-            ("{/Foo/B}ar", "/foo/bar"),
-            ("/{F}oo/B{AR}", "/foo/Bar"),
-            ("/F{{O}O/{B}A}R", "/Foo/baR"),
-            ("/F}oo/B{ar", "/Foo/Bar"),
+            ("/Abc/Def", "/Abc/Def"),
+            ("/{Abc}/Def", "/abc/Def"),
+            ("{/Abc/D}ef", "/abc/def"),
+            ("/{A}bc/D{EF}", "/abc/Def"),
+            // the outer pair reaches past the inner one once that is resolved
+            ("/A{{B}C/{D}E}F", "/Abc/deF"),
+            // a `}` before any `{` and an unclosed `{` are just dropped
+            ("/A}bc/D{ef", "/Abc/Def"),
+            ("{XY}Z}", "xyz"),
             ("", ""),
         ] {
-            assert_eq!(to_lowercase(input), expected, "{input}");
+            assert_eq!(lowercase_braced(input), expected, "{input}");
         }
     }
 
     #[test]
     fn ends_in_file_cases() {
         let cases = [
-            ("/Foo/Bar", false),
+            ("/Abc/Def", false),
             ("", false),
             ("%fn", true),
+            ("%FN", true),
             (".%ext", true),
+            (".%EXT", true),
             ("%fn.%ext", true),
             ("{%fn}", true),
             ("{.%ext}", true),
@@ -377,17 +434,13 @@ mod tests {
         for (path, expected) in cases {
             assert_eq!(ends_in_file(path), expected, "{path}");
             assert_eq!(
-                ends_in_file(&format!("/tmp/{path}")),
+                ends_in_file(&format!("/srv/{path}")),
                 expected,
-                "/tmp/{path}"
+                "/srv/{path}"
             );
-            assert_eq!(
-                ends_in_file(&format!("foo.bar-{path}")),
-                expected,
-                "foo.bar-{path}"
-            );
-            assert!(!ends_in_file(&format!("{path}-foo.bar")), "{path}-foo.bar");
-            assert!(!ends_in_file(&format!("/tmp/{path}-foo.bar")));
+            assert_eq!(ends_in_file(&format!("x.y-{path}")), expected, "x.y-{path}");
+            assert!(!ends_in_file(&format!("{path}-x.y")), "{path}-x.y");
+            assert!(!ends_in_file(&format!("/srv/{path}-x.y")));
         }
     }
 
@@ -395,28 +448,28 @@ mod tests {
     #[test]
     fn strip_path_elements_unix_cases() {
         for (input, expected) in [
-            ("/foo/bar", "/foo/bar"),
-            ("FOO/bar/", "FOO/bar"),
-            ("foo/_bar_", "foo/bar"),
-            ("foo/__bar", "foo/bar"),
-            ("foo/bar__", "foo/bar"),
-            ("foo/ bar ", "foo/bar"),
-            ("foo/  bar", "foo/bar"),
-            ("/foo/bar  _", "/foo/bar"),
-            ("/foo_/_bar", "/foo/bar"),
-            ("/foo._/bar", "/foo./bar"),
-            (".foo/bar", ".foo/bar"),
-            ("/foo/bar/...", "/foo/bar/..."),
-            ("foo_\\bar\\...", "foo_\\bar\\..."),
-            ("foo_./bar", "foo_./bar"),
-            ("foo_ _/bar", "foo/bar"),
-            ("foo. _/bar", "foo./bar"),
-            ("foo. ./bar", "foo. ./bar"),
-            ("/foo. ./bar", "/foo. ./bar"),
-            ("/__/foo/bar", "/foo/bar"),
-            ("foo/../_.._/./bar", "foo/bar"),
-            ("../../foo", "foo"),
-            ("/foo/_.._/_.._/bar", "/foo/bar"),
+            ("/one/two", "/one/two"),
+            ("ONE/two/", "ONE/two"),
+            ("one/_two_", "one/two"),
+            ("one/__two", "one/two"),
+            ("one/two__", "one/two"),
+            ("one/ two ", "one/two"),
+            ("one/  two", "one/two"),
+            ("/one/two  _", "/one/two"),
+            ("/one_/_two", "/one/two"),
+            ("/one._/two", "/one./two"),
+            (".one/two", ".one/two"),
+            ("/one/two/...", "/one/two/..."),
+            ("one_\\two\\...", "one_\\two\\..."),
+            ("one_./two", "one_./two"),
+            ("one_ _/two", "one/two"),
+            ("one. _/two", "one./two"),
+            ("one. ./two", "one. ./two"),
+            ("/one. ./two", "/one. ./two"),
+            ("/__/one/two", "/one/two"),
+            ("one/../_.._/./two", "one/two"),
+            ("../../one", "one"),
+            ("/one/_.._/_.._/two", "/one/two"),
         ] {
             assert_eq!(strip_path_elements(input), expected, "{input}");
         }
@@ -424,57 +477,104 @@ mod tests {
         assert_eq!(strip_path_elements("/"), "/");
     }
 
-    fn map(pairs: &[(&str, &str)]) -> Mapping {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect()
+    fn fixed<'a>(
+        pairs: &'a [(&'a str, &'a str)],
+    ) -> impl FnMut(&Marker<'_>) -> Option<String> + 'a {
+        move |m| match m {
+            Marker::Fixed(k) => pairs
+                .iter()
+                .find(|(p, _)| p == k)
+                .map(|(_, v)| (*v).to_owned()),
+            Marker::Guessed { .. } => None,
+        }
     }
 
     #[test]
-    fn path_subst_first_key_wins_and_ext_is_protected() {
-        let m = map(&[("%title", "T"), ("%t", "short"), ("%e", "7"), ("%0e", "07")]);
-        assert_eq!(path_subst("%title/%t/%e.%ext", &m), "T/short/7.%ext");
-        assert_eq!(path_subst("%x unknown 100%", &m), "%x unknown 100%");
-        assert_eq!(path_subst("%0e", &m), "07");
-    }
-
-    #[test]
-    fn path_subst_values_are_not_rescanned() {
-        let m = map(&[("%t", "%e"), ("%e", "BAD")]);
-        assert_eq!(path_subst("%t", &m), "%e");
-    }
-
-    #[test]
-    fn replace_after_rules() {
-        assert_eq!(replace_after("a () b"), "a b");
-        assert_eq!(replace_after("a..b__c  d"), "a.b_c d");
-        assert_eq!(replace_after("name .%ext"), "name.%ext");
-    }
-
-    #[test]
-    fn py_title_matches_python() {
-        assert_eq!(py_title("rose's BEAUTY parlour"), "Rose'S Beauty Parlour");
-        assert_eq!(py_title("me!"), "Me!");
-        assert_eq!(py_title("2147 confinement"), "2147 Confinement");
-        assert_eq!(py_title("john hamburger iii"), "John Hamburger Iii");
-    }
-
-    #[test]
-    fn replace_word_is_word_bounded_and_skips_first() {
+    fn longest_marker_wins_and_ext_is_protected() {
+        let m = [
+            ("%title", "Long"),
+            ("%t", "short"),
+            ("%e", "9"),
+            ("%0e", "09"),
+        ];
+        assert_eq!(expand("%title/%t/%e.%ext", fixed(&m)), "Long/short/9.%ext");
         assert_eq!(
-            replace_word("Bruce And Violet", "and", "and"),
-            "Bruce and Violet"
+            expand("%q not a marker 50%", fixed(&m)),
+            "%q not a marker 50%"
         );
+        assert_eq!(expand("%0e", fixed(&m)), "09");
+        assert_eq!(expand("%%t", fixed(&m)), "%short");
+    }
+
+    #[test]
+    fn shorter_marker_is_used_when_the_longer_has_no_value() {
+        let m = [("%e", "4")];
+        assert_eq!(expand("%en", fixed(&m)), "4n");
+        assert_eq!(expand("%ext", fixed(&m)), "%ext");
+        let m = [("%e", "4"), ("%ext", "mkv")];
+        assert_eq!(expand("x.%ext", fixed(&m)), "x.mkv");
+    }
+
+    #[test]
+    fn values_are_not_expanded_again() {
+        let m = [("%t", "%e"), ("%e", "NO")];
+        assert_eq!(expand("%t", fixed(&m)), "%e");
+    }
+
+    #[test]
+    fn guessed_markers_are_parsed() {
+        let found = guessed_markers("%GI<website>/%G.I<audio_codec>-%G_I<video_codec>/%GI<>/%GX");
         assert_eq!(
-            replace_word("And Then There Were None", "and", "and"),
-            "And Then There Were None"
+            found,
+            vec![
+                Marker::Guessed {
+                    spacer: None,
+                    property: "website"
+                },
+                Marker::Guessed {
+                    spacer: Some('.'),
+                    property: "audio_codec"
+                },
+                Marker::Guessed {
+                    spacer: Some('_'),
+                    property: "video_codec"
+                },
+            ]
         );
-        assert_eq!(
-            replace_word("Andy And Sandy", "and", "and"),
-            "Andy and Sandy"
+        assert!(found[0..1].iter().all(|m| !m.is_episode()));
+        assert!(
+            Marker::Guessed {
+                spacer: None,
+                property: "episode"
+            }
+            .is_episode()
         );
-        assert_eq!(replace_word("Henry Iii", "iii", "III"), "Henry III");
+        let out = expand("[%G_I<audio>]", |m| match m {
+            Marker::Guessed {
+                property: "audio", ..
+            } => Some("DTS HD".to_owned()),
+            _ => None,
+        });
+        assert_eq!(out, "[DTS HD]");
+    }
+
+    #[test]
+    fn tidy_joint_rules() {
+        assert_eq!(tidy_joints("x () y"), "x y");
+        assert_eq!(tidy_joints("x..y__z  w"), "x.y_z w");
+        assert_eq!(tidy_joints("file .%ext"), "file.%ext");
+    }
+
+    #[test]
+    fn title_casing() {
+        assert_eq!(title_case("sam's GARDEN shed"), "Sam's Garden Shed");
+        assert_eq!(title_case("wow!"), "Wow!");
+        assert_eq!(title_case("1984 revisited"), "1984 Revisited");
+        assert_eq!(title_case("king charles ii"), "King Charles II");
+        assert_eq!(title_case("cats and dogs"), "Cats and Dogs");
+        assert_eq!(title_case("and so it begins"), "And so It Begins");
+        assert_eq!(title_case("andrew and sandra"), "Andrew and Sandra");
+        assert_eq!(title_case("the end of the road"), "The End of the Road");
     }
 
     fn guess(title: Option<&str>, country: Option<&str>) -> Guess {
@@ -487,70 +587,65 @@ mod tests {
 
     #[test]
     fn titles_title_cased() {
-        let t = titles(None, &guess(Some("bruce and violet"), None), "job", true);
-        assert_eq!(t.plain, "Bruce and Violet");
-        assert_eq!(t.dots, "Bruce.and.Violet");
-        assert_eq!(t.underscores, "Bruce_and_Violet");
+        let t = titles(None, &guess(Some("cats and dogs"), None), "job", true);
+        assert_eq!(t.plain, "Cats and Dogs");
+        assert_eq!(t.dots, "Cats.and.Dogs");
+        assert_eq!(t.underscores, "Cats_and_Dogs");
+        let t = titles(None, &guess(Some("sam's GARDEN shed"), None), "job", true);
+        assert_eq!(t.plain, "Sam's Garden Shed");
         let t = titles(
             None,
-            &guess(Some("rose's BEAUTY parlour"), None),
+            &guess(Some("king charles ii"), Some("UK")),
             "job",
             true,
         );
-        assert_eq!(t.plain, "Rose's Beauty Parlour");
-        let t = titles(
-            None,
-            &guess(Some("john hamburger iii"), Some("US")),
-            "job",
-            true,
-        );
-        assert_eq!(t.plain, "John Hamburger III US");
-        let t = titles(None, &guess(Some("the lucky dog"), None), "job", true);
-        assert_eq!(t.plain, "The Lucky Dog");
+        assert_eq!(t.plain, "King Charles II UK");
+        let t = titles(None, &guess(Some("the quiet harbour"), None), "job", true);
+        assert_eq!(t.plain, "The Quiet Harbour");
     }
 
     #[test]
     fn titles_plain_keeps_case_and_falls_back_to_job_name() {
-        let t = titles(None, &guess(Some("ME!"), None), "job", false);
-        assert_eq!(t.plain, "ME!");
-        let t = titles(None, &guess(None, None), "..Some.Job_Name-", false);
-        assert_eq!(t.plain, "Some Job Name");
+        let t = titles(None, &guess(Some("WOW!"), None), "job", false);
+        assert_eq!(t.plain, "WOW!");
+        let t = titles(None, &guess(None, None), "__Other.Job_Title.", false);
+        assert_eq!(t.plain, "Other Job Title");
     }
 
     #[test]
     fn titles_dots_rules() {
-        let t = titles(None, &guess(Some("A - B (C) D"), None), "job", false);
-        assert_eq!(t.dots, "A-B.C.D");
-        assert_eq!(t.underscores, "A_-_B_(C)_D");
+        let t = titles(None, &guess(Some("X - Y (Z) W"), None), "job", false);
+        assert_eq!(t.dots, "X-Y.Z.W");
+        assert_eq!(t.underscores, "X_-_Y_(Z)_W");
     }
 
     #[test]
     fn titles_from_meta_are_sanitised_and_untouched() {
         let t = titles(
-            Some("My: Show/Name"),
-            &guess(Some("x"), Some("US")),
+            Some("Our: Series/Title"),
+            &guess(Some("x"), Some("UK")),
             "job",
             true,
         );
-        assert_eq!(t.plain, "My_ Show_Name");
+        assert_eq!(t.plain, "Our_ Series_Title");
     }
 
     #[test]
     fn descriptions_rules() {
         let g = Guess {
-            episode_title: Some("Elite.Soups".to_owned()),
+            episode_title: Some("Night.Market".to_owned()),
             ..Guess::default()
         };
         let d = descriptions(None, &g);
-        assert_eq!(d.plain, "Elite Soups");
-        assert_eq!(d.dots, "Elite.Soups");
-        assert_eq!(d.underscores, "Elite_Soups");
+        assert_eq!(d.plain, "Night Market");
+        assert_eq!(d.dots, "Night.Market");
+        assert_eq!(d.underscores, "Night_Market");
         let g = Guess {
-            episode_title: Some("- Great Success .".to_owned()),
+            episode_title: Some("_ Final Cut -".to_owned()),
             ..Guess::default()
         };
-        assert_eq!(descriptions(None, &g).plain, "Great Success");
-        assert_eq!(descriptions(Some("Meta Name"), &g).plain, "Meta Name");
+        assert_eq!(descriptions(None, &g).plain, "Final Cut");
+        assert_eq!(descriptions(Some("From Meta"), &g).plain, "From Meta");
         assert_eq!(descriptions(None, &Guess::default()).plain, "");
     }
 
@@ -568,26 +663,12 @@ mod tests {
 
     #[test]
     fn format_numbers_cases() {
-        assert_eq!(format_numbers(&[1]), ("1".to_owned(), "01".to_owned()));
+        assert_eq!(format_numbers(&[3]), ("3".to_owned(), "03".to_owned()));
         assert_eq!(
-            format_numbers(&[1, 2, 10]),
-            ("1-2-10".to_owned(), "01-02-10".to_owned())
+            format_numbers(&[4, 5, 11]),
+            ("4-5-11".to_owned(), "04-05-11".to_owned())
         );
-        assert_eq!(format_numbers(&[126]), ("126".to_owned(), "126".to_owned()));
+        assert_eq!(format_numbers(&[205]), ("205".to_owned(), "205".to_owned()));
         assert_eq!(format_numbers(&[]), (String::new(), String::new()));
-    }
-
-    #[test]
-    fn generic_marker_parsing() {
-        let m = generic_markers("%GI<website>/%G.I<audio_codec>-%G_I<video_codec>");
-        assert_eq!(m.len(), 3);
-        assert_eq!(
-            m[1],
-            (
-                "%G.I<audio_codec>".to_owned(),
-                ".".to_owned(),
-                "audio_codec".to_owned()
-            )
-        );
     }
 }

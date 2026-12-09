@@ -34,8 +34,38 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm run doctor
+      - run: pnpm format:check
+      - run: pnpm build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist/client
+          retention-days: 3
+
   test:
     name: test (${{ matrix.os }})
+    needs: web
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -46,6 +76,11 @@ jobs:
       - name: Install toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+      - name: Embed the real web UI
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist/client
       - name: Install unrar
         run: sudo apt-get update -q && sudo apt-get install -yq unrar
       - name: RAR tests must run in CI
@@ -78,7 +113,7 @@ jobs:
     timeout-minutes: 45
     # amd64 uncompressed image size budget (docker image inspect .Size), in bytes (measured + ~20%).
     env:
-      MAX_IMAGE_BYTES: "21000000"
+      MAX_IMAGE_BYTES: "21700000"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,10 +155,19 @@ jobs:
           echo "### Image size (amd64): $((size / 1024)) KiB of $((MAX_IMAGE_BYTES / 1024)) KiB budget" >> "$GITHUB_STEP_SUMMARY"
           [ "$size" -le "$MAX_IMAGE_BYTES" ] || { echo "image exceeds size budget" >&2; exit 1; }
 
+  licenses:
+    name: licenses (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [fmt, clippy, test, docs, docker]
+    needs: [fmt, clippy, web, test, docs, licenses, docker]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed

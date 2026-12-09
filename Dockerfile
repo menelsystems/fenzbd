@@ -29,28 +29,27 @@ ARG CARGO_ZIGBUILD_SHA256_AARCH64=70bb4c9cc71a6d16211b9079996e3cd588671053312ade
 ARG UNRAR_VERSION=7.3.2
 ARG UNRAR_SHA256=f61a1160d6e2ebbda2ad353c8e82f62ab4312f97fde23c6c2c982d25e0014f99
 # pnpm for the web build, fetched from the npm registry and verified against this SHA-512
-# (same hash corepack would pin in web/package.json `packageManager`). Keep web/package.json's
-# `packageManager` equal to "pnpm@${PNPM_VERSION}+sha512.${PNPM_SHA512}".
-ARG PNPM_VERSION=12.28.0
-ARG PNPM_SHA512=1dbe73bc3b975a92803cb58b5e65e761ac22e60990e6bc5b5d89b73df616eec74aaee5f83290ddd628fec2988fe869fbfb88117f68a2c86c5d125bdab7321369
+# (web/package.json `packageManager` carries no hash, so the hash is pinned here). Keep the
+# version equal to web/package.json `packageManager`.
+ARG PNPM_VERSION=12.16.1
+ARG PNPM_SHA512=091d1dee7927575661b25dab3c2ae31cafc1c54d6b71ed6a6600cf0c1cb10434a447eae14015f1b23e2e6bedeed79df94a932e2164d2832280dce3fb32f656d1
 
-# ---- web UI (only when web/package.json exists) -----------------------------------------
+# ---- web UI ------------------------------------------------------------------------------
+# `pnpm -C web build` writes the SPA to web/dist/client; crates/fenzbd-api/build.rs embeds it.
+# Dependency lifecycle scripts are disabled (--ignore-scripts).
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS web
 ARG PNPM_VERSION PNPM_SHA512
 WORKDIR /src
-COPY . .
-# The SPA build writes into crates/fenzbd-api/ui (embedded by rust-embed). Before web/
-# lands this is a no-op and the committed ui/ is used as-is. Lifecycle scripts of
-# dependencies are disabled (--ignore-scripts); enable one explicitly if a dep truly needs it.
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY web ./web
 RUN set -eux; \
-    if [ -f web/package.json ]; then \
-      node -e 'fetch(process.argv[1]).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()}).then(b=>require("fs").writeFileSync("/tmp/pnpm.tgz",Buffer.from(b)))' \
-        "https://registry.npmjs.org/pnpm/-/pnpm-${PNPM_VERSION}.tgz"; \
-      echo "${PNPM_SHA512}  /tmp/pnpm.tgz" | sha512sum -c -; \
-      npm install -g --ignore-scripts /tmp/pnpm.tgz; \
-      pnpm -C web install --frozen-lockfile --ignore-scripts; \
-      pnpm -C web build; \
-    else echo "no web/package.json: using the committed ui/"; fi
+    node -e 'fetch(process.argv[1]).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()}).then(b=>require("fs").writeFileSync("/tmp/pnpm.tgz",Buffer.from(b)))' \
+      "https://registry.npmjs.org/pnpm/-/pnpm-${PNPM_VERSION}.tgz"; \
+    echo "${PNPM_SHA512}  /tmp/pnpm.tgz" | sha512sum -c -; \
+    npm install -g --ignore-scripts /tmp/pnpm.tgz; \
+    pnpm install --frozen-lockfile --ignore-scripts; \
+    pnpm -C web build; \
+    test -f web/dist/client/_shell.html
 
 # ---- cross toolchain ---------------------------------------------------------------------
 FROM --platform=$BUILDPLATFORM ${RUST_IMAGE} AS toolchain
@@ -80,7 +79,7 @@ RUN set -eux; \
 FROM toolchain AS src
 WORKDIR /src
 COPY . .
-COPY --from=web /src/crates/fenzbd-api/ui /src/crates/fenzbd-api/ui
+COPY --from=web /src/web/dist/client /src/web/dist/client
 
 FROM src AS fenzbd-amd64
 ARG TARGET=x86_64-unknown-linux-musl
@@ -161,7 +160,7 @@ LABEL org.opencontainers.image.title="fenzbd" \
       org.opencontainers.image.source="https://github.com/menelsystems/fenzbd" \
       org.opencontainers.image.url="https://github.com/menelsystems/fenzbd" \
       org.opencontainers.image.documentation="https://github.com/menelsystems/fenzbd#docker" \
-      org.opencontainers.image.licenses="GPL-2.0-or-later" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0" \
       org.opencontainers.image.vendor="menelsystems" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"

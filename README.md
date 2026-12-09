@@ -6,13 +6,13 @@
 
 [![CI](https://github.com/menelsystems/fenzbd/actions/workflows/ci.yml/badge.svg)](https://github.com/menelsystems/fenzbd/actions/workflows/ci.yml)
 ![Rust](https://img.shields.io/badge/rust-2024_edition-orange?logo=rust)
-![License](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)
+![License](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-blue)
 
 </div>
 
 ---
 
-fenzbd is a Rust rewrite of [SABnzbd](https://sabnzbd.org). Point Sonarr, Radarr, Lidarr, Prowlarr, nzb360 or LunaSea at it the same way you would point them at SABnzbd. It reads your existing `sabnzbd.ini` and serves the same `/api`.
+fenzbd is a Rust reimplementation of [SABnzbd](https://sabnzbd.org). Point Sonarr, Radarr, Lidarr, Prowlarr, nzb360 or LunaSea at it the same way you would point them at SABnzbd. It reads your existing `sabnzbd.ini` and serves the same `/api`.
 
 Internally it is a ground-up redesign:
 
@@ -198,6 +198,21 @@ cargo fmt --all
 
 Read [`CONVENTIONS.md`](CONVENTIONS.md) before contributing.
 
+## Credits
+
+fenzbd reimplements the behaviour and the HTTP API of [SABnzbd](https://sabnzbd.org), so that tools built for SABnzbd work with it unchanged. It is an independent implementation: no SABnzbd code is included. See [`docs/LICENSE-AUDIT.md`](docs/LICENSE-AUDIT.md) for how that was checked.
+
+`unrar` is run as an external program when present; it is not linked or distributed.
+
 ## License
 
-GPL-2.0-or-later, the same license as SABnzbd, whose behaviour this project reimplements.
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <https://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or <https://opensource.org/licenses/MIT>)
+
+at your option.
+
+### Contribution
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

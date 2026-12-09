@@ -11,7 +11,7 @@ Release is **published** (no manual dispatch, no push trigger).
    `gh release create vX.Y.Z --target main --generate-notes` (add `--prerelease` for `-rc.N`).
 3. The workflow then:
    - checks that the tag equals the workspace version;
-   - builds the web UI inside the Dockerfile when `web/package.json` exists
+   - builds the web UI inside the Dockerfile (`web/dist/client`, embedded by `fenzbd-api`'s build.rs)
      (`pnpm -C web install --frozen-lockfile && pnpm -C web build`);
    - cross-compiles static musl binaries (x86_64, aarch64) and the multi-arch image, with no
      QEMU;
@@ -182,7 +182,7 @@ services:
   and it needs no extra merge/digest plumbing. Zig, cargo-zigbuild, unrar and the base images are
   all pinned and SHA-256 verified.
 - **Size**: the `dist` profile (fat LTO, one codegen unit, stripped, `opt-level = 3`,
-  `panic = "unwind"`) gives a ~14 MB fenzbd; the whole amd64 image is about 17 MB (uncompressed, `docker image inspect`). CI fails a PR
+  `panic = "unwind"`) gives a ~14 MB fenzbd; the whole amd64 image is about 18 MB (uncompressed, `docker image inspect`). CI fails a PR
   if the amd64 image grows past the budget in `.github/workflows/ci.yml`.
 - **Zoneinfo**: all zones, recompiled in the compact "slim" TZif format, cost about 230 KB, under
   the 400 KB threshold, so the complete database is included and any `TZ=Area/City` works
@@ -192,6 +192,6 @@ services:
   empty.
 - **Pinning**: the `# syntax=` frontend and every base image (`rust`, `node`, `debian`) are pinned
   by `@sha256` digest. pnpm is fetched from the npm registry and verified against a pinned SHA-512
-  (keep `web/package.json` `packageManager` equal to `pnpm@<ver>+sha512.<hash>` from the
-  Dockerfile args), and the web install uses `--frozen-lockfile --ignore-scripts`. Zoneinfo is
+  (`web/package.json` `packageManager` has no hash, so the hash lives in the Dockerfile args;
+  keep the versions equal), and the web install uses `--frozen-lockfile --ignore-scripts`. Zoneinfo is
   compiled from the `tzdata.zi` in the digest-pinned Debian image, so it is reproducible.

@@ -70,6 +70,8 @@ pub(crate) struct ServerCtx {
     bytes: Arc<AtomicU64>,
     limiter: Arc<ServerLimiter>,
     active: AtomicUsize,
+    /// Established connections currently working on a batch.
+    busy: AtomicUsize,
     bad_cons: AtomicU32,
     gate: Mutex<Gate>,
     kick: watch::Sender<u64>,
@@ -87,6 +89,7 @@ impl ServerCtx {
             bytes: Arc::clone(&limiter.server_bytes),
             limiter,
             active: AtomicUsize::new(0),
+            busy: AtomicUsize::new(0),
             bad_cons: AtomicU32::new(0),
             gate: Mutex::default(),
             kick: watch::channel(0).0,
@@ -142,7 +145,9 @@ impl ServerCtx {
         fresh
     }
 
-    /// Returns true if connecting was not blocked before.
+    /// Returns true if connecting was not blocked before. Does not arm the `Active`
+    /// announcement: a connection-limit block emits no down event, so there is no recovery to
+    /// announce (callers that do emit one also call [`Self::announce_on_recovery`]).
     fn block_connects(&self, wait: Duration) -> bool {
         let mut g = self.gate();
         let fresh = g.blocked_until.is_none_or(|u| u <= Instant::now());
@@ -150,8 +155,12 @@ impl ServerCtx {
         if g.blocked_until.is_none_or(|u| u < until) {
             g.blocked_until = Some(until);
         }
-        g.announce_active = true;
         fresh
+    }
+
+    /// Make the next successful login emit `ServerEvent::Active`.
+    fn announce_on_recovery(&self) {
+        self.gate().announce_active = true;
     }
 
     fn take_announce_active(&self) -> bool {
@@ -179,6 +188,7 @@ impl ServerCtx {
             idx: self.spec.idx,
             name: self.spec.name.clone(),
             active_connections: self.active.load(Ordering::Relaxed),
+            busy_connections: self.busy.load(Ordering::Relaxed),
             bytes_total: self.bytes.load(Ordering::Relaxed),
             state,
         }
@@ -290,6 +300,22 @@ impl Signals {
 }
 
 // ---- connection --------------------------------------------------------------------
+
+/// Marks a connection busy while a batch is processed.
+struct Busy<'a>(&'a AtomicUsize);
+
+impl<'a> Busy<'a> {
+    fn new(counter: &'a AtomicUsize) -> Self {
+        counter.fetch_add(1, Ordering::Relaxed);
+        Self(counter)
+    }
+}
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 struct Live {
     conn: Connection,
@@ -438,6 +464,7 @@ fn on_connect_error<W: WorkSource>(
         Verdict::Block { wait, reason } => {
             if spec.required {
                 if ctx.block_connects(REQUIRED_RESUME) {
+                    ctx.announce_on_recovery();
                     tracing::warn!(server = %spec.name, %reason, "required server down");
                     sh.work.server_event(
                         spec.idx,
@@ -571,7 +598,10 @@ async fn run_connection<W: WorkSource>(sh: Arc<Shared<W>>, ctx: Arc<ServerCtx>) 
         }
 
         let Some(live) = conn.as_mut() else { continue };
-        match process_batch(&sh, &ctx, &mut sig, live, &guard, batch).await {
+        let busy = Busy::new(&ctx.busy);
+        let ended = process_batch(&sh, &ctx, &mut sig, live, &guard, batch).await;
+        drop(busy);
+        match ended {
             BatchEnd::Done => {}
             BatchEnd::Stopped(Stop::Shutdown) => break,
             BatchEnd::Stopped(Stop::Disconnect | Stop::Gate) => conn = None,

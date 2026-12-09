@@ -98,6 +98,17 @@ pub enum Retention {
     },
 }
 
+/// Jobs that finished at or after a point in time (see [`Store::history_done_since`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DoneCounts {
+    /// `Completed` rows.
+    pub completed: u64,
+    /// `Failed` rows.
+    pub failed: u64,
+    /// `Completed` rows whose stage log records a repair.
+    pub repaired: u64,
+}
+
 /// Summed history sizes (`SUM(bytes)`), as in sabnzbd's `get_history_size`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HistorySizes {
@@ -524,6 +535,31 @@ impl Store {
                 }
             };
             Ok(n)
+        })
+    }
+
+    /// Counts finished jobs with `completed >= since` (archived rows included), and how many
+    /// of the completed ones were repaired (their stage log has a `Repaired in` line).
+    pub fn history_done_since(&self, since: i64) -> Result<DoneCounts> {
+        self.read(|conn| {
+            let mut st = conn.prepare_cached(
+                "SELECT status, COUNT(*), COALESCE(SUM(stage_log LIKE '%Repaired in %'), 0) \
+                 FROM history WHERE completed >= ?1 AND status IN ('Completed', 'Failed') \
+                 GROUP BY status",
+            )?;
+            let mut rows = st.query([since])?;
+            let mut out = DoneCounts::default();
+            while let Some(r) = rows.next()? {
+                let status: String = r.get(0)?;
+                let (n, repaired): (i64, i64) = (r.get(1)?, r.get(2)?);
+                if status == "Completed" {
+                    out.completed = to_u64(n);
+                    out.repaired = to_u64(repaired);
+                } else {
+                    out.failed = to_u64(n);
+                }
+            }
+            Ok(out)
         })
     }
 

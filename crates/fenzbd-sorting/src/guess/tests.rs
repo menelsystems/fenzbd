@@ -12,74 +12,74 @@ fn date(y: i32, m: u8, d: u8) -> Date {
     }
 }
 
-// ---- ported from tests/test_sorting.py::test_guess_what -------------------------------------
+// ---- release-name guesses ------------------------------------------------------------------
 
 #[test]
-fn sabnzbd_guess_what_cases() {
-    let x = g("2147.Confinement.2015.1080p.WEB-DL.DD5.1.H264-EMRG");
+fn release_name_guesses() {
+    let x = g("3301.Lockdown.2016.1080p.WEB-DL.DD5.1.H264-QRTZ");
     assert_eq!(x.kind, MediaKind::Movie);
-    assert_eq!(x.title.as_deref(), Some("2147 Confinement"));
+    assert_eq!(x.title.as_deref(), Some("3301 Lockdown"));
 
     // Digit at the start, no year
-    let x = g("2146.Confinement.1080p.WEB-DL.DD5.1.H264-EMRG");
+    let x = g("3300.Lockdown.1080p.WEB-DL.DD5.1.H264-QRTZ");
     assert_eq!(x.kind, MediaKind::Movie);
-    assert_eq!(x.title.as_deref(), Some("2146 Confinement"));
+    assert_eq!(x.title.as_deref(), Some("3300 Lockdown"));
 
     // guessit defaults to movie; we say unknown
-    let x = g("Setup.exe");
+    let x = g("Install.msi");
     assert_eq!(x.kind, MediaKind::Unknown);
-    assert_eq!(x.title.as_deref(), Some("Setup exe"));
+    assert_eq!(x.title.as_deref(), Some("Install msi"));
 
-    // bad episode info from guessit ([25, 17]): we want season 8 episode 17
-    let x = g("25.817.hdtv-rofl");
+    // a three-digit number after the title is season + two-digit episode
+    let x = g("31.914.hdtv-lolz");
     assert_eq!(x.kind, MediaKind::Episode);
-    assert_eq!(x.title.as_deref(), Some("25"));
-    assert_eq!(x.seasons, vec![8]);
-    assert_eq!(x.episodes, vec![17]);
+    assert_eq!(x.title.as_deref(), Some("31"));
+    assert_eq!(x.seasons, vec![9]);
+    assert_eq!(x.episodes, vec![14]);
 
     // episode without season
-    let x = g("The.Wonders.of.Usenet.E08.2160p-SABnzbd");
+    let x = g("The.Marvels.of.Newsgroups.E09.2160p-Crew");
     assert_eq!(x.kind, MediaKind::Episode);
     assert_eq!(x.seasons, vec![1]);
-    assert_eq!(x.episodes, vec![8]);
+    assert_eq!(x.episodes, vec![9]);
 
     // double year
-    let x = g("Glade Runner 2094 2022.avi");
+    let x = g("Star Rover 2088 2019.avi");
     assert_eq!(x.kind, MediaKind::Movie);
-    assert_eq!(x.title.as_deref(), Some("Glade Runner 2094"));
-    assert_eq!(x.year, Some(2022));
+    assert_eq!(x.title.as_deref(), Some("Star Rover 2088"));
+    assert_eq!(x.year, Some(2019));
 
     // password in jobname
-    let x = g("Micro.Maffia.s01.web.aac.x265-Tfoe{{Wollah}}");
-    assert_eq!(x.release_group.as_deref(), Some("Tfoe"));
+    let x = g("Tiny.Mob.s02.web.aac.x265-Grpz{{Secret}}");
+    assert_eq!(x.release_group.as_deref(), Some("Grpz"));
 
     // part property is excluded: it stays in the title
-    let x = g("No.Choking.Part.2.2008.360i-NotLOL");
+    let x = g("Keep.Going.Part.3.2009.360i-NotME");
     assert_eq!(x.part, None);
-    assert_eq!(x.title.as_deref(), Some("No Choking Part 2"));
+    assert_eq!(x.title.as_deref(), Some("Keep Going Part 3"));
 
-    let x = g("John.Hamburger.III.US.S01E01.OMG.WTF.BBQ.4320p.WEB.H265-HeliUM.mkv");
+    let x = g("King.Charles.II.UK.S02E03.Tea.And.Cake.4320p.WEB.H265-ArGoN.mkv");
     assert_eq!(x.kind, MediaKind::Episode);
-    assert_eq!(x.episode_title.as_deref(), Some("OMG WTF BBQ"));
+    assert_eq!(x.episode_title.as_deref(), Some("Tea And Cake"));
     assert_eq!(x.screen_size.as_deref(), Some("4320p"));
-    assert_eq!(x.title.as_deref(), Some("John Hamburger III"));
-    assert_eq!(x.country.as_deref(), Some("US"));
-    assert_eq!(x.release_group.as_deref(), Some("HeliUM"));
+    assert_eq!(x.title.as_deref(), Some("King Charles II"));
+    assert_eq!(x.country.as_deref(), Some("GB"));
+    assert_eq!(x.release_group.as_deref(), Some("ArGoN"));
 
-    let x = g("Test Movie 720p HDTV AAC x265 MYgroup-Sample");
-    assert_eq!(x.release_group.as_deref(), Some("MYgroup"));
+    let x = g("Trial Film 720p HDTV AAC x265 OURgroup-Sample");
+    assert_eq!(x.release_group.as_deref(), Some("OURgroup"));
     assert_eq!(x.other, vec!["Sample"]);
 
-    let x = g("Test Date Detection 22.07.14");
-    assert_eq!(x.date, Some(date(2022, 7, 14)));
+    let x = g("Check Date Parsing 19.04.23");
+    assert_eq!(x.date, Some(date(2019, 4, 23)));
 
     // anime
-    let x = g("[PrettyPlease] Who Cares S6 - 42 (720p) [1A2B3C4D]");
-    assert_eq!(x.seasons, vec![6]);
-    assert_eq!(x.episodes, vec![42]);
+    let x = g("[NiceOnes] Whatever Next S4 - 37 (720p) [9F8E7D6C]");
+    assert_eq!(x.seasons, vec![4]);
+    assert_eq!(x.episodes, vec![37]);
     assert_eq!(x.episode_title, None);
-    assert_eq!(x.title.as_deref(), Some("Who Cares"));
-    assert_eq!(x.release_group.as_deref(), Some("PrettyPlease"));
+    assert_eq!(x.title.as_deref(), Some("Whatever Next"));
+    assert_eq!(x.release_group.as_deref(), Some("NiceOnes"));
 }
 
 #[test]
@@ -87,57 +87,57 @@ fn empty_name_is_an_error() {
     assert!(matches!(guess_release(""), Err(Error::EmptyName)));
 }
 
-// ---- sorter type classification (test_sorter_type) ------------------------------------------
+// ---- media kind classification -------------------------------------------------------------
 
 #[test]
-fn sabnzbd_sorter_types() {
+fn media_kind_classification() {
     assert_eq!(
-        g("OGEL.NinjaGo.Masters.of.Jinspitzu.S13.1080p.CN.WEB-DL.AAC2.0.H.264").kind,
+        g("KCOLB.Builders.of.Spinzone.S12.1080p.CN.WEB-DL.AAC2.0.H.264").kind,
         MediaKind::Episode
     );
     assert_eq!(
-        g("The.Hunt.for.Blue.November.1990.NORDiC.REMUX.2160p.DV.HDR.UHD-BluRay.HEVC.TrueHD.5.1-SLoWGoaTS")
+        g("The.Search.for.Green.October.1991.NORDiC.REMUX.2160p.DV.HDR.UHD-BluRay.HEVC.TrueHD.5.1-FaSTSHeeP")
             .kind,
         MediaKind::Movie
     );
-    let d = g("가요무대.1985-11-18.480p.Sat.KorSub");
+    let d = g("노래자랑.1986-10-19.480p.Sun.KorSub");
     assert_eq!(d.kind, MediaKind::Episode);
-    assert_eq!(d.date, Some(date(1985, 11, 18)));
+    assert_eq!(d.date, Some(date(1986, 10, 19)));
     assert_eq!(d.screen_size.as_deref(), Some("480p"));
-    assert_eq!(g("Virus.cmd").kind, MediaKind::Unknown);
+    assert_eq!(g("Script.bat").kind, MediaKind::Unknown);
     assert_eq!(
-        g("SABnzbd 0.3.9 LeadyNas Mono (incl. Python2.3).pkg").kind,
+        g("Fenzbd 0.4.1 HomeBox Stereo (incl. Lua5.1).pkg").kind,
         MediaKind::Unknown
     );
 }
 
 #[test]
-fn sabnzbd_is_proper() {
+fn proper_detection() {
     for (name, expected) in [
-        ("Undrinkable.2010.PROPER", true),
-        ("Undrinkable.2010.EXTENDED.DVDRip.XviD-MoveIt", false),
-        ("The.Choir.S01E02.The.Details.AC3.DVDRip.XviD-AD1100", false),
+        ("Unbreakable.Glass.2012.PROPER", true),
+        ("Unbreakable.Glass.2012.EXTENDED.DVDRip.XviD-GoNow", false),
+        ("The.Band.S02E03.The.Notes.AC3.DVDRip.XviD-ZX2200", false),
         (
-            "The.Choir.S01E02.The.Real.Details.AC3.DVDRip.XviD-AD1100",
+            "The.Band.S02E03.The.Real.Notes.AC3.DVDRip.XviD-ZX2200",
             false,
         ),
         (
-            "The.Choir.S01E02.The.Details.REAL.AC3.DVDRip.XviD-AD1100",
+            "The.Band.S02E03.The.Notes.REAL.AC3.DVDRip.XviD-ZX2200",
             true,
         ),
-        ("real.steal.2011.dvdrip.xvid.ac3-4lt1n", false),
+        ("real.deal.2013.dvdrip.xvid.ac3-z3r0", false),
         (
-            "The.Stalking.Mad.S88E01.repack.ReaL.PROPER.CONVERT.1080p.WEB.h265-BTS",
+            "The.Talking.Cat.S77E02.repack.ReaL.PROPER.CONVERT.1080p.WEB.h265-QQS",
             true,
         ),
-        ("The.Stalking.Mad.S88E01.CONVERT.1080p.WEB.h265-BTS", false),
+        ("The.Talking.Cat.S77E02.CONVERT.1080p.WEB.h265-QQS", false),
     ] {
         assert_eq!(g(name).is_proper(), expected, "{name}");
     }
 }
 
 #[test]
-fn sabnzbd_get_values_cases() {
+fn numbers_years_and_resolutions() {
     // (name, year, resolution, seasons, episodes)
     type Case = (
         &'static str,
@@ -148,64 +148,64 @@ fn sabnzbd_get_values_cases() {
     );
     let cases: &[Case] = &[
         (
-            "Undrinkable.2010.EXTENDED.DVDRip.XviD-MoveIt",
-            Some(2010),
+            "Unbreakable.Glass.2012.EXTENDED.DVDRip.XviD-GoNow",
+            Some(2012),
             None,
             &[],
             &[],
         ),
         (
-            "The.Choir.S01E02.The.Details.REAL.AC3.DVDRip.XviD-AD1100",
+            "The.Band.S02E03.The.Notes.REAL.AC3.DVDRip.XviD-ZX2200",
             None,
             None,
-            &[1],
+            &[2],
+            &[3],
+        ),
+        ("777.2001.dvdrip.xvid.ac3-z3r0", Some(2001), None, &[], &[]),
+        (
+            "The.Talking.Cat.S08E765.CONVERT.1080p.WEB.h265-QQS",
+            None,
+            Some("1080p"),
+            &[8],
+            &[765],
+        ),
+        (
+            "The.Talking.Cat.1998.S77E02.repack.ReaL.PROPER.CONVERT.1080p.WEB.h265-QQS",
+            Some(1998),
+            Some("1080p"),
+            &[77],
             &[2],
         ),
-        ("666.2000.dvdrip.xvid.ac3-4lt1n", Some(2000), None, &[], &[]),
         (
-            "The.Stalking.Mad.S09E876.CONVERT.1080p.WEB.h265-BTS",
+            "The.Running.Glad.S04E02E03E07.1080p.WEB.h265-QQS",
             None,
             Some("1080p"),
-            &[9],
-            &[876],
+            &[4],
+            &[2, 3, 7],
         ),
         (
-            "The.Stalking.Mad.1999.S88E01.repack.ReaL.PROPER.CONVERT.1080p.WEB.h265-BTS",
-            Some(1999),
-            Some("1080p"),
-            &[88],
-            &[1],
-        ),
-        (
-            "The.Walking.Sad.S03E04E05E08.1080p.WEB.h265-BTS",
-            None,
-            Some("1080p"),
-            &[3],
-            &[4, 5, 8],
-        ),
-        (
-            "The.Walking.Sad.E16.1080p.WEB.h265-BTS",
+            "The.Running.Glad.E17.1080p.WEB.h265-QQS",
             None,
             Some("1080p"),
             &[1],
-            &[16],
+            &[17],
         ),
         (
-            "The.Walking.Sad.E05E08.2160p.UHD.WEB.h265-BTS",
+            "The.Running.Glad.E06E09.2160p.UHD.WEB.h265-QQS",
             None,
             Some("2160p"),
             &[1],
-            &[5, 8],
+            &[6, 9],
         ),
         (
-            "The.Balking.Fat.S11.4k.WEB.h265-BTS",
+            "The.Jogging.Hat.S12.4k.WEB.h265-QQS",
             None,
             Some("2160p"),
-            &[11],
+            &[12],
             &[],
         ),
         (
-            "가요무대.1985-11-18.480p.Sat.KorSub",
+            "노래자랑.1986-10-19.480p.Sun.KorSub",
             None,
             Some("480p"),
             &[],
@@ -222,94 +222,94 @@ fn sabnzbd_get_values_cases() {
 }
 
 #[test]
-fn sabnzbd_sorter_class_names() {
-    let x = g("My.EveryDay.Show.20210203.Great.Success.1080p.aac.hdtv-mygrp.mkv");
-    assert_eq!(x.date, Some(date(2021, 2, 3)));
-    assert_eq!(x.title.as_deref(), Some("My EveryDay Show"));
-    assert_eq!(x.episode_title.as_deref(), Some("Great Success"));
+fn sorter_example_names() {
+    let x = g("Their.Daily.Program.20290305.Big.Win.1080p.aac.hdtv-grpx.mkv");
+    assert_eq!(x.date, Some(date(2029, 3, 5)));
+    assert_eq!(x.title.as_deref(), Some("Their Daily Program"));
+    assert_eq!(x.episode_title.as_deref(), Some("Big Win"));
 
-    let x = g("ME!.1999.12.31.720p.hd-tv");
-    assert_eq!(x.date, Some(date(1999, 12, 31)));
-    assert_eq!(x.title.as_deref(), Some("ME!"));
+    let x = g("WOW!.1988.11.30.720p.hd-tv");
+    assert_eq!(x.date, Some(date(1988, 11, 30)));
+    assert_eq!(x.title.as_deref(), Some("WOW!"));
 
-    let x = g("2000 A.D. 28-01-2000 360i dvd-r.avi");
-    assert_eq!(x.date, Some(date(2000, 1, 28)));
+    let x = g("1999 B.C. 17-03-2001 360i dvd-r.avi");
+    assert_eq!(x.date, Some(date(2001, 3, 17)));
     assert_eq!(x.screen_size.as_deref(), Some("360i"));
 
-    let x = g("Allo_Allo_07-SEP-1984");
-    assert_eq!(x.date, Some(date(1984, 9, 7)));
-    assert_eq!(x.title.as_deref(), Some("Allo Allo"));
+    let x = g("Hallo_Hallo_09-OCT-1985");
+    assert_eq!(x.date, Some(date(1985, 10, 9)));
+    assert_eq!(x.title.as_deref(), Some("Hallo Hallo"));
 
-    let x = g("www.example.org Allo_Allo_07-SEP-1984");
-    assert_eq!(x.website.as_deref(), Some("www.example.org"));
-    assert_eq!(x.title.as_deref(), Some("Allo Allo"));
+    let x = g("www.example.net Hallo_Hallo_09-OCT-1985");
+    assert_eq!(x.website.as_deref(), Some("www.example.net"));
+    assert_eq!(x.title.as_deref(), Some("Hallo Hallo"));
     assert_eq!(x.property("nonexistent"), None);
 
-    let x = g("onslow.goes.to.university.s06e66-grp.mkv");
-    assert_eq!(x.title.as_deref(), Some("onslow goes to university"));
-    assert_eq!(x.episode_title.as_deref(), Some("grp"));
+    let x = g("wilbur.joins.the.circus.s07e55-crw.mkv");
+    assert_eq!(x.title.as_deref(), Some("wilbur joins the circus"));
+    assert_eq!(x.episode_title.as_deref(), Some("crw"));
     assert_eq!(x.release_group, None);
 
-    let x = g("Cooking with Hyacinth S01E13 Biscuits 2160p DD5.1 Cookies");
-    assert_eq!(x.episode_title.as_deref(), Some("Biscuits"));
+    let x = g("Baking with Marjorie S01E14 Scones 2160p DD5.1 Tea");
+    assert_eq!(x.episode_title.as_deref(), Some("Scones"));
     assert_eq!(x.audio_codec.as_deref(), Some("Dolby Digital"));
     assert_eq!(x.audio_channels.as_deref(), Some("5.1"));
 
-    let x = g("Bruce.and.Violet.S126E202.Oh.Dear.Benz.4320p.mkv");
-    assert_eq!(x.seasons, vec![126]);
-    assert_eq!(x.episodes, vec![202]);
+    let x = g("Cats.and.Dogs.S125E201.Oh.My.Word.4320p.mkv");
+    assert_eq!(x.seasons, vec![125]);
+    assert_eq!(x.episodes, vec![201]);
 
-    let x = g("[www.sabnzbd.org]Candle.Light.Dinners.S02E13.Elite.Soups.dts.hvec-NZBLuv.mkv");
-    assert_eq!(x.website.as_deref(), Some("www.sabnzbd.org"));
-    assert_eq!(x.title.as_deref(), Some("Candle Light Dinners"));
-    assert_eq!(x.episode_title.as_deref(), Some("Elite Soups"));
+    let x = g("[www.example.com]Window.Box.Gardens.S03E14.Herb.Pots.dts.hvec-GrpLuv.mkv");
+    assert_eq!(x.website.as_deref(), Some("www.example.com"));
+    assert_eq!(x.title.as_deref(), Some("Window Box Gardens"));
+    assert_eq!(x.episode_title.as_deref(), Some("Herb Pots"));
     assert_eq!(x.audio_codec.as_deref(), Some("DTS"));
-    assert_eq!(x.release_group.as_deref(), Some("hvec-NZBLuv"));
+    assert_eq!(x.release_group.as_deref(), Some("hvec-GrpLuv"));
 
-    let x = g("Candle.Light.Dinners.S02E13.DD+5.1.x265.Hi10-NZBLuv.mkv");
+    let x = g("Window.Box.Gardens.S03E14.DD+5.1.x265.Hi10-GrpLuv.mkv");
     assert_eq!(x.video_codec.as_deref(), Some("H.265"));
     assert_eq!(x.color_depth.as_deref(), Some("10-bit"));
     assert_eq!(x.audio_codec.as_deref(), Some("Dolby Digital Plus"));
-    assert_eq!(x.release_group.as_deref(), Some("NZBLuv"));
+    assert_eq!(x.release_group.as_deref(), Some("GrpLuv"));
 
-    let x = g("Pantomimes.Lumineuses.1982.2160p.WEB-DL.DDP5.1.H.264-TheOpt.mkv");
+    let x = g("Lumieres.Dansantes.1983.2160p.WEB-DL.DDP5.1.H.264-OptGrp.mkv");
     assert_eq!(x.kind, MediaKind::Movie);
-    assert_eq!(x.year, Some(1982));
-    assert_eq!(x.release_group.as_deref(), Some("TheOpt"));
-    assert_eq!(x.title.as_deref(), Some("Pantomimes Lumineuses"));
+    assert_eq!(x.year, Some(1983));
+    assert_eq!(x.release_group.as_deref(), Some("OptGrp"));
+    assert_eq!(x.title.as_deref(), Some("Lumieres Dansantes"));
 
-    let x = g("The Lucky Dog 1921 540i Tape ac3 mono-LnH proof sample.avi");
+    let x = g("The Lucky Cat 1922 540i Tape ac3 mono-HnL proof sample.avi");
     assert_eq!(x.kind, MediaKind::Movie);
     assert_eq!(x.property("other").as_deref(), Some("Proof-Sample"));
-    assert_eq!(x.release_group.as_deref(), Some("LnH"));
+    assert_eq!(x.release_group.as_deref(), Some("HnL"));
 
-    let x = g("Kid_Auto_Races_at_Venice_[2014]");
-    assert_eq!(x.year, Some(2014));
-    assert_eq!(x.title.as_deref(), Some("Kid Auto Races at Venice"));
+    let x = g("Toy_Car_Races_at_Brighton_[2015]");
+    assert_eq!(x.year, Some(2015));
+    assert_eq!(x.title.as_deref(), Some("Toy Car Races at Brighton"));
 
-    let x = g("SABnzbd.ftw.2023.divx.480i-Team");
-    assert_eq!(x.title.as_deref(), Some("SABnzbd ftw"));
-    assert_eq!(x.release_group.as_deref(), Some("Team"));
-    assert_eq!(x.screen_size.as_deref(), Some("480i"));
+    let x = g("Fenzbd.rocks.2024.xvid.576p-Crew");
+    assert_eq!(x.title.as_deref(), Some("Fenzbd rocks"));
+    assert_eq!(x.release_group.as_deref(), Some("Crew"));
+    assert_eq!(x.screen_size.as_deref(), Some("576p"));
 
     // no season for a plain title
-    let x = g("rose's_BEAUTY_parlour");
+    let x = g("dot's_SILLY_cafe");
     assert_eq!(x.kind, MediaKind::Unknown);
     assert!(x.seasons.is_empty());
-    assert_eq!(x.title.as_deref(), Some("rose's BEAUTY parlour"));
+    assert_eq!(x.title.as_deref(), Some("dot's SILLY cafe"));
 
-    let x = g("Daisy _ (1987) _ S01E02 _ 480i.avi");
-    assert_eq!(x.title.as_deref(), Some("Daisy"));
-    assert_eq!(x.year, Some(1987));
+    let x = g("Poppy _ (1989) _ S01E03 _ 480i.avi");
+    assert_eq!(x.title.as_deref(), Some("Poppy"));
+    assert_eq!(x.year, Some(1989));
 }
 
 #[test]
 fn season_pack_file_names() {
     for sp in [".", "_", " "] {
-        let name = format!("Yes-pack{sp}abcd{sp}S23E01{sp}2160p-SABnzbdTeam");
+        let name = format!("ep-file{sp}wxyz{sp}S31E04{sp}2160p-CrewX");
         let x = parse_release(&name, ParseOptions::default());
-        assert_eq!(x.episodes, vec![1], "{name}");
-        let name = format!("No-pack{sp}abcdefgh{sp}2160p-SABnzbdTeam");
+        assert_eq!(x.episodes, vec![4], "{name}");
+        let name = format!("misc{sp}item{sp}2160p-CrewX");
         let x = parse_release(&name, ParseOptions::default());
         assert!(x.episodes.is_empty(), "{name}");
     }
@@ -321,24 +321,24 @@ fn season_pack_file_names() {
 fn part_indicators() {
     let o = ParseOptions { parts: true };
     for (name, cd, part) in [
-        ("PREFIX cd1.txt", Some(1), None),
-        ("PREFIX CD2.txt", Some(2), None),
-        ("PREFIX cd 3.txt", Some(3), None),
-        ("PREFIX foo-part2.txt", None, Some(2)),
-        ("PREFIX part 7-bar.txt", None, Some(7)),
-        ("PREFIX diskette1.txt", None, None),
-        ("PREFIX floppy 1.txt", None, None),
-        ("PREFIX cd1cd2cd3.cda", None, None),
-        ("PREFIX cd.txt1", None, None),
-        ("PREFIX 1.txt", None, None),
+        ("LEAD cd1.log", Some(1), None),
+        ("LEAD CD2.log", Some(2), None),
+        ("LEAD cd 3.log", Some(3), None),
+        ("LEAD alpha-part2.log", None, Some(2)),
+        ("LEAD part 7-omega.log", None, Some(7)),
+        ("LEAD tape1.log", None, None),
+        ("LEAD drive 1.log", None, None),
+        ("LEAD cd4cd5cd6.cda", None, None),
+        ("LEAD cd.log1", None, None),
+        ("LEAD 1.log", None, None),
     ] {
         let x = parse_release(name, o);
         assert_eq!((x.cd, x.part), (cd, part), "{name}");
     }
-    let x = parse_release("PREFIX foo-cd1.txt", o);
-    assert_eq!(x.title.as_deref(), Some("PREFIX foo"));
-    let x = parse_release("PREFIX cd1-bar.txt", o);
-    assert_eq!(x.title.as_deref(), Some("PREFIX"));
+    let x = parse_release("LEAD alpha-cd1.log", o);
+    assert_eq!(x.title.as_deref(), Some("LEAD alpha"));
+    let x = parse_release("LEAD cd1-omega.log", o);
+    assert_eq!(x.title.as_deref(), Some("LEAD"));
 }
 
 // ---- scan_password ---------------------------------------------------------------------------
