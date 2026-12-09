@@ -15,7 +15,7 @@
 //! To regenerate the fixtures (par2cmdline 0.8 or later on `PATH` as `par2`):
 //!
 //! ```text
-//! cargo test -p fenzbd-par2 --test interop -- --ignored regenerate_par2cmdline_fixtures
+//! FENZBD_REGEN_PAR2=1 cargo test -p fenzbd-par2 --test interop regenerate_par2cmdline_fixtures
 //! ```
 //!
 //! The committed files were made with par2cmdline 2.0.0.
@@ -35,9 +35,14 @@ fn sets() -> [InteropSet; 2] {
     [InteropSet::single(), InteropSet::multi()]
 }
 
+/// Rewrites tests/data/par2cmdline with par2cmdline's output. Does nothing unless
+/// `FENZBD_REGEN_PAR2=1` (it needs `par2` on `PATH`).
 #[test]
-#[ignore = "needs par2cmdline; rewrites tests/data/par2cmdline"]
 fn regenerate_par2cmdline_fixtures() {
+    if std::env::var("FENZBD_REGEN_PAR2").as_deref() != Ok("1") {
+        eprintln!("skipping par2cmdline fixture regeneration (set FENZBD_REGEN_PAR2=1 to run)");
+        return;
+    }
     for set in sets() {
         let work = tempfile::tempdir().unwrap();
         let sources = set.write_sources(work.path());

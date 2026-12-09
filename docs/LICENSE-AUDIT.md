@@ -70,7 +70,7 @@ The old fixtures gave three kinds of evidence. Each was replaced:
   definitions (file id = MD5 of MD5-16k, length and name; set id = MD5 of the main packet body;
   CRC32 and slice counts), and (c) par2cmdline's recovery data repairs scattered damage and a
   truncated file through our verifier. Regenerate with
-  `cargo test -p fenzbd-par2 --test interop -- --ignored regenerate_par2cmdline_fixtures`
+  `FENZBD_REGEN_PAR2=1 cargo test -p fenzbd-par2 --test interop regenerate_par2cmdline_fixtures`
   (needs `par2` on `PATH`).
 
   **Not kept:** byte-identical comparison with **QuickPar**. QuickPar is a Windows-only program
@@ -162,6 +162,15 @@ for trivial format idioms such as `%dn.%ext`.
   action names, the `SABnzbd_nzo_`/`SABnzbd_nzf_` id prefixes clients parse.
 - Protocol/format facts: NNTP reply codes, yEnc and UU framing, PAR2 packet types, RAR volume
   naming, unrar console messages and exit codes.
+- Functional parse patterns: the two size patterns in `fenzbd-services/src/rss/feed.rs`
+  (`Size: 1.5 GB`-style text in feed descriptions; lines 64-65) match the same text SABnzbd
+  extracts sizes from. They are short regexes that state the format, not expressive code.
+- Behavioural constants: the login-penalty durations (3, 5 and 10 minutes, 6 seconds) and the
+  keyword lists that classify server refusals (`fenzbd-downloader/src/penalty.rs`,
+  `fenzbd-nntp/src/error.rs`). They are the observable behaviour, now organised as our own
+  `Refusal` enum and keyword tables.
+- The RSS job-list order (`ORDER BY downloaded_at DESC, age DESC` in
+  `fenzbd-store/src/rss.rs`, with our own `id DESC` tiebreak), which is what the API shows.
 - Short functional word lists where the output must match: title-case minor words
   (articles, short conjunctions and prepositions) and the disc-structure extensions excluded from
   deobfuscation.

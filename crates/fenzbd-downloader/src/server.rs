@@ -145,7 +145,9 @@ impl ServerCtx {
         fresh
     }
 
-    /// Returns true if connecting was not blocked before.
+    /// Returns true if connecting was not blocked before. Does not arm the `Active`
+    /// announcement: a connection-limit block emits no down event, so there is no recovery to
+    /// announce (callers that do emit one also call [`Self::announce_on_recovery`]).
     fn block_connects(&self, wait: Duration) -> bool {
         let mut g = self.gate();
         let fresh = g.blocked_until.is_none_or(|u| u <= Instant::now());
@@ -153,8 +155,12 @@ impl ServerCtx {
         if g.blocked_until.is_none_or(|u| u < until) {
             g.blocked_until = Some(until);
         }
-        g.announce_active = true;
         fresh
+    }
+
+    /// Make the next successful login emit `ServerEvent::Active`.
+    fn announce_on_recovery(&self) {
+        self.gate().announce_active = true;
     }
 
     fn take_announce_active(&self) -> bool {
@@ -458,6 +464,7 @@ fn on_connect_error<W: WorkSource>(
         Verdict::Block { wait, reason } => {
             if spec.required {
                 if ctx.block_connects(REQUIRED_RESUME) {
+                    ctx.announce_on_recovery();
                     tracing::warn!(server = %spec.name, %reason, "required server down");
                     sh.work.server_event(
                         spec.idx,

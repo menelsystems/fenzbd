@@ -1,4 +1,5 @@
-# cargo-deny configuration. CI runs `cargo deny check licenses`.
+# cargo-deny configuration. License checks only for now: CI runs `cargo deny check licenses`;
+# advisories, bans and sources are not configured yet.
 #
 # fenzbd is MIT OR Apache-2.0. Only permissive licenses may enter the dependency tree; copyleft
 # licenses (GPL, LGPL, AGPL, MPL, ...) are rejected by not being listed here.
