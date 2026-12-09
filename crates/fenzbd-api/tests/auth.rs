@@ -298,6 +298,14 @@ async fn url_base_and_headers() {
     assert_eq!(r.header("location"), "/sabnzbd/");
     let r = h.send(Req::get("/sabnzbd/")).await;
     assert!(r.body.contains(&key), "index served under url_base");
+    assert!(r.body.contains("content=\"/sabnzbd\""), "url_base injected");
+    assert!(
+        !r.body.contains("\"/assets/"),
+        "asset URLs moved under url_base"
+    );
+    let r = h.send(Req::get("/sabnzbd/queue")).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.body.contains(&key), "client route under url_base");
     let r = h.send(Req::get("/robots.txt")).await;
     assert_eq!(r.body, "User-agent: *\nDisallow: /\n");
 }
@@ -326,7 +334,10 @@ async fn login_session_and_ui() {
     // login page is available
     let r = h.send(Req::get("/login")).await;
     assert_eq!(r.status, StatusCode::OK);
-    assert!(r.body.contains("<form"));
+    assert!(r.header("content-type").starts_with("text/html"));
+    // the SPA renders its own form; the login shell never carries the api key
+    assert!(r.body.contains("<form") || r.body.contains("name=\"fenzbd-login\" content=\"1\""));
+    assert!(!r.body.contains(&key));
     // wrong credentials
     let r = h.send(login_form("alice", "wrong", false)).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
@@ -349,7 +360,7 @@ async fn login_session_and_ui() {
     assert_eq!(r.status, StatusCode::OK);
     assert!(
         r.body
-            .contains(&format!("<meta name=\"fenzbd-apikey\" content=\"{key}\">"))
+            .contains(&format!("<meta name=\"fenzbd-apikey\" content=\"{key}\""))
     );
     assert!(!r.body.contains("{{APIKEY}}"));
     assert!(
@@ -357,29 +368,40 @@ async fn login_session_and_ui() {
             .starts_with("default-src 'self'")
     );
     assert!(r.header("content-type").starts_with("text/html"));
-    // static assets
-    let r = h.send(Req::get("/app.js").header("cookie", &cookie)).await;
-    assert_eq!(r.status, StatusCode::OK);
-    assert!(
-        r.header("content-type").starts_with("text/javascript"),
-        "{}",
-        r.header("content-type")
+    assert!(!r.body.contains("{{CSRF}}") && !r.body.contains("{{URLBASE}}"));
+    // every inline script of the shell is allowed by hash, nothing else
+    let csp = r.header("content-security-policy").to_owned();
+    assert!(!csp.contains("unsafe-inline"), "{csp}");
+    assert_eq!(
+        csp.matches("'sha256-").count(),
+        r.body.matches("<script>").count() + r.body.matches("<script data-").count(),
+        "{csp}"
     );
+    // client routes deep-link to the shell
+    for route in ["/queue", "/config/servers", "/history"] {
+        let r = h.send(Req::get(route).header("cookie", &cookie)).await;
+        assert_eq!(r.status, StatusCode::OK, "{route}");
+        assert!(r.body.contains(&key), "{route}");
+    }
+    // static assets referenced by the shell are served with immutable caching
+    if let Some(start) = r.body.find("href=\"/assets/") {
+        let href = r.body[start + 6..].split('"').next().unwrap().to_owned();
+        let a = h.send(Req::get(&href).header("cookie", &cookie)).await;
+        assert_eq!(a.status, StatusCode::OK, "{href}");
+        assert!(a.header("cache-control").contains("immutable"));
+        let ct = a.header("content-type");
+        assert!(
+            ct.starts_with("text/css") || ct.starts_with("text/javascript"),
+            "{ct}"
+        );
+    }
+    // unknown files are 404, not the shell
     let r = h
-        .send(Req::get("/style.css").header("cookie", &cookie))
+        .send(Req::get("/assets/missing-0000.js").header("cookie", &cookie))
         .await;
-    assert!(r.header("content-type").starts_with("text/css"));
-    let r = h
-        .send(Req::get("/views/queue.js").header("cookie", &cookie))
-        .await;
-    assert_eq!(r.status, StatusCode::OK);
-    // mock.js is dev-only and not embedded; unknown paths redirect to /
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
     let r = h.send(Req::get("/mock.js").header("cookie", &cookie)).await;
-    assert_eq!(r.status, StatusCode::FOUND);
-    let r = h
-        .send(Req::get("/no/such/file").header("cookie", &cookie))
-        .await;
-    assert_eq!((r.status, r.header("location")), (StatusCode::FOUND, "/"));
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
     // path traversal attempts never leave the embedded set
     let r = h
         .send(Req::get("/../Cargo.toml").header("cookie", &cookie))
@@ -490,4 +512,51 @@ async fn ui_without_login_is_served_directly_and_escapes_key() {
         .configure(|c| c.misc.api_key = fenzbd_config::Secret::new("a\"<b>&"));
     let r = h.send(Req::get("/")).await;
     assert!(r.body.contains("content=\"a&quot;&lt;b&gt;&amp;\""));
+}
+
+#[tokio::test]
+async fn login_page_assets_load_without_a_session() {
+    let h = Harness::with(|f| {
+        f.configure(|c| {
+            c.misc.username = "alice".into();
+            c.misc.password = "s3cret".into();
+        });
+    });
+    let page = h.send(Req::get("/login")).await;
+    assert_eq!(page.status, StatusCode::OK);
+    // hashed assets are public so the login page can render
+    let missing = h.send(Req::get("/assets/missing-0000.js")).await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+    if let Some(start) = page.body.find("href=\"/assets/") {
+        let href = page.body[start + 6..].split('"').next().unwrap().to_owned();
+        let r = h.send(Req::get(&href)).await;
+        assert_eq!(r.status, StatusCode::OK, "{href}");
+        assert!(r.header("cache-control").contains("immutable"));
+    }
+    // everything else still needs the session
+    let r = h.send(Req::get("/queue")).await;
+    assert_eq!(
+        (r.status, r.header("location")),
+        (StatusCode::FOUND, "/login")
+    );
+    // unknown server paths are 404, never the shell
+    let r = h.send(Req::get("/fenzbd/v2/x")).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = h.send(Req::get("/api/x")).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn api_key_header_is_accepted() {
+    let h = Harness::new();
+    let key = h.fake.api_key();
+    let r = h
+        .send(Req::get("/api?mode=queue&output=json").header("x-api-key", &key))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = h
+        .send(Req::get("/api?mode=queue&output=json").header("x-api-key", "wrong"))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(r.body, "API Key Incorrect");
 }

@@ -11,7 +11,6 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use rust_embed::RustEmbed;
 
 use crate::auth;
 use crate::auth::{
@@ -27,11 +26,6 @@ const MAX_BODY: usize = 256 * 1024 * 1024;
 const COOKIE: &str = "sabnzbd_user";
 const CSRF_HEADER: &str = "x-sabnzbd-csrf";
 
-#[derive(RustEmbed)]
-#[folder = "ui/"]
-#[exclude = "mock.js"]
-struct UiAssets;
-
 /// Shared state of the HTTP application.
 pub(crate) struct ApiState {
     pub(crate) backend: Arc<dyn Backend>,
@@ -42,6 +36,7 @@ pub(crate) struct ApiState {
 
 type Shared = Arc<ApiState>;
 
+mod ui;
 mod v1_http;
 
 /// Builds the router for `backend`. Serve it with
@@ -499,7 +494,10 @@ fn check_key(
     let warn = ctx.api_warnings();
     let (api_key, nzb_key) = (&ctx.cfg.misc.api_key, &ctx.cfg.misc.nzb_key);
     // 4. api key
-    if let Some(key) = params.get("apikey") {
+    // `X-Api-Key` is a fenzbd addition (sabnzbd reads only the parameter): it keeps the key
+    // out of URLs and request logs.
+    let header_key = headers.get("x-api-key").and_then(|v| v.to_str().ok());
+    if let Some(key) = params.get("apikey").or(header_key) {
         let nz_ok = level == 1 && ct_eq(key, nzb_key.expose()) && !nzb_key.is_empty();
         if nz_ok || (ct_eq(key, api_key.expose()) && !api_key.is_empty()) {
             return Ok(());
@@ -598,15 +596,37 @@ fn page(status: StatusCode, body: String) -> Response {
         .into_response()
 }
 
-/// Strict policy for the embedded UI (all assets are same-origin; the favicon is a data URI).
-const CSP: &str = "default-src 'self'; img-src 'self' data:; frame-ancestors 'self'";
+use ui::CSP;
 
 async fn login_page(State(st): State<Shared>, req: Request) -> Response {
     let ctx = Ctx::new(&st, req.headers(), peer_ip(&req));
     if let Err(m) = ctx.access(4) {
         return deny(StatusCode::FORBIDDEN, &m, ctx.api_warnings());
     }
-    page(StatusCode::OK, LOGIN_HTML.replace("{{MESSAGE}}", ""))
+    login_form(&st, StatusCode::OK, "")
+}
+
+/// The login form: the SPA's own `/login` route when the UI is built, else a bare HTML form.
+fn login_form(st: &ApiState, status: StatusCode, message: &str) -> Response {
+    if ui::has_login_page() {
+        let base = normalize_base(&st.backend.config().get().misc.url_base);
+        return ui::shell_page(
+            status,
+            &ui::ShellVars {
+                apikey: "",
+                csrf: "",
+                base: &base,
+                login: true,
+                message,
+            },
+        );
+    }
+    let message = if message.is_empty() {
+        String::new()
+    } else {
+        format!("<p>{}</p>", html_escape(message))
+    };
+    page(status, LOGIN_HTML.replace("{{MESSAGE}}", &message))
 }
 
 async fn login_post(State(st): State<Shared>, req: Request) -> Response {
@@ -636,11 +656,7 @@ async fn login_post(State(st): State<Shared>, req: Request) -> Response {
     if !(ctx.login_configured() && u_ok && p_ok) {
         st.limiter.record_failure(&ctx.ip_text, now);
         tracing::warn!("Authentication failed from {}", ctx.ip_text);
-        let body = LOGIN_HTML.replace(
-            "{{MESSAGE}}",
-            &format!("<p>{}</p>", html_escape(msg::LOGIN_FAILED)),
-        );
-        return page(StatusCode::UNAUTHORIZED, body);
+        return login_form(&st, StatusCode::UNAUTHORIZED, msg::LOGIN_FAILED);
     }
     st.limiter.clear(&ctx.ip_text);
     let ua = headers
@@ -700,9 +716,6 @@ async fn robots() -> Response {
         .into_response()
 }
 
-const PLACEHOLDER: &str = "<!doctype html><html><head><meta charset=\"utf-8\"><title>fenzbd</title></head>\
-<body><h1>fenzbd</h1><p>The web UI is not installed in this build. The API is available at <code>api</code>.</p></body></html>";
-
 async fn ui_handler(State(st): State<Shared>, req: Request) -> Response {
     let ctx = Ctx::new(&st, req.headers(), peer_ip(&req));
     if let Err(m) = ctx.access(4) {
@@ -717,63 +730,40 @@ async fn ui_handler(State(st): State<Shared>, req: Request) -> Response {
         path = path[base.len()..].to_owned();
     }
     let rel = path.trim_start_matches('/');
-    let rel = if rel.is_empty() { "index.html" } else { rel };
-    if rel.split('/').any(|c| c == ".." || c.is_empty()) {
-        return redirect("/");
+    if rel.split('/').any(|c| c == "..") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    // Hashed build assets are public (the login page needs them) and carry no secrets.
+    if rel.starts_with("assets/") {
+        return ui::asset(rel).unwrap_or_else(|| StatusCode::NOT_FOUND.into_response());
+    }
+    // Other server namespaces never fall back to the SPA shell.
+    if ui::is_server_namespace(rel) {
+        return StatusCode::NOT_FOUND.into_response();
     }
     // Everything except the login page needs a session when login is configured.
     if !ctx.login_bypassed() && !session_ok(&st, &ctx, req.headers()) {
         return redirect(&format!("{base}/login"));
     }
-    if rel == "index.html" {
-        let html = UiAssets::get("index.html").map_or_else(
-            || PLACEHOLDER.to_owned(),
-            |f| String::from_utf8_lossy(&f.data).into_owned(),
-        );
-        let key = html_escape(ctx.cfg.misc.api_key.expose());
-        // CSRF token for this session (or the anonymous identity when login is bypassed); the
-        // hex token needs no escaping.
+    if ui::is_client_route(rel) {
+        // CSRF token for this session (or the anonymous identity when login is bypassed).
         let identity = if session_ok(&st, &ctx, req.headers()) {
             cookie(req.headers(), COOKIE).unwrap_or_default()
         } else {
             "anonymous".to_owned()
         };
-        let meta = format!(
-            "<meta name=\"fenzbd-csrf\" content=\"{}\">",
-            csrf_token(&st, &identity)
+        return ui::shell_page(
+            StatusCode::OK,
+            &ui::ShellVars {
+                apikey: ctx.cfg.misc.api_key.expose(),
+                csrf: &csrf_token(&st, &identity),
+                base: &base,
+                login: ctx.login_configured(),
+                message: "",
+            },
         );
-        let html = html.replace("{{APIKEY}}", &key);
-        let html = match html.find("</head>") {
-            Some(i) => format!("{}{meta}\n{}", &html[..i], &html[i..]),
-            None => format!("{meta}{html}"),
-        };
-        return page(StatusCode::OK, html);
     }
-    match UiAssets::get(rel) {
-        Some(f) => {
-            let mime = mime_guess::from_path(rel).first_or_octet_stream();
-            let mime = if mime.type_() == "application" && mime.subtype() == "javascript" {
-                "text/javascript".to_owned()
-            } else {
-                mime.to_string()
-            };
-            let ct = if mime.starts_with("text/") {
-                format!("{mime}; charset=utf-8")
-            } else {
-                mime
-            };
-            (
-                [
-                    (header::CONTENT_TYPE, ct),
-                    (header::CACHE_CONTROL, "no-cache".to_owned()),
-                    (header::CONTENT_SECURITY_POLICY, CSP.to_owned()),
-                ],
-                f.data.into_owned(),
-            )
-                .into_response()
-        }
-        None => redirect(&format!("{base}/")),
-    }
+    ui::asset(rel).unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
 }
 
 /// Generates a fresh 32-hex-character key (exposed for the binary's first-run setup).
