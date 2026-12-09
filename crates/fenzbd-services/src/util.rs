@@ -16,12 +16,26 @@ pub fn user_agent() -> String {
 /// broken gzip body can fall back to being used as-is), certificate verification optional.
 pub(crate) fn http_client(verify_certs: bool) -> reqwest::Client {
     fenzbd_nntp::install_crypto_provider();
-    reqwest::Client::builder()
-        .user_agent(user_agent())
-        .timeout(Duration::from_secs(60))
-        .danger_accept_invalid_certs(!verify_certs)
+    let builder = || {
+        reqwest::Client::builder()
+            .user_agent(user_agent())
+            .timeout(Duration::from_secs(60))
+            .danger_accept_invalid_certs(!verify_certs)
+    };
+    // The default verifier reads the OS trust store. On hosts without one (a `FROM scratch`
+    // container, a minimal chroot) that fails to build, so fall back to the bundled Mozilla
+    // roots instead of panicking in `Client::default()`.
+    builder()
         .build()
+        .or_else(|_| builder().tls_certs_only(bundled_roots()).build())
         .unwrap_or_default()
+}
+
+fn bundled_roots() -> Vec<reqwest::Certificate> {
+    webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .filter_map(|c| reqwest::Certificate::from_der(c).ok())
+        .collect()
 }
 
 /// Why [`read_body`] gave up.

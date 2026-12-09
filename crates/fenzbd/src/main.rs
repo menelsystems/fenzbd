@@ -8,6 +8,18 @@ use clap::Parser;
 use fenzbd::{App, ExitReason, Options};
 
 fn main() -> ExitCode {
+    // `fenzbd healthcheck [HOST:PORT]`: container probe, handled before flag parsing so it
+    // never conflicts with the positional NZB arguments.
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("healthcheck") {
+        return match fenzbd::healthcheck::run(args.next()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "healthcheck failed: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     #[allow(unused_mut)] // only mutated on Unix (daemonize makes paths absolute)
     let mut opts = match Options::try_parse() {
         Ok(o) => o,

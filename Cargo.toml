@@ -62,6 +62,16 @@ lto = "thin"
 codegen-units = 1
 debug = "line-tables-only"
 
+# Used by the release image and binaries: `cargo zigbuild --profile dist` (see Dockerfile).
+# panic stays "unwind" so a panicking task does not abort the daemon.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+opt-level = 3
+debug = false
+
 [profile.dev.package."*"]
 opt-level = 2
 
