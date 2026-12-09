@@ -666,7 +666,7 @@ impl Notifier {
         }
     }
 
-    /// "SABnzbd failed to fetch an NZB".
+    /// "Could not fetch NZB".
     pub async fn badfetch_mail(&self, msg: &str, url: &str) {
         let cfg = self.inner.config.get();
         let mut v = Vars::new();
@@ -677,7 +677,7 @@ impl Notifier {
         }
     }
 
-    /// "SABnzbd reports Disk Full" (only when `email_full` is on).
+    /// Disk-full warning mail (only when `email_full` is on).
     pub async fn diskfull_mail(&self) {
         let cfg = self.inner.config.get();
         if !cfg.misc.email_full {
@@ -690,7 +690,7 @@ impl Notifier {
         let smtp = self.smtp(&cfg);
         for to in &cfg.misc.email_to {
             let text = format!(
-                "To: {}\nFrom: {}\nDate: {date}\nSubject: SABnzbd reports Disk Full\n\nHi,\n\nSABnzbd has stopped downloading, because the disk is almost full.\nPlease make room and resume SABnzbd manually.\n\n",
+                "To: {}\nFrom: {}\nDate: {date}\nSubject: [fenzbd] Downloads paused: disk full\n\nfenzbd paused all downloads because free disk space ran low.\nFree some space, then resume the queue.\n--\nfenzbd\n",
                 cfg.misc.email_to.join(", ").replace(['\r', '\n'], " "),
                 cfg.misc.email_from.replace(['\r', '\n'], " "),
             );

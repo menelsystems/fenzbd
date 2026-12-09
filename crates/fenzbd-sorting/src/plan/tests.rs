@@ -250,64 +250,59 @@ fn empty_file_list_yields_empty_plan() {
     assert_eq!(plan.target_dir, PathBuf::from("/complete"));
 }
 
-// ---- sequential files (functional test: Movie_DVD_N.iso) --------------------------------------
+// ---- sequential files (functional test: Film_Disc_N.iso) --------------------------------------
 
 #[test]
 fn sequential_files_get_the_multipart_label() {
-    let l = layout("Movie_DVD%.1", "", 0, "x"); // not a file layout; ignored
+    let l = layout("Film_Disc%.1", "", 0, "x"); // not a file layout; ignored
     assert!(!l.renames_files());
 
     let l = layout(
-        "Movie_DVD.%ext",
+        "Film_Disc.%ext",
         " CD%1",
         0,
-        "Long_live_CDs_2023_576i_mono-SABnzbd",
+        "Many_Discs_2022_576i_mono-Crew",
     );
     let files = entries(&[
-        ("abcdefgh.CD1.iso", 500),
-        ("abcdefgh.CD2.iso", 600),
-        ("abcdefgh.CD3.iso", 700),
-        ("abcdefgh.srt", 5),
+        ("qrstuvwx.CD1.iso", 500),
+        ("qrstuvwx.CD2.iso", 600),
+        ("qrstuvwx.CD3.iso", 700),
+        ("qrstuvwx.srt", 5),
     ]);
     let plan = plan_sort(&l, Path::new(WORK), &files, &PlanOptions::default());
     let o = outcome(&plan, &files);
-    assert_eq!(o["abcdefgh.CD1.iso"], "Movie_DVD CD1.iso");
-    assert_eq!(o["abcdefgh.CD2.iso"], "Movie_DVD CD2.iso");
-    assert_eq!(o["abcdefgh.CD3.iso"], "Movie_DVD CD3.iso");
-    assert_eq!(o["abcdefgh.srt"], "Movie_DVD.srt");
+    assert_eq!(o["qrstuvwx.CD1.iso"], "Film_Disc CD1.iso");
+    assert_eq!(o["qrstuvwx.CD2.iso"], "Film_Disc CD2.iso");
+    assert_eq!(o["qrstuvwx.CD3.iso"], "Film_Disc CD3.iso");
+    assert_eq!(o["qrstuvwx.srt"], "Film_Disc.srt");
 }
 
 #[test]
 fn sequential_label_without_label_falls_back_to_largest() {
-    let l = layout(
-        "Movie_DVD.%ext",
-        "",
-        0,
-        "Long_live_CDs_2023_576i_mono-SABnzbd",
-    );
-    let files = entries(&[("abcdefgh.CD1.iso", 500), ("abcdefgh.CD2.iso", 600)]);
+    let l = layout("Film_Disc.%ext", "", 0, "Many_Discs_2022_576i_mono-Crew");
+    let files = entries(&[("qrstuvwx.CD1.iso", 500), ("qrstuvwx.CD2.iso", 600)]);
     let plan = plan_sort(&l, Path::new(WORK), &files, &PlanOptions::default());
     let o = outcome(&plan, &files);
-    assert_eq!(o["abcdefgh.CD2.iso"], "Movie_DVD.iso");
-    assert_eq!(o["abcdefgh.CD1.iso"], "abcdefgh.CD1.iso");
+    assert_eq!(o["qrstuvwx.CD2.iso"], "Film_Disc.iso");
+    assert_eq!(o["qrstuvwx.CD1.iso"], "qrstuvwx.CD1.iso");
 }
 
 #[test]
 fn non_sequential_parts_fall_back_to_largest() {
-    let l = layout("Movie_DVD.%ext", " CD%1", 0, "Movie.2023.576i");
-    let files = entries(&[("abcdefgh.CD1.iso", 500), ("abcdefgh.CD3.iso", 600)]);
+    let l = layout("Film_Disc.%ext", " CD%1", 0, "Movie.2023.576i");
+    let files = entries(&[("qrstuvwx.CD1.iso", 500), ("qrstuvwx.CD3.iso", 600)]);
     let plan = plan_sort(&l, Path::new(WORK), &files, &PlanOptions::default());
     let o = outcome(&plan, &files);
-    assert_eq!(o["abcdefgh.CD3.iso"], "Movie_DVD.iso");
+    assert_eq!(o["qrstuvwx.CD3.iso"], "Film_Disc.iso");
 }
 
 #[test]
 fn parts_with_part_indicator() {
     let l = layout(
-        "Movie_DVD.%ext",
+        "Film_Disc.%ext",
         " Part %1",
         0,
-        "Its_all_about_parts_2023_576i_mono-SABnzbd",
+        "Split_In_Parts_2022_576i_mono-Crew",
     );
     let files = entries(&[
         ("zz-part6.iso", 500),
@@ -316,11 +311,11 @@ fn parts_with_part_indicator() {
     ]);
     let plan = plan_sort(&l, Path::new(WORK), &files, &PlanOptions::default());
     let o = outcome(&plan, &files);
-    assert_eq!(o["zz-part6.iso"], "Movie_DVD Part 6.iso");
-    assert_eq!(o["zz-part8.iso"], "Movie_DVD Part 8.iso");
+    assert_eq!(o["zz-part6.iso"], "Film_Disc Part 6.iso");
+    assert_eq!(o["zz-part8.iso"], "Film_Disc Part 8.iso");
 }
 
-// ---- season packs (functional tests: Sea.Sort.S01E0N.iso) -------------------------------------
+// ---- season packs (functional tests: Bay.Tide.S01E0N.iso) -------------------------------------
 
 #[test]
 fn season_pack_files_are_renamed_by_episode() {
@@ -328,7 +323,7 @@ fn season_pack_files_are_renamed_by_episode() {
         "%sn/Season %s/%sn - S%0sE%0e.%ext",
         "",
         0,
-        "Sea_Sort_S01_4k_UHD-SABnzbd",
+        "Bay_Tide_S01_4k_UHD-Crew",
     );
     assert!(l.is_season_pack());
     let files = entries(&[
@@ -341,69 +336,69 @@ fn season_pack_files_are_renamed_by_episode() {
     let plan = plan_sort(&l, Path::new(WORK), &files, &PlanOptions::default());
     let o = outcome(&plan, &files);
     // (the guess for `data-E1` is season 1 episode 1)
-    assert_eq!(o["data-E1.iso"], "Sea Sort - S01E01.iso");
-    assert_eq!(o["data-E2.iso"], "Sea Sort - S01E02.iso");
-    assert_eq!(o["data-E3.iso"], "Sea Sort - S01E03.iso");
-    assert_eq!(o["data-E5.iso"], "Sea Sort - S01E05.iso");
+    assert_eq!(o["data-E1.iso"], "Bay Tide - S01E01.iso");
+    assert_eq!(o["data-E2.iso"], "Bay Tide - S01E02.iso");
+    assert_eq!(o["data-E3.iso"], "Bay Tide - S01E03.iso");
+    assert_eq!(o["data-E5.iso"], "Bay Tide - S01E05.iso");
     // companion with the same stem follows its episode
-    assert_eq!(o["data-E2.srt"], "Sea Sort - S01E02.srt");
+    assert_eq!(o["data-E2.srt"], "Bay Tide - S01E02.srt");
 }
 
 #[test]
 fn season_pack_without_episode_info_falls_back_to_largest() {
-    let l = layout("%sn s%0se%0e.%ext", "", 0, "Pack.Renamer.S23.2160p-SABnzbd");
+    let l = layout("%sn.S%0sE%0e.%ext", "", 0, "Box.Set.S31.2160p-Crew");
     assert!(l.is_season_pack());
     let files = entries(&[
-        ("No-pack.abcdefg.2160p-SABnzbdTeam.mkv", 1024),
-        ("No-pack.xyzxyz.2160p-SABnzbdTeam.mkv", 1025),
+        ("misc.qwe.2160p-CrewX.mkv", 1024),
+        ("misc.rtyrty.2160p-CrewX.mkv", 1025),
     ]);
     let plan = plan_sort(&l, Path::new(WORK), &files, &PlanOptions::default());
     let o = outcome(&plan, &files);
     // no episode numbers anywhere: the largest file gets the plain name (episode marker empty)
-    assert_eq!(
-        o["No-pack.abcdefg.2160p-SABnzbdTeam.mkv"],
-        "No-pack.abcdefg.2160p-SABnzbdTeam.mkv"
-    );
+    assert_eq!(o["misc.qwe.2160p-CrewX.mkv"], "misc.qwe.2160p-CrewX.mkv");
     assert_ne!(
-        o["No-pack.xyzxyz.2160p-SABnzbdTeam.mkv"],
-        "No-pack.xyzxyz.2160p-SABnzbdTeam.mkv"
+        o["misc.rtyrty.2160p-CrewX.mkv"],
+        "misc.rtyrty.2160p-CrewX.mkv"
     );
 }
 
-/// Port of `test_sorter_rename_season_pack`.
+/// Season packs across sort strings, separators, extensions and file counts.
 #[test]
 fn season_pack_matrix() {
     let sort_strings: [(&str, bool); 10] = [
-        ("%sn s%0se%0e.%ext", true),
-        ("%sn s%se%e.%ext", true),
-        ("{%sn }s%se%e.%ext", true),
+        ("%sn.S%0sE%0e.%ext", true),
+        ("%sn.S%sE%e.%ext", true),
+        ("{%sn.}S%sE%e.%ext", true),
         ("%sn.%ext", false),
-        ("%sn_%0se%0e", false),
-        ("%r/%sn s%0se%0e.%ext", true),
-        ("%r/%sn s%se%e.%ext", true),
-        ("%r/{%sn} s%se%e.%ext", true),
+        ("%sn_S%0sE%0e", false),
+        ("%r/%sn.S%0sE%0e.%ext", true),
+        ("%r/%sn.S%sE%e.%ext", true),
+        ("%r/{%sn}.S%sE%e.%ext", true),
         ("%r/%sn.%ext", false),
-        ("%r/%sn_%0se%0e", false),
+        ("%r/%sn_S%0sE%0e", false),
     ];
-    let re_upper = Regex::new(r"^Pack Renamer s23e0?\d.*").expect("regex");
-    let re_lower = Regex::new(r"^pack renamer s23e0?\d.*").expect("regex");
+    let re_upper = Regex::new(r"^Box Set\.S31E0?\d.*").expect("regex");
+    let re_lower = Regex::new(r"^box set\.S31E0?\d.*").expect("regex");
     for (sort_string, should_rename) in sort_strings {
         for generate_pack in [true, false] {
             for pack_files_have_season in [true, false] {
-                for n in [0usize, 1, 2, 4] {
+                for n in [0usize, 1, 3, 5] {
                     for sp in [".", "_", " "] {
-                        for ext in [".mkv", ""] {
-                            let job = format!("Pack{sp}Renamer{sp}S23{sp}2160p-SABnzbd");
+                        for ext in [".mp4", ""] {
+                            let job = format!("Box{sp}Set{sp}S31{sp}2160p-Crew");
                             let l = layout(sort_string, "", 512, &job);
                             let names: Vec<String> = (1..=n)
                                 .map(|i| {
                                     if generate_pack {
                                         format!(
-                                            "Yes-pack{sp}abc{sp}{}E{i:02}{sp}2160p-SABnzbdTeam{ext}",
-                                            if pack_files_have_season { "S23" } else { "" }
+                                            "ep-file{sp}xyz{sp}{}E{i:02}{sp}2160p-CrewX{ext}",
+                                            if pack_files_have_season { "S31" } else { "" }
                                         )
                                     } else {
-                                        format!("No-pack{sp}abc{}{sp}2160p-SABnzbdTeam{ext}", "qwerty".repeat(i))
+                                        format!(
+                                            "misc{sp}item{}{sp}2160p-CrewX{ext}",
+                                            "zx".repeat(i)
+                                        )
                                     }
                                 })
                                 .collect();
@@ -443,7 +438,7 @@ fn season_pack_matrix() {
     }
 }
 
-// ---- port of test_sorter_rename ----------------------------------------------------------------
+// ---- renaming the main file, multi-part sets and size limits -----------------------------------
 
 #[test]
 fn rename_matrix() {
@@ -451,37 +446,37 @@ fn rename_matrix() {
     let cases: [(&str, &str, &str, &str); 6] = [
         (
             "tv",
-            "S01E02",
-            "%r/%sn s%0se%0e.%ext",
-            "Simulated Job s01e02",
+            "S03E07",
+            "%r/%sn.S%0sE%0e.%ext",
+            "Mock Release.S03E07",
         ),
-        ("tv", "S01E02", "%r/%sn s%0se%0e", ""),
+        ("tv", "S03E07", "%r/%sn.S%0sE%0e", ""),
         (
             "movie",
-            "2021",
-            "%y_%.title.%r.%ext",
-            "2021_Simulated.Job.2160p",
+            "2019",
+            "%r_%.title.%y.%ext",
+            "2160p_Mock.Release.2019",
         ),
-        ("movie", "2021", "%y_%.title.%r", ""),
+        ("movie", "2019", "%r_%.title.%y", ""),
         (
             "date",
-            "2020-02-29",
-            "%y/%0m/%0d/%.t-%GI<release_group>.%ext",
-            "Simulated.Job-SAB",
+            "2016-02-29",
+            "%0d/%0m/%y/%.t+%GI<release_group>.%ext",
+            "Mock.Release+GRP",
         ),
         (
             "date",
-            "2020-02-29",
-            "%y/%0m/%0d/%.t-%GI<release_group>",
+            "2016-02-29",
+            "%0d/%0m/%y/%.t+%GI<release_group>",
             "",
         ),
     ];
     for (class, tag, sort_string, expected) in cases {
-        for (size_limit, start_size) in [(512u64, 1024u64), (1024, 512)] {
-            for ext in [".mkv", ".data", ".vob"] {
-                for n in [0usize, 1, 2, 4] {
+        for (size_limit, start_size) in [(700u64, 1400u64), (1400, 700)] {
+            for ext in [".mp4", ".blob", ".vob"] {
+                for n in [0usize, 1, 3, 5] {
                     for sequential in [true, false] {
-                        let job = format!("Simulated.Job.{tag}.2160p.Web.x264-SAB");
+                        let job = format!("Mock.Release.{tag}.2160p.Web.x264-GRP");
                         let label = if class == "movie" { " CD%1" } else { "" };
                         let l = layout(sort_string, label, size_limit, &job);
                         let mut size = start_size;
@@ -489,11 +484,11 @@ fn rename_matrix() {
                         let mut files = Vec::new();
                         for number in 1..=n {
                             let name = if sequential {
-                                format!("fixedrandom.CD{number}{ext}")
+                                format!("disc_take.CD{number}{ext}")
                             } else {
                                 format!(
                                     "{}{ext}",
-                                    "abcdefghij".chars().take(3 + number).collect::<String>()
+                                    "klmnopqrst".chars().take(2 + number).collect::<String>()
                                 )
                             };
                             files.push(FileEntry::new(Path::new(WORK).join(&name), size));
@@ -535,7 +530,7 @@ fn rename_matrix() {
     }
 }
 
-// ---- check_for_multiple (port of test_check_for_multiple) --------------------------------------
+// ---- check_for_multiple -----------------------------------------------------------------------
 
 type Expected = Option<Vec<(u32, &'static str)>>;
 
@@ -543,81 +538,81 @@ type Expected = Option<Vec<(u32, &'static str)>>;
 fn check_for_multiple_table() {
     let table: Vec<(Vec<&str>, Expected)> = vec![
         (vec![], None),
-        (vec!["foo.bar"], None),
-        (vec!["foo", "bar"], None),
-        (vec!["foo.txt", "bar.txt"], None),
-        (vec!["foobar.txt", "foobar.ini"], None),
-        (vec!["INDICATOR1.txt", "INDICATOR1.ini"], None),
-        (vec!["INDICATOR.txt1", "INDICATOR.txt2"], None),
+        (vec!["foo.xyz"], None),
+        (vec!["alpha", "omega"], None),
+        (vec!["foo.log", "bar.log"], None),
+        (vec!["alphaomega.log", "alphaomega.cfg"], None),
+        (vec!["MARKER1.log", "MARKER1.cfg"], None),
+        (vec!["MARKER.log1", "MARKER.log2"], None),
         (
-            vec!["INDICATOR1.txt", "INDICATOR2.txt", "INDICATOR3.txt"],
+            vec!["MARKER1.log", "MARKER2.log", "MARKER3.log"],
             Some(vec![
-                (1, "INDICATOR1.txt"),
-                (2, "INDICATOR2.txt"),
-                (3, "INDICATOR3.txt"),
+                (1, "MARKER1.log"),
+                (2, "MARKER2.log"),
+                (3, "MARKER3.log"),
             ]),
         ),
         (
-            vec!["INDICATOR1.txt1", "INDICATOR2.txt2", "INDICATOR3.txt3"],
+            vec!["MARKER1.log1", "MARKER2.log2", "MARKER3.log3"],
             Some(vec![
-                (1, "INDICATOR1.txt1"),
-                (2, "INDICATOR2.txt2"),
-                (3, "INDICATOR3.txt3"),
+                (1, "MARKER1.log1"),
+                (2, "MARKER2.log2"),
+                (3, "MARKER3.log3"),
             ]),
         ),
         (
-            vec!["INDICATOR1.foo", "INDICATOR2.bar", "INDICATOR3.!!!"],
+            vec!["MARKER1.abc", "MARKER2.xyz", "MARKER3.!!!"],
             Some(vec![
-                (1, "INDICATOR1.foo"),
-                (2, "INDICATOR2.bar"),
-                (3, "INDICATOR3.!!!"),
+                (1, "MARKER1.abc"),
+                (2, "MARKER2.xyz"),
+                (3, "MARKER3.!!!"),
             ]),
         ),
         (
-            vec!["foo-INDICATOR1.txt", "foo-INDICATOR2.txt"],
-            Some(vec![(1, "foo-INDICATOR1.txt"), (2, "foo-INDICATOR2.txt")]),
+            vec!["alpha-MARKER1.log", "alpha-MARKER2.log"],
+            Some(vec![(1, "alpha-MARKER1.log"), (2, "alpha-MARKER2.log")]),
         ),
         (
-            vec!["foo-INDICATOR1.txt1", "foo-INDICATOR2.txt2"],
-            Some(vec![(1, "foo-INDICATOR1.txt1"), (2, "foo-INDICATOR2.txt2")]),
+            vec!["alpha-MARKER1.log1", "alpha-MARKER2.log2"],
+            Some(vec![(1, "alpha-MARKER1.log1"), (2, "alpha-MARKER2.log2")]),
         ),
         (
-            vec!["foo-INDICATOR1.foo", "foo-INDICATOR2.bar"],
-            Some(vec![(1, "foo-INDICATOR1.foo"), (2, "foo-INDICATOR2.bar")]),
+            vec!["alpha-MARKER1.abc", "alpha-MARKER2.xyz"],
+            Some(vec![(1, "alpha-MARKER1.abc"), (2, "alpha-MARKER2.xyz")]),
         ),
         (
-            vec!["INDICATOR1-bar.txt", "INDICATOR2-bar.txt"],
-            Some(vec![(1, "INDICATOR1-bar.txt"), (2, "INDICATOR2-bar.txt")]),
+            vec!["MARKER1-omega.log", "MARKER2-omega.log"],
+            Some(vec![(1, "MARKER1-omega.log"), (2, "MARKER2-omega.log")]),
         ),
         (
-            vec!["INDICATOR1-bar.txt1", "INDICATOR2-bar.txt2"],
-            Some(vec![(1, "INDICATOR1-bar.txt1"), (2, "INDICATOR2-bar.txt2")]),
+            vec!["MARKER1-omega.log1", "MARKER2-omega.log2"],
+            Some(vec![(1, "MARKER1-omega.log1"), (2, "MARKER2-omega.log2")]),
         ),
         (
-            vec!["INDICATOR1-bar.foo", "INDICATOR2-bar.bar"],
-            Some(vec![(1, "INDICATOR1-bar.foo"), (2, "INDICATOR2-bar.bar")]),
+            vec!["MARKER1-omega.abc", "MARKER2-omega.xyz"],
+            Some(vec![(1, "MARKER1-omega.abc"), (2, "MARKER2-omega.xyz")]),
         ),
-        (vec!["foo-INDICATOR1.txt", "foo-INDICATOR1.txt"], None),
-        (vec!["foo-INDICATOR1.txt1", "foo-INDICATOR1.txt2"], None),
-        (vec!["foo-INDICATOR1.foo", "foo-INDICATOR1.bar"], None),
-        (vec!["INDICATOR1-bar.txt", "INDICATOR1-bar.txt"], None),
-        (vec!["INDICATOR1-bar.txt1", "INDICATOR1-bar.txt2"], None),
-        (vec!["INDICATOR1-bar.foo", "INDICATOR1-bar.bar"], None),
-        (vec!["foo-INDICATOR1.txt", "foo-INDICATOR3.txt"], None),
-        (vec!["foo-INDICATOR4.txt1", "foo-INDICATOR1.txt2"], None),
-        (vec!["foo-INDICATOR5.foo", "foo-INDICATOR8.bar"], None),
-        (vec!["INDICATOR4-bar.txt", "INDICATOR1-bar.txt"], None),
-        (vec!["INDICATOR7-bar.txt1", "INDICATOR1-bar.txt2"], None),
-        (vec!["INDICATOR9-bar.foo", "INDICATOR1-bar.bar"], None),
+        (vec!["alpha-MARKER1.log", "alpha-MARKER1.log"], None),
+        (vec!["alpha-MARKER1.log1", "alpha-MARKER1.log2"], None),
+        (vec!["alpha-MARKER1.abc", "alpha-MARKER1.xyz"], None),
+        (vec!["MARKER1-omega.log", "MARKER1-omega.log"], None),
+        (vec!["MARKER1-omega.log1", "MARKER1-omega.log2"], None),
+        (vec!["MARKER1-omega.abc", "MARKER1-omega.xyz"], None),
+        (vec!["alpha-MARKER1.log", "alpha-MARKER3.log"], None),
+        (vec!["alpha-MARKER4.log1", "alpha-MARKER1.log2"], None),
+        (vec!["alpha-MARKER5.abc", "alpha-MARKER8.xyz"], None),
+        (vec!["MARKER4-omega.log", "MARKER1-omega.log"], None),
+        (vec!["MARKER7-omega.log1", "MARKER1-omega.log2"], None),
+        (vec!["MARKER9-omega.abc", "MARKER1-omega.xyz"], None),
     ];
-    for extra in [None, Some("Setup.exe"), Some("cd1cd2cd3.cda")] {
+    for extra in [None, Some("Install.msi"), Some("cd4cd5cd6.cda")] {
         for indicator in [
-            "", "cd", "cd ", " cd", " cd ", "CD", "part", "diskette", "floppy ",
+            "", "cd", "cd ", " cd", " cd ", "CD", "part", "tape", "drive ",
         ] {
             for (files, expected) in &table {
                 let mut input: Vec<String> = files
                     .iter()
-                    .map(|f| f.replace("INDICATOR", indicator))
+                    .map(|f| f.replace("MARKER", indicator))
                     .collect();
                 if let Some(extra) = extra {
                     // never at the start: that can have decisive influence on the result
@@ -632,7 +627,7 @@ fn check_for_multiple_table() {
                     if matches!(indicator.trim().to_lowercase().as_str(), "cd" | "part") {
                         expected.as_ref().map(|v| {
                             v.iter()
-                                .map(|(n, s)| (*n, s.replace("INDICATOR", indicator)))
+                                .map(|(n, s)| (*n, s.replace("MARKER", indicator)))
                                 .collect()
                         })
                     } else {

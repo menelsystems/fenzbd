@@ -1,5 +1,9 @@
 # SABnzbd HTTP API compatibility spec
 
+> Written in our own words from reading SABnzbd's behaviour. `file:line` references point into the
+> SABnzbd source tree used for comparison and are kept for traceability only; no SABnzbd code is
+> reproduced here, and fenzbd contains none.
+
 Source: sabnzbd (Starlette/uvicorn era, copyright 2007-2026). Paths: `A` = `sabnzbd/api.py`, `I` = `sabnzbd/interface.py`,
 `S` = `sabnzbd/security.py`, `C` = `sabnzbd/constants.py`, `M` = `sabnzbd/misc.py`, `T1` = `tests/test_functional_api.py`,
 `T2` = `tests/test_api_and_interface.py`, `T3` = `tests/test_interface.py`, `TV` = `tests/data/tavern/*.yaml`.

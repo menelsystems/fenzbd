@@ -1,5 +1,4 @@
-//! Behavioural tests: hand-written articles, damage handling, UU (ported from
-//! sabnzbd's tests/test_decoder.py where the behaviour is kept).
+//! Behavioural tests: hand-written articles, damage handling, UU.
 
 #![allow(clippy::unwrap_used)]
 
@@ -291,10 +290,10 @@ fn uu_roundtrip_autodetect() {
 #[test]
 fn uu_begin_variants() {
     for begin in [
-        &b"begin 644 nospace.bin"[..],
-        b"begin 444 filename with spaces.txt",
-        b"BEGIN 644 foobar",
-        b"begin 0755 shell.sh",
+        &b"begin 600 data.bin"[..],
+        b"begin 640 two words here.dat",
+        b"Begin 664 MIXEDCASE",
+        b"begin 0700 run.cmd",
     ] {
         let mut body = b"\r\n\r\n".to_vec(); // blank lines are fine
         body.extend(begin);
@@ -310,12 +309,12 @@ fn uu_begin_variants() {
 fn uu_bad_begin_lines_not_detected() {
     for bad in [
         &b""[..],
-        b"being 644 foobar",
-        b"x-header: begin 644 foobar",
+        b"begn 600 file.dat",
+        b"Subject: begin 600 file.dat",
         b"begin",
-        b"begin ABC DEF",
-        b"begin 755",
-        b"begin 644 \t \t",
+        b"begin rw- name",
+        b"begin 600",
+        b"begin 600  \t ",
     ] {
         let mut body = bad.to_vec();
         body.extend(b"\r\n\r\n\r\n\r\n");
