@@ -4,7 +4,7 @@ import { sab } from "./client";
 import type { Params } from "./client";
 import { keys } from "./queries";
 import { setApiKey } from "./runtime";
-import type { ConfigItem, Overview, Queue, QueueSlot, TestResult } from "./types";
+import type { ConfigItem, Queue, QueueSlot, TestResult } from "./types";
 import { toast } from "~/lib/toast-store";
 
 type Snapshot = [QueryKey, unknown][];
@@ -156,17 +156,8 @@ export function useGlobalPause() {
   return useMutation({
     mutationFn: (action: GlobalPause) =>
       action.kind === "pause_for" ? sab("config", { name: "set_pause", value: action.minutes }) : sab(action.kind),
-    onMutate: async (action) => {
-      await client.cancelQueries({ queryKey: keys.overview() });
-      const previous = client.getQueryData<Overview>(keys.overview());
-      client.setQueryData<Overview>(keys.overview(), (old) => old && { ...old, paused: action.kind !== "resume" });
-      return previous;
-    },
-    onError: (_error, _action, previous) => {
-      if (previous) {
-        client.setQueryData(keys.overview(), previous);
-      }
-    },
+    // No optimistic cache write: the 1s overview poll would overwrite it before the server
+    // applies the change. PauseControl holds the optimistic state with useOptimistic instead.
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: keys.overview() }),
