@@ -158,8 +158,9 @@ async fn pause_resume_and_force() {
         .unwrap();
     let reqs = h.round(0, 10, |_| Reply::Cancel).await;
     assert!(!reqs.is_empty());
-    let snap = h.snapshot_where(|s| s.slots.len() == 2).await;
-    assert_eq!(snap.slots[0].nzo_id, b, "force goes first");
+    // Force goes first (`snapshot_where` fails the test if that never shows up).
+    h.snapshot_where(|s| s.slots.len() == 2 && s.slots[0].nzo_id == b)
+        .await;
 
     // Paused job is skipped even after a global resume.
     h.engine
@@ -529,6 +530,50 @@ async fn connection_failures_and_files_api() {
             .unwrap()
             .is_none()
     );
+}
+
+/// Read-your-writes: once an add returns, the published snapshot already has the job. The
+/// URL grabber checks a placeholder in the snapshot right after creating it; with the
+/// snapshot lagging up to one tick it saw "no such job" and dropped every URL.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adds_are_in_the_snapshot_when_they_return() {
+    let h = Harness::start(|_| {}, vec![spec(0, 0)]).await;
+    for _ in 0..20 {
+        let id_url = h
+            .engine
+            .add_url_placeholder("http://x/y.nzb", AddOptions::default())
+            .await
+            .unwrap();
+        assert!(
+            h.engine
+                .snapshot()
+                .borrow()
+                .slots
+                .iter()
+                .any(|s| s.nzo_id == id_url),
+            "placeholder missing from the snapshot"
+        );
+        let id = h.add("ryw", &[FileSpec::new("a.bin", 100, 1000)]).await;
+        assert!(
+            h.engine
+                .snapshot()
+                .borrow()
+                .slots
+                .iter()
+                .any(|s| s.nzo_id == id),
+            "added job missing from the snapshot"
+        );
+        assert!(h.engine.fail_url(&id_url, "gone").await.unwrap());
+        assert!(
+            !h.engine
+                .snapshot()
+                .borrow()
+                .slots
+                .iter()
+                .any(|s| s.nzo_id == id_url),
+            "failed placeholder still in the snapshot"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
