@@ -28,7 +28,7 @@ export function Checkbox({
         onCheckedChange?.(next);
       }}
       aria-label={ariaLabel}
-      className="grid size-4 shrink-0 cursor-pointer place-items-center rounded-[4px] border border-line-strong bg-ground text-ground data-checked:border-primary data-checked:bg-primary data-indeterminate:border-primary data-indeterminate:bg-primary"
+      className="relative grid size-4 shrink-0 cursor-pointer after:absolute after:-inset-[5px] after:content-[''] place-items-center rounded-[4px] border border-line-strong bg-ground text-ground data-checked:border-primary data-checked:bg-primary data-indeterminate:border-primary data-indeterminate:bg-primary"
     >
       <Base.Indicator className="grid place-items-center">
         {indeterminate ? <span className="h-0.5 w-2 rounded-full bg-current" /> : <CheckIcon size={11} />}

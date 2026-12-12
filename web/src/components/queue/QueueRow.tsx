@@ -116,12 +116,12 @@ export function QueueRow({ slot, selected, onToggle, drag }: QueueRowProps) {
             onClick={() => {
               openPanel("details", slot);
             }}
-            className="mono cursor-pointer truncate text-left text-[13px] text-fg hover:underline"
+            className="mono cursor-pointer truncate text-left text-body text-fg hover:underline"
           >
             {slot.filename}
           </BaseButton>
         </Tooltip>
-        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-muted">
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-meta text-muted">
           <span className={statusClass(slot)}>{slot.status}</span>
           <span>{categoryLabel(slot.cat)}</span>
           {priority === "Normal" ? null : <span className="text-backup">{priority}</span>}
@@ -138,7 +138,7 @@ export function QueueRow({ slot, selected, onToggle, drag }: QueueRowProps) {
           label={`${slot.filename} progress`}
           color={paused ? "var(--color-backup)" : "var(--color-primary)"}
         />
-        <div className="mono flex justify-between gap-2 text-[11.5px] text-muted">
+        <div className="mono flex justify-between gap-2 text-caption text-muted">
           <span>
             {slot.size} · {slot.sizeleft} left
           </span>

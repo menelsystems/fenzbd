@@ -15,10 +15,10 @@ function fileProgress(file: JobFile): number {
 function FileTable({ nzoId }: { nzoId: string }) {
   const { data: files, isPending } = useQuery(filesQuery(nzoId));
   if (isPending) {
-    return <p className="m-0 text-[13px] text-muted">Loading</p>;
+    return <p className="m-0 text-body text-muted">Loading</p>;
   }
   if (!files || files.length === 0) {
-    return <p className="m-0 text-[13px] text-muted">Empty</p>;
+    return <p className="m-0 text-body text-muted">Empty</p>;
   }
   return (
     <Table label="Files" minWidth={520}>
@@ -33,8 +33,8 @@ function FileTable({ nzoId }: { nzoId: string }) {
       <tbody>
         {files.map((file) => (
           <tr key={file.nzf_id} className="group">
-            <Td className="mono text-[12px] [overflow-wrap:anywhere] text-fg">{file.filename}</Td>
-            <Td className="mono text-[12px]">{file.mb} MB</Td>
+            <Td className="mono text-meta [overflow-wrap:anywhere] text-fg">{file.filename}</Td>
+            <Td className="mono text-meta">{file.mb} MB</Td>
             <Td>
               <ProgressBar
                 value={fileProgress(file)}
@@ -42,7 +42,7 @@ function FileTable({ nzoId }: { nzoId: string }) {
                 color="var(--color-primary)"
               />
             </Td>
-            <Td className="text-[12px]">{file.set ? `${file.status} · ${file.set}` : file.status}</Td>
+            <Td className="text-meta">{file.set ? `${file.status} · ${file.set}` : file.status}</Td>
           </tr>
         ))}
       </tbody>
@@ -54,12 +54,12 @@ export function JobDrawer({ slot, onClose }: { slot: QueueSlot; onClose: () => v
   return (
     <Dialog title={slot.filename} drawer onClose={onClose}>
       <div className="flex flex-col gap-5">
-        <p className="m-0 text-[12.5px] text-muted">
+        <p className="m-0 text-meta text-muted">
           {[categoryLabel(slot.cat), slot.size, `${slot.percentage}%`, slot.status].join(" · ")}
         </p>
         <ArticleDetails nzoId={slot.nzo_id} />
         <section aria-label="Files" className="flex flex-col gap-3">
-          <h3 className="label m-0">Files</h3>
+          <h3 className="section-title m-0">Files</h3>
           <FileTable nzoId={slot.nzo_id} />
         </section>
       </div>

@@ -39,7 +39,7 @@ export function ArticleLegend({ map, colorOf }: { map: ArticleMap; colorOf: Colo
   return (
     <ul
       aria-label="Articles by state"
-      className="m-0 flex list-none flex-wrap gap-x-5.5 gap-y-2.5 p-0 text-[12.5px] text-muted"
+      className="m-0 flex list-none flex-wrap gap-x-5.5 gap-y-2.5 p-0 text-meta text-muted"
     >
       {entries(map, colorOf).map((entry) => (
         <li key={entry.key} className="inline-flex items-center gap-1.75">

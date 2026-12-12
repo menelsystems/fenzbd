@@ -3,7 +3,7 @@ import type { ReactNode, TdHTMLAttributes, ThHTMLAttributes } from "react";
 export function Table({ label, minWidth = 0, children }: { label: string; minWidth?: number; children: ReactNode }) {
   return (
     <div className="overflow-x-auto">
-      <table aria-label={label} className="w-full border-separate border-spacing-0 text-[13px]" style={{ minWidth }}>
+      <table aria-label={label} className="w-full border-separate border-spacing-0 text-body" style={{ minWidth }}>
         {children}
       </table>
     </div>
@@ -14,7 +14,7 @@ export function Th({ className = "", children, ...rest }: ThHTMLAttributes<HTMLT
   return (
     <th
       scope="col"
-      className={`border-b border-line-strong pr-4 pb-2.5 text-left text-[11px] font-medium tracking-[.08em] text-muted uppercase ${className}`}
+      className={`border-b border-line-strong pr-4 pb-2.5 text-left text-caption font-medium tracking-[.08em] text-muted uppercase ${className}`}
       {...rest}
     >
       {children}

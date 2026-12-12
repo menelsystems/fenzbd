@@ -10,7 +10,7 @@ describe(OverviewPage, () => {
     renderWithProviders(<OverviewPage />);
 
     await expect(screen.findByText("47.7")).resolves.toBeInTheDocument();
-    expect(screen.getByText("Current Job")).toBeInTheDocument();
+    expect(screen.getByText("Current job")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Saltmarsh.S01E04.1080p.WEB.h264-KESTREL" })).toBeInTheDocument();
     expect(screen.getByText("tv · 2.31 GB · 1,600 articles across 34 files · added 4 min ago")).toBeInTheDocument();
     expect(screen.getByText("74%")).toBeInTheDocument();
@@ -55,7 +55,7 @@ describe(OverviewPage, () => {
 
   it("uses no explanatory sentences", async () => {
     const { container } = renderWithProviders(<OverviewPage />);
-    await screen.findByText("Current Job");
+    await screen.findByText("Current job");
 
     // Labels and states only: nothing in the page reads as a sentence.
     expect(container.textContent).not.toMatch(/[a-z]\.\s+[A-Z]/u);

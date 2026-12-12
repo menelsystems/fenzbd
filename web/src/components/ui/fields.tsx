@@ -108,7 +108,7 @@ type CheckFieldProps = Omit<CheckboxProps, "aria-label"> & { label: string; clas
 export function CheckField({ label, className = "", name, value, checked, onCheckedChange }: CheckFieldProps) {
   return (
     // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- Base UI's Checkbox renders the control inside
-    <label className={`flex min-h-9 cursor-pointer items-center gap-2.5 text-[13px] ${className}`}>
+    <label className={`flex min-h-9 cursor-pointer items-center gap-2.5 text-body ${className}`}>
       <Checkbox name={name} value={value} checked={checked} onCheckedChange={onCheckedChange} />
       {label}
     </label>

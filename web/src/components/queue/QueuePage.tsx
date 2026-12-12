@@ -43,18 +43,20 @@ export function QueuePage() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="ml-3 flex">
-          <Checkbox
-            aria-label="Select all"
-            checked={allSelected}
-            indeterminate={selected.length > 0 && !allSelected}
-            onCheckedChange={(checked) => {
-              setPicked(checked ? new Set(queue.slots.map((slot) => slot.nzo_id)) : new Set());
-            }}
-          />
-        </span>
-        <h1 className="label m-0">Queue</h1>
-        <span className="mono text-[12px] text-muted">{queue.noofslots}</span>
+        {queue.slots.length > 0 ? (
+          <span className="ml-3 flex">
+            <Checkbox
+              aria-label="Select all"
+              checked={allSelected}
+              indeterminate={selected.length > 0 && !allSelected}
+              onCheckedChange={(checked) => {
+                setPicked(checked ? new Set(queue.slots.map((slot) => slot.nzo_id)) : new Set());
+              }}
+            />
+          </span>
+        ) : null}
+        <h1 className="heading m-0">Queue</h1>
+        <span className="mono text-meta text-muted">{queue.noofslots}</span>
         <span className="flex-1" />
         <SearchInput
           label="Search queue"
@@ -74,7 +76,7 @@ export function QueuePage() {
       ) : null}
       {queue.slots.length === 0 ? (
         <div className="panel flex flex-col items-center gap-3 py-16 text-center">
-          <p className="m-0 text-[13px] text-muted">Empty</p>
+          <p className="m-0 text-body text-muted">Empty</p>
           <Button
             size="sm"
             onClick={() => {

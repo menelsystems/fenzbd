@@ -30,7 +30,7 @@ export function DeleteJobsDialog({ names, onConfirm, onClose }: DeleteJobsDialog
         </>
       }
     >
-      <ul className="mono m-0 mb-4 flex max-h-48 list-none flex-col gap-1 overflow-auto p-0 text-[12.5px] text-dim">
+      <ul className="mono m-0 mb-4 flex max-h-48 list-none flex-col gap-1 overflow-auto p-0 text-meta text-dim">
         {names.map((name) => (
           <li key={name} className="truncate">
             {name}

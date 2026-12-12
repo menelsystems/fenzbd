@@ -20,9 +20,9 @@ export function Header() {
       <div className="mx-auto flex min-h-16 max-w-[1376px] flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3 sm:px-8">
         <Link to="/" className="flex items-center gap-2.5 text-fg" aria-label="fenzbd overview">
           <LogoIcon />
-          <span className="mono text-[15px] font-medium tracking-[-0.01em]">fenzbd</span>
+          <span className="mono text-title font-medium tracking-[-0.01em]">fenzbd</span>
         </Link>
-        <nav aria-label="Main" className="flex flex-wrap gap-1 text-[13.5px]">
+        <nav aria-label="Main" className="flex flex-wrap gap-1 text-body">
           {NAV.map((item) => (
             <Link
               key={item.to}

@@ -15,9 +15,9 @@ function RepairRow({ repair }: { repair: ArticleMap["repair"] }) {
         <div className="flex-1 bg-idle" />
       </div>
       {repair.missing_articles === 0 ? (
-        <span className="text-[12.5px] text-muted">None missing</span>
+        <span className="text-meta text-muted">None missing</span>
       ) : (
-        <span className="text-[12.5px] text-muted">
+        <span className="text-meta text-muted">
           <span className="mono text-fg">{formatCount(repair.missing_articles)}</span> missing ≈{" "}
           <span className="mono text-fg">{formatCount(needed)}</span> blocks
           {repair.volumes_postponed > 0 ? (
@@ -40,7 +40,7 @@ function ThenRow({ next }: { next: ArticleMap["next"] }) {
   return (
     <div className="flex flex-col gap-2">
       <span className="label">Then</span>
-      <span className="mono text-[12.5px] break-words text-dim">{steps.length > 0 ? steps.join(" → ") : "—"}</span>
+      <span className="mono text-meta break-words text-dim">{steps.length > 0 ? steps.join(" → ") : "—"}</span>
     </div>
   );
 }

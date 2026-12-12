@@ -9,8 +9,8 @@ const VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  md: "h-9 gap-2 px-3.5 text-[13px]",
-  sm: "h-8 gap-1.5 px-2.5 text-[12.5px]",
+  md: "h-9 gap-2 px-3.5 text-body",
+  sm: "h-8 gap-1.5 px-2.5 text-meta",
 };
 
 export const buttonClass = (variant: ButtonVariant = "default", size: ButtonSize = "md") =>

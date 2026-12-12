@@ -52,7 +52,7 @@ export function PauseControl() {
       >
         {paused ? <PlayIcon /> : <PauseIcon />}
         {paused ? "Resume" : "Pause"}
-        {paused && left !== null && left > 0 ? <span className="mono text-[12px]">{formatDuration(left)}</span> : null}
+        {paused && left !== null && left > 0 ? <span className="mono text-meta">{formatDuration(left)}</span> : null}
       </Button>
       <Menu
         label="Pause for"

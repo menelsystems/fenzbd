@@ -56,7 +56,7 @@ export function AddNzbProvider({ children }: { children: ReactNode }) {
           onDrop={onDrop}
           className="fixed inset-0 z-40 grid place-items-center bg-ground/80 p-6"
         >
-          <div className="pointer-events-none rounded-xl border-2 border-dashed border-primary px-10 py-8 text-[15px] text-fg">
+          <div className="pointer-events-none rounded-xl border-2 border-dashed border-primary px-10 py-8 text-title text-fg">
             Drop NZB
           </div>
         </div>

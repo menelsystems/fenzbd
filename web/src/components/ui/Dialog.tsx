@@ -33,7 +33,7 @@ export function Dialog({ title, onClose, children, footer, wide = false, drawer 
         <Base.Backdrop className="fixed inset-0 bg-black/60" />
         <Base.Popup className={`fixed flex flex-col border border-line bg-surface text-fg ${shape}`}>
           <div className="flex items-center gap-3 border-b border-line px-5 py-4">
-            <Base.Title className="m-0 min-w-0 flex-1 truncate text-[15px] font-medium">{title}</Base.Title>
+            <Base.Title className="m-0 min-w-0 flex-1 truncate text-title font-medium">{title}</Base.Title>
             <Base.Close
               aria-label="Close"
               className="grid size-8 cursor-pointer place-items-center rounded-md text-muted hover:bg-hover hover:text-fg"
