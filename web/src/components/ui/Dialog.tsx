@@ -34,6 +34,10 @@ function openModal(node: HTMLDialogElement | null): (() => void) | undefined {
 /**
  * Native modal `<dialog>`: focus trapping, Escape and the backdrop come from the browser.
  * Mount it to open it; unmount it (via `onClose`) to close it.
+ *
+ * StrictMode detaches and reattaches refs once on mount, so `openModal` closes and reopens the
+ * dialog. The browser queues that `close` event, which arrives after the dialog is open again:
+ * only a close that leaves the dialog closed counts.
  */
 export function Dialog({ title, onClose, children, footer, wide = false, drawer = false }: DialogProps) {
   const titleId = useId();
@@ -48,7 +52,11 @@ export function Dialog({ title, onClose, children, footer, wide = false, drawer 
     <dialog
       ref={openModal}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onClose={(event) => {
+        if (!event.currentTarget.open) {
+          onClose();
+        }
+      }}
       className={`flex-col border border-line bg-surface p-0 text-fg backdrop:bg-black/60 open:flex ${shape}`}
     >
       <div className="flex items-center gap-3 border-b border-line px-5 py-4">
