@@ -22,7 +22,8 @@ use crate::options::{ExtractOptions, Progress};
 /// Environment variable naming the `unrar` binary.
 pub const UNRAR_ENV: &str = "FENZBD_UNRAR";
 
-/// Locate `unrar`: `FENZBD_UNRAR` first, then `PATH`.
+/// Locate `unrar`: `FENZBD_UNRAR` first, then next to the running executable (the release
+/// archives ship it there), then `PATH`.
 ///
 /// A set but non-existent `FENZBD_UNRAR` yields `None` rather than falling back, so a
 /// misconfiguration is visible.
@@ -32,9 +33,15 @@ pub fn find_unrar() -> Option<PathBuf> {
         return p.is_file().then_some(p);
     }
     let exe = format!("unrar{}", std::env::consts::EXE_SUFFIX);
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|d| d.join(&exe))
-        .find(|c| c.is_file())
+    let sibling = std::env::current_exe()
+        .ok()
+        .and_then(|e| Some(e.parent()?.join(&exe)))
+        .filter(|p| p.is_file());
+    sibling.or_else(|| {
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .map(|d| d.join(&exe))
+            .find(|c| c.is_file())
+    })
 }
 
 /// One interesting line of `unrar` output.

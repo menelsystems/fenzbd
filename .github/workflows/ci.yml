@@ -25,10 +25,17 @@ jobs:
       - run: cargo fmt --all --check
 
   clippy:
-    name: clippy
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    name: clippy (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [blacksmith-4vcpu-ubuntu-2604, macos-latest, windows-latest]
     steps:
       - uses: useblacksmith/checkout@v1
+        if: runner.os == 'Linux'
+      - uses: actions/checkout@v6
+        if: runner.os != 'Linux'
       - name: Install toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -70,9 +77,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [blacksmith-4vcpu-ubuntu-2604]
+        os: [blacksmith-4vcpu-ubuntu-2604, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: useblacksmith/checkout@v1
+        if: runner.os == 'Linux'
+      - uses: actions/checkout@v6
+        if: runner.os != 'Linux'
       - name: Install toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -81,15 +94,30 @@ jobs:
         with:
           name: web-dist
           path: web/dist/client
-      - name: Install unrar
+      - name: Install unrar (apt)
+        if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -yq unrar
+      # macOS and Windows build the same pinned RARLAB source the release archives bundle.
+      - name: Cache unrar
+        if: runner.os != 'Linux'
+        id: unrar-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/unrar
+          key: unrar-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'scripts/build-unrar.sh') }}
+      - name: Build unrar
+        if: runner.os != 'Linux' && steps.unrar-cache.outputs.cache-hit != 'true'
+        run: scripts/build-unrar.sh "$RUNNER_TEMP/unrar"
+      - name: Put unrar on PATH
+        if: runner.os != 'Linux'
+        run: echo "$RUNNER_TEMP/unrar" >> "$GITHUB_PATH"
       - name: RAR tests must run in CI
         run: |
           if [ -n "${FENZBD_SKIP_UNRAR_TESTS:-}" ]; then
             echo "FENZBD_SKIP_UNRAR_TESTS is set; RAR end-to-end tests would be skipped" >&2
             exit 1
           fi
-          unrar | head -1
+          unrar | sed -n 1,2p
       - run: cargo test --workspace -- --nocapture 2>&1 | tee test.log
         shell: bash -o pipefail {0}
       - name: No skipped tests

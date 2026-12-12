@@ -1,0 +1,3 @@
+# Never rewrite line endings: test fixtures (NZB, yEnc, NNTP transcripts, ini) are byte-exact,
+# and Windows checkouts would otherwise turn LF into CRLF.
+* -text
