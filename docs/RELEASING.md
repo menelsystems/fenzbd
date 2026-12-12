@@ -11,6 +11,10 @@ Release is **published** (no manual dispatch, no push trigger).
    `gh release create vX.Y.Z --target main --generate-notes` (add `--prerelease` for `-rc.N`).
 3. The workflow then:
    - checks that the tag equals the workspace version;
+   - builds the web UI once and, from it, native macOS (aarch64, x86_64; deployment target 11.0)
+     and Windows (x86_64, static CRT) binaries, each with `unrar` built by
+     `scripts/build-unrar.sh` from the same pinned source. Nothing is pushed unless all of these
+     build;
    - builds the web UI inside the Dockerfile (`web/dist/client`, embedded by `fenzbd-api`'s build.rs)
      (`pnpm -C web install --frozen-lockfile && pnpm -C web build`);
    - cross-compiles static musl binaries (x86_64, aarch64) and the multi-arch image, with no
@@ -19,11 +23,14 @@ Release is **published** (no manual dispatch, no push trigger).
      (stable only) and `sha-<short>`, with BuildKit provenance (`mode=max`) and an SBOM;
    - creates GitHub build-provenance and SBOM attestations for the image digest, and signs the
      digest with cosign (keyless, Sigstore);
-   - uploads `fenzbd-vX.Y.Z-linux-{x86_64,aarch64}-musl.tar.gz` and `SHA256SUMS` to the Release
-     and attests the tarballs;
+   - uploads `fenzbd-vX.Y.Z-linux-{x86_64,aarch64}-musl.tar.gz`,
+     `fenzbd-vX.Y.Z-macos-{aarch64,x86_64}.tar.gz`, `fenzbd-vX.Y.Z-windows-x86_64.zip` and
+     `SHA256SUMS` to the Release and attests every archive;
    - a second job pulls the image by digest and runs the verification commands below.
 
-The tarballs contain `fenzbd`, a static `unrar`, and the README. The image's `unrar` is built from
+The archives contain `fenzbd`, `unrar`, the README and the licences (Linux: README only if the
+licences are missing). The macOS and Windows binaries are not code-signed or notarized: that needs
+an Apple Developer ID and a Windows signing certificate, which the project does not have. The image's `unrar` is built from
 RARLAB's freeware source (`unrarsrc-7.3.2`, SHA-256 pinned in the Dockerfile). RARLAB's licence
 allows free redistribution of the `unrar` binary; it does not allow using the source to recreate
 the RAR compression algorithm. fenzbd only extracts.

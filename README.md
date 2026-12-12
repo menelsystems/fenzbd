@@ -42,6 +42,24 @@ Known gaps are listed in [`docs/DECISIONS.md`](docs/DECISIONS.md): for example n
 
 ## Install
 
+Runs on Linux, macOS and Windows.
+
+### Prebuilt binaries
+
+Each [GitHub Release](https://github.com/menelsystems/fenzbd/releases) has archives for:
+
+| platform | archive |
+|---|---|
+| Linux x86_64 / aarch64 (static, musl) | `fenzbd-<tag>-linux-{x86_64,aarch64}-musl.tar.gz` |
+| macOS Apple silicon / Intel (11+) | `fenzbd-<tag>-macos-{aarch64,x86_64}.tar.gz` |
+| Windows x86_64 | `fenzbd-<tag>-windows-x86_64.zip` |
+
+Each contains `fenzbd`, `unrar` (built from RARLAB's freeware source) and the licences. Keep `unrar` next to `fenzbd`; it is found there automatically. `SHA256SUMS` and build attestations come with every release (`gh attestation verify <archive> --repo menelsystems/fenzbd`).
+
+The binaries are not code-signed. On macOS, a browser download is quarantined; clear it with `xattr -d com.apple.quarantine fenzbd unrar`. On Windows, SmartScreen may ask for confirmation on first run.
+
+### From source
+
 Requires a recent stable Rust toolchain (see `rust-toolchain.toml`).
 
 ```sh
@@ -49,7 +67,7 @@ cargo install --path crates/fenzbd      # installs `fenzbd`
 # or: cargo build --release -p fenzbd   # binary in target/release/fenzbd
 ```
 
-Runtime requirement: `unrar` on `PATH` (or `FENZBD_UNRAR`) for RAR archives. Everything else (par2, 7z, zip) is built in.
+Runtime requirement: `unrar` for RAR archives, found through `FENZBD_UNRAR`, next to the `fenzbd` executable, or on `PATH`. Everything else (par2, 7z, zip) is built in.
 
 ## Run
 
@@ -216,7 +234,7 @@ Read [`CONVENTIONS.md`](CONVENTIONS.md) before contributing.
 
 fenzbd reimplements the behaviour and the HTTP API of [SABnzbd](https://sabnzbd.org), so that tools built for SABnzbd work with it unchanged. It is an independent implementation: no SABnzbd code is included. See [`docs/LICENSE-AUDIT.md`](docs/LICENSE-AUDIT.md) for how that was checked.
 
-`unrar` is run as an external program when present; it is not linked or distributed.
+`unrar` is run as an external program; it is not linked. The release archives and the image bundle RARLAB's freeware `unrar`, whose licence allows free redistribution.
 
 ## License
 
