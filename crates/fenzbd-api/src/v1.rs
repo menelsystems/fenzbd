@@ -1,8 +1,8 @@
 //! Request and response types of the native API (`<url_base>/api/v1`, see
 //! `docs/design/api.md`).
 //!
-//! Every type derives [`utoipa::ToSchema`]; the routes in [`crate::rest`] put them in the
-//! OpenAPI document that the web client is generated from. Bytes are integers, speeds bytes
+//! Every type derives [`utoipa::ToSchema`]; the native API routes put them in the
+//! OpenAPI document ([`crate::openapi`]) that the web client is generated from. Bytes are integers, speeds bytes
 //! per second, times Unix milliseconds, durations integer seconds.
 
 use fenzbd_core::Priority;
