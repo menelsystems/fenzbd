@@ -59,7 +59,17 @@
   --color-missing: #f2705e;
   --color-bad: #f2a898;
   --color-flight: #2b4a6e;
+  --color-flight-line: #34506e;
   --color-idle: #3a4148;
+
+  /* Type scale: every size in the app is one of these. */
+  --text-caption: 11.5px;
+  --text-meta: 12.5px;
+  --text-body: 13px;
+  --text-title: 15px;
+  --text-heading: 18px;
+  --text-stat: 22px;
+  --text-display: 56px;
 
   --font-sans: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
@@ -100,16 +110,41 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Small caps label for data (stat names, lane headers). Not for headings. */
 @utility label {
-  font-size: 11px;
+  font-size: var(--text-caption);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--color-muted);
   font-weight: 500;
 }
 
+/* A page's title. */
+@utility heading {
+  font-size: var(--text-heading);
+  font-weight: 500;
+  color: var(--color-fg);
+}
+
+/* A panel's or section's title. */
+@utility section-title {
+  font-size: var(--text-body);
+  font-weight: 500;
+  color: var(--color-dim);
+}
+
 @utility panel {
   background: var(--color-surface);
   border: 1px solid var(--color-line);
   border-radius: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

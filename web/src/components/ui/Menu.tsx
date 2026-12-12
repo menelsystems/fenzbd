@@ -100,12 +100,12 @@ export function Menu({ label, trigger, items, triggerClassName, align = "start",
         <Base.Positioner align={align} sideOffset={4} className="z-50 outline-none">
           <Base.Popup
             aria-label={label}
-            className="flex max-h-(--available-height) min-w-44 flex-col overflow-y-auto rounded-lg border border-line-strong bg-raised p-1 text-[13px] text-fg shadow-xl shadow-black/40 outline-none"
+            className="flex max-h-(--available-height) min-w-44 flex-col overflow-y-auto rounded-lg border border-line-strong bg-raised p-1 text-body text-fg shadow-xl shadow-black/40 outline-none"
           >
             {sections(items).map((section) => (
               <Base.Group key={section.heading ?? ""}>
                 {section.heading === undefined ? null : (
-                  <Base.GroupLabel className="px-2.5 pt-2 pb-1 text-[11px] font-medium tracking-[.08em] text-muted uppercase">
+                  <Base.GroupLabel className="px-2.5 pt-2 pb-1 text-caption font-medium tracking-[.08em] text-muted uppercase">
                     {section.heading}
                   </Base.GroupLabel>
                 )}

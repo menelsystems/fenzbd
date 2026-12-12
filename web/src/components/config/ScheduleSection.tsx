@@ -52,16 +52,16 @@ export function ScheduleSection() {
 
   return (
     <section aria-label="Scheduling" className="flex flex-col gap-3">
-      <h2 className="label m-0">Scheduling</h2>
+      <h2 className="section-title m-0">Scheduling</h2>
       {lines.length === 0 ? (
-        <p className="panel m-0 py-10 text-center text-[13px] text-muted">Empty</p>
+        <p className="panel m-0 py-10 text-center text-body text-muted">Empty</p>
       ) : (
         <ul className="panel m-0 list-none p-0">
           {lines.map((line) => {
             const schedule = parseSchedule(line);
             return (
               <li key={line} className="flex items-center gap-4 border-b border-line px-5 py-3 last:border-b-0">
-                <span className={`mono flex-1 text-[13px] ${schedule?.enabled === false ? "text-muted" : ""}`}>
+                <span className={`mono flex-1 text-body ${schedule?.enabled === false ? "text-muted" : ""}`}>
                   {schedule ? describeSchedule(schedule) : line}
                 </span>
                 <Button

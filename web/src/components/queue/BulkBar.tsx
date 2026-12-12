@@ -24,7 +24,7 @@ export function BulkBar({ selected, onClear }: BulkBarProps) {
       aria-label="Selected jobs"
       className="flex flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-raised px-3 py-2"
     >
-      <span className="mono mr-2 text-[12.5px]">{selected.length} selected</span>
+      <span className="mono mr-2 text-meta">{selected.length} selected</span>
       <Toolbar.Button
         className={buttonClass("default", "sm")}
         onClick={() => {

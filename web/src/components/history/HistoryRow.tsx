@@ -18,8 +18,8 @@ function Details({ slot }: { slot: HistorySlot }) {
   const failed = slot.status === "Failed";
   return (
     <div className="flex flex-col gap-4 px-4 pt-1 pb-4 sm:pl-11">
-      {slot.fail_message ? <p className="m-0 text-[12.5px] text-bad">{slot.fail_message}</p> : null}
-      <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-1.5 text-[12.5px]">
+      {slot.fail_message ? <p className="m-0 text-meta text-bad">{slot.fail_message}</p> : null}
+      <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-1.5 text-meta">
         <dt className="text-muted">Location</dt>
         <dd className="mono m-0 [overflow-wrap:anywhere]">{slot.storage || slot.path || "—"}</dd>
         <dt className="text-muted">Download</dt>
@@ -91,16 +91,16 @@ export function HistoryRow({ slot }: { slot: HistorySlot }) {
           <ChevronIcon />
         </span>
         <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="mono truncate text-[13px] text-fg">{slot.name}</span>
-          <span className="truncate text-[12px] text-muted">
+          <span className="mono truncate text-body text-fg">{slot.name}</span>
+          <span className="truncate text-meta text-muted">
             {[categoryLabel(slot.category), slot.status === "Failed" ? slot.fail_message : slot.action_line]
               .filter(Boolean)
               .join(" · ")}
           </span>
         </span>
-        <span className={`text-[12.5px] ${statusClass(slot.status)}`}>{slot.status}</span>
-        <span className="mono hidden text-[12.5px] text-dim sm:block">{slot.size}</span>
-        <span className="mono hidden text-right text-[12px] text-muted sm:block">
+        <span className={`text-meta ${statusClass(slot.status)}`}>{slot.status}</span>
+        <span className="mono hidden text-meta text-dim sm:block">{slot.size}</span>
+        <span className="mono hidden text-right text-meta text-muted sm:block">
           {slot.completed ? formatDateTime(slot.completed * 1000) : "—"}
         </span>
       </BaseButton>

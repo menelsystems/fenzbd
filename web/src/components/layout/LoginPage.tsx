@@ -11,10 +11,10 @@ export function LoginPage() {
       <form method="post" action={`${base}/login`} className="panel flex w-[min(360px,100%)] flex-col gap-4 p-6">
         <h1 className="m-0 flex items-center gap-2.5 text-fg">
           <LogoIcon />
-          <span className="mono text-[15px] font-medium">fenzbd</span>
+          <span className="mono text-title font-medium">fenzbd</span>
         </h1>
         {message ? (
-          <p role="alert" className="m-0 text-[12.5px] text-bad">
+          <p role="alert" className="m-0 text-meta text-bad">
             {message}
           </p>
         ) : null}

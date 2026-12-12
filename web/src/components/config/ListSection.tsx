@@ -54,7 +54,7 @@ export function ListSection({
   return (
     <section aria-label={title} className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
-        <h2 className="label m-0">{title}</h2>
+        <h2 className="section-title m-0">{title}</h2>
         <span className="flex-1" />
         <Button
           size="sm"
@@ -66,7 +66,7 @@ export function ListSection({
         </Button>
       </div>
       {items === null ? <QueryState error={error} onRetry={refetch} /> : null}
-      {items?.length === 0 ? <p className="panel m-0 py-10 text-center text-[13px] text-muted">Empty</p> : null}
+      {items?.length === 0 ? <p className="panel m-0 py-10 text-center text-body text-muted">Empty</p> : null}
       {items && items.length > 0 ? (
         <ul className="panel m-0 list-none p-0">
           {items.map((item) => {
@@ -78,7 +78,7 @@ export function ListSection({
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="font-medium">{label(item)}</span>
-                  <span className="mono truncate text-[12px] text-muted">{summary(item)}</span>
+                  <span className="mono truncate text-meta text-muted">{summary(item)}</span>
                   {extra?.(item)}
                 </div>
                 <Button

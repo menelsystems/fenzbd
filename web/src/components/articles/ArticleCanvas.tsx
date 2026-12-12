@@ -166,7 +166,7 @@ export function ArticleCanvas({ map, colorOf }: ArticleCanvasProps) {
           />
           <div
             aria-hidden="true"
-            className="mono pointer-events-none absolute z-10 rounded border border-line-strong bg-raised px-2 py-1 text-[11.5px] whitespace-nowrap text-fg shadow-lg shadow-black/40"
+            className="mono pointer-events-none absolute z-10 rounded border border-line-strong bg-raised px-2 py-1 text-caption whitespace-nowrap text-fg shadow-lg shadow-black/40"
             style={{
               left: Math.min(origin.x + TOOLTIP_OFFSET * 2, Math.max(0, width - TOOLTIP_WIDTH)),
               top: origin.y + layout.cell + TOOLTIP_OFFSET,

@@ -23,7 +23,7 @@ export function ConfirmDialog({ title, detail, action, onConfirm, onClose }: Con
         </>
       }
     >
-      {detail ? <p className="mono m-0 text-[12.5px] [overflow-wrap:anywhere] text-dim">{detail}</p> : null}
+      {detail ? <p className="mono m-0 text-meta [overflow-wrap:anywhere] text-dim">{detail}</p> : null}
     </Dialog>
   );
 }

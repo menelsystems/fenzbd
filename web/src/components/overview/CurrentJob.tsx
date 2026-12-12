@@ -1,3 +1,5 @@
+import { Button } from "~/components/ui/Button";
+import { useAddNzbDialog } from "~/components/layout/add-context";
 import type { CurrentJob as CurrentJobData } from "~/api/types";
 import { ArticleDetails } from "~/components/articles/ArticleDetails";
 import { ProgressBar } from "~/components/ui/ProgressBar";
@@ -20,13 +22,19 @@ function subtitle(job: CurrentJobData, now: number): string {
 }
 
 export function CurrentJob({ job, progress, now }: CurrentJobProps) {
+  const { openAdd } = useAddNzbDialog();
   if (!job) {
     return (
       <section aria-labelledby="h-job" className="panel flex min-w-0 flex-[999_1_560px] flex-col gap-2 p-5">
-        <h2 id="h-job" className="label m-0">
-          Current Job
+        <h2 id="h-job" className="section-title m-0">
+          Current job
         </h2>
-        <p className="m-0 text-[13px] text-muted">Empty</p>
+        <div className="flex items-center gap-3">
+          <p className="m-0 text-body text-muted">Empty</p>
+          <Button size="sm" onClick={() => openAdd()}>
+            Add NZB
+          </Button>
+        </div>
       </section>
     );
   }
@@ -36,16 +44,16 @@ export function CurrentJob({ job, progress, now }: CurrentJobProps) {
     <section aria-labelledby="h-job" className="panel flex min-w-0 flex-[999_1_560px] flex-col gap-4.5 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <span className="label">Current Job</span>
-          <h2 id="h-job" className="mono m-0 text-[16px] font-medium [overflow-wrap:anywhere]">
+          <span className="section-title">Current job</span>
+          <h2 id="h-job" className="mono m-0 text-title font-medium [overflow-wrap:anywhere]">
             {job.name}
           </h2>
-          <span className="text-[12.5px] text-muted">{subtitle(job, now)}</span>
+          <span className="text-meta text-muted">{subtitle(job, now)}</span>
         </div>
         <div className="mono flex flex-col gap-0.5 text-right">
-          <span className="text-[22px]">{Math.floor(fraction * 100)}%</span>
+          <span className="text-stat">{Math.floor(fraction * 100)}%</span>
           {hasArticles ? (
-            <span className="text-[12px] text-muted">
+            <span className="text-meta text-muted">
               {formatCount(job.articles_done)} / {formatCount(job.article_count)}
             </span>
           ) : null}

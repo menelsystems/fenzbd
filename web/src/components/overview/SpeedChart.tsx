@@ -21,7 +21,7 @@ export function SpeedChart({ history, colorOf }: SpeedChartProps) {
   const minutes = Math.round((history.interval_ms * (WINDOW_SAMPLES - 1)) / MINUTE_MS);
   return (
     <section aria-label="Speed" className="panel flex flex-col gap-2 px-5 pt-4.5 pb-3">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] text-muted">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-meta text-muted">
         <span>MB/s · {minutes} min</span>
         <span className="flex-1" />
         {history.servers.map((server, index) => (
@@ -33,7 +33,7 @@ export function SpeedChart({ history, colorOf }: SpeedChartProps) {
       </div>
       <div className="grid grid-cols-[44px_minmax(0,1fr)] gap-2">
         <div
-          className="mono flex h-40 flex-col justify-between py-0.5 text-right text-[11px] text-muted"
+          className="mono flex h-40 flex-col justify-between py-0.5 text-right text-caption text-muted"
           aria-hidden="true"
         >
           {ticks.map((tick) => (
@@ -68,7 +68,7 @@ export function SpeedChart({ history, colorOf }: SpeedChartProps) {
           />
         </svg>
       </div>
-      <div className="mono flex justify-between pl-[52px] text-[11px] text-muted" aria-hidden="true">
+      <div className="mono flex justify-between pl-[52px] text-caption text-muted" aria-hidden="true">
         <span>−{minutes}m</span>
         <span>−{Math.round(minutes / 2)}m</span>
         <span>now</span>

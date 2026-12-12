@@ -8,9 +8,9 @@ export function ConfigLayout() {
     <div className="flex flex-col gap-6 md:flex-row md:items-start">
       <nav
         aria-label="Config"
-        className="flex shrink-0 flex-row flex-wrap gap-1 text-[13.5px] md:sticky md:top-4 md:w-44 md:flex-col"
+        className="flex shrink-0 flex-row flex-wrap gap-1 text-body md:sticky md:top-4 md:w-44 md:flex-col"
       >
-        <h1 className="label m-0 mb-2 w-full px-3">Config</h1>
+        <h1 className="heading m-0 mb-2 w-full px-3">Config</h1>
         {SECTIONS.map((section) => (
           <Link
             key={section.id}

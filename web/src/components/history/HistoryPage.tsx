@@ -29,8 +29,8 @@ export function HistoryPage() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="label m-0">History</h1>
-        {history ? <span className="mono text-[12px] text-muted">{history.noofslots}</span> : null}
+        <h1 className="heading m-0">History</h1>
+        {history ? <span className="mono text-meta text-muted">{history.noofslots}</span> : null}
         <span className="flex-1" />
         <ToggleGroup
           aria-label="Status"
@@ -48,7 +48,7 @@ export function HistoryPage() {
             <Toggle
               key={option.label}
               value={option.label}
-              className="cursor-pointer rounded px-3 py-1.5 text-[12.5px] text-muted hover:text-fg data-pressed:bg-raised data-pressed:text-fg"
+              className="cursor-pointer rounded px-3 py-1.5 text-meta text-muted hover:text-fg data-pressed:bg-raised data-pressed:text-fg"
             >
               {option.label}
             </Toggle>
@@ -72,7 +72,7 @@ export function HistoryPage() {
       {history ? (
         <>
           {history.slots.length === 0 ? (
-            <p className="panel m-0 py-16 text-center text-[13px] text-muted">Empty</p>
+            <p className="panel m-0 py-16 text-center text-body text-muted">Empty</p>
           ) : (
             <ul aria-label="History" className="panel m-0 list-none overflow-hidden p-0">
               {history.slots.map((slot) => (

@@ -8,7 +8,7 @@ import { catsQuery } from "~/api/queries";
 import { Button } from "~/components/ui/Button";
 import { Dialog } from "~/components/ui/Dialog";
 import { SelectField, TextField } from "~/components/ui/fields";
-import { inputClass } from "~/components/ui/styles";
+import { inputClass, labelClass } from "~/components/ui/styles";
 import { formatBytes } from "~/lib/format";
 import { PP_OPTIONS, PRIORITY_OPTIONS, categoryOptions } from "~/lib/options";
 
@@ -76,14 +76,14 @@ export function AddNzbDialog({ initialFiles, onClose }: { initialFiles: File[]; 
               <Tabs.Tab
                 key={option}
                 value={option}
-                className="cursor-pointer rounded px-3 py-1.5 text-[13px] text-muted hover:text-fg data-active:bg-raised data-active:text-fg"
+                className="cursor-pointer rounded px-3 py-1.5 text-body text-muted hover:text-fg data-active:bg-raised data-active:text-fg"
               >
                 {option === "file" ? "File" : "URL"}
               </Tabs.Tab>
             ))}
           </Tabs.List>
           <Tabs.Panel value="file" className="flex flex-col gap-1.5">
-            <label htmlFor={fileId} className="label">
+            <label htmlFor={fileId} className={labelClass}>
               NZB files
             </label>
             <input
@@ -97,7 +97,7 @@ export function AddNzbDialog({ initialFiles, onClose }: { initialFiles: File[]; 
               className={`${inputClass} py-1.5 file:mr-3 file:rounded file:border-0 file:bg-raised file:px-2 file:text-fg`}
             />
             {files.length > 0 ? (
-              <ul className="mono flex flex-col gap-1 text-[12px] text-dim" aria-label="Selected files">
+              <ul className="mono flex flex-col gap-1 text-meta text-dim" aria-label="Selected files">
                 {files.map((file) => (
                   <li key={`${file.name}-${file.size}-${file.lastModified}`} className="flex gap-3">
                     <span className="min-w-0 flex-1 truncate">{file.name}</span>

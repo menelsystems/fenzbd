@@ -44,15 +44,15 @@ export function ServerRow({ server, color, now, onRetry, retrying }: ServerRowPr
           style={{ background: live ? color : IDLE_KEY }}
         />
         <span className="min-w-0 truncate font-medium">{server.display_name}</span>
-        <span className="mono text-[11.5px] whitespace-nowrap text-muted">{serverRole(server)}</span>
+        <span className="mono text-caption whitespace-nowrap text-muted">{serverRole(server)}</span>
         <span className="flex-1" />
-        <span className={`mono text-[13px] whitespace-nowrap ${live ? "" : "text-muted"}`}>
+        <span className={`mono text-body whitespace-nowrap ${live ? "" : "text-muted"}`}>
           {live ? formatSpeed(server.bps) : server.state}
         </span>
       </div>
       {penalised ? (
         <>
-          <div className="text-[12.5px] text-bad">{penaltyText(server, now)}</div>
+          <div className="text-meta text-bad">{penaltyText(server, now)}</div>
           <div>
             <Button
               size="sm"
@@ -68,7 +68,7 @@ export function ServerRow({ server, color, now, onRetry, retrying }: ServerRowPr
       ) : (
         <>
           <Pips busy={server.connections_busy} total={server.connections_total} color={color} />
-          <div className="mono flex flex-wrap gap-x-4.5 gap-y-1 text-[11.5px] text-muted">
+          <div className="mono flex flex-wrap gap-x-4.5 gap-y-1 text-caption text-muted">
             <span>
               {server.connections_busy}/{server.connections_total} conns
             </span>

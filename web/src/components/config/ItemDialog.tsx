@@ -20,9 +20,7 @@ type ItemDialogProps = {
 };
 
 function TestLine({ result }: { result: TestResult }) {
-  return (
-    <output className={`mt-4 block text-[12.5px] ${result.result ? "text-fg" : "text-bad"}`}>{result.message}</output>
-  );
+  return <output className={`mt-4 block text-meta ${result.result ? "text-fg" : "text-bad"}`}>{result.message}</output>;
 }
 
 /** Add/edit dialog for one item of a list section (servers, categories, rss, sorters). */

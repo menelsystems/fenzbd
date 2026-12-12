@@ -9,11 +9,11 @@ export function ServersPanel({ servers, colorOf, now }: ServersPanelProps) {
   const unblock = useUnblockServer();
   return (
     <section aria-labelledby="h-srv" className="panel flex min-w-0 flex-[1_1_340px] flex-col gap-1 p-5">
-      <h2 id="h-srv" className="label m-0 mb-2">
+      <h2 id="h-srv" className="section-title m-0 mb-2">
         Servers
       </h2>
       {servers.length === 0 ? (
-        <p className="m-0 text-[13px] text-muted">Empty</p>
+        <p className="m-0 text-body text-muted">Empty</p>
       ) : (
         <ul className="m-0 list-none p-0">
           {servers.map((server, index) => (

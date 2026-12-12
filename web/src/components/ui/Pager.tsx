@@ -11,7 +11,7 @@ export function Pager({ page, pageSize, total, onPage }: PagerProps) {
   const to = Math.min(total, page * pageSize);
   return (
     <nav aria-label="Pages" className="flex items-center justify-end gap-2">
-      <span className="mono mr-2 text-[12px] text-muted">
+      <span className="mono mr-2 text-meta text-muted">
         {from}–{to} of {total}
       </span>
       <Button

@@ -62,7 +62,7 @@ export function FlatSectionForm({ section, title, specs, prefix = "", bare = fal
 
   return (
     <form onSubmit={save} aria-label={title} className={`flex flex-col gap-5 p-5 ${bare ? "pt-1" : "panel"}`}>
-      {bare ? null : <h2 className="label m-0">{title}</h2>}
+      {bare ? null : <h2 className="section-title m-0">{title}</h2>}
       <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
         {fields.map((spec) => (
           <ConfigFieldInput key={spec.key} spec={spec} value={values[spec.key] ?? ""} onValue={onValue} />

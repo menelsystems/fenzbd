@@ -5,7 +5,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col gap-1">
       <dt className="label">{label}</dt>
-      <dd className="mono m-0 text-[22px]">{value}</dd>
+      <dd className="mono m-0 text-stat">{value}</dd>
     </div>
   );
 }
@@ -25,10 +25,10 @@ export function Hero({ overview }: { overview: Overview }) {
           {heading(overview)}
         </h1>
         <div className="flex items-baseline gap-2.5">
-          <span className="mono text-[56px] leading-none font-medium tracking-[-0.03em]">
+          <span className="mono text-display leading-none font-medium tracking-[-0.03em]">
             {formatMbps(overview.speed_bps)}
           </span>
-          <span className="mono text-[18px] text-muted">MB/s</span>
+          <span className="mono text-heading text-muted">MB/s</span>
         </div>
       </div>
       <dl className="m-0 flex flex-wrap gap-x-12 gap-y-4">

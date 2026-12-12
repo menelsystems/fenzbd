@@ -14,7 +14,7 @@ function LiveLine({ live, color, now }: { live: ServerLive; color: string; now: 
   if (live.state === "penalised") {
     return (
       <div className="mt-1 flex flex-wrap items-center gap-3">
-        <span className="text-[12.5px] text-bad">{penaltyText(live, now)}</span>
+        <span className="text-meta text-bad">{penaltyText(live, now)}</span>
         <Button
           size="sm"
           disabled={unblock.isPending}
@@ -28,7 +28,7 @@ function LiveLine({ live, color, now }: { live: ServerLive; color: string; now: 
     );
   }
   return (
-    <span className="mono mt-1 flex flex-wrap items-center gap-x-4 text-[11.5px] text-muted">
+    <span className="mono mt-1 flex flex-wrap items-center gap-x-4 text-caption text-muted">
       <span className="inline-flex items-center gap-1.5">
         <span className="inline-block size-2 rounded-[2px]" style={{ background: color }} />
         {live.bps > 0 ? formatSpeed(live.bps) : live.state}
