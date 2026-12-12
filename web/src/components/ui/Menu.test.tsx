@@ -19,6 +19,7 @@ describe(Menu, () => {
           { kind: "heading", label: "Priority" },
           { kind: "item", label: "Normal", checked: true, onSelect: vi.fn<() => void>() },
           { kind: "item", label: "High", checked: false, onSelect: high },
+          { kind: "item", label: "Custom…", onSelect: vi.fn<() => void>() },
         ]}
       />,
     );

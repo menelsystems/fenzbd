@@ -6,7 +6,8 @@ import { server } from "~/mocks/node";
 
 // Jsdom has no 2D canvas, and no scrolling (Base UI's scroll lock calls scrollTo).
 HTMLCanvasElement.prototype.getContext = () => null;
-vi.spyOn(globalThis, "scrollTo").mockImplementation(vi.fn<() => void>());
+// A plain property, not a spy: `restoreMocks` would undo a spy after the first test.
+Object.defineProperty(globalThis, "scrollTo", { value: vi.fn<() => void>(), writable: true });
 
 beforeAll(() => {
   server.listen({ onUnhandledFrame: "error" });

@@ -41,7 +41,21 @@ function itemTone(entry: Entry): string {
   return entry.danger === true ? `${itemClass} text-bad` : itemClass;
 }
 
-/** A section whose items carry `checked` is a single choice; the rest are plain actions. */
+function ActionItem({ entry }: { entry: Entry }) {
+  return (
+    <Base.Item
+      onClick={() => {
+        entry.onSelect();
+      }}
+      className={itemTone(entry)}
+    >
+      <span className="w-3" aria-hidden="true" />
+      {entry.label}
+    </Base.Item>
+  );
+}
+
+/** Items with `checked` in a section form one choice; items without it stay plain actions. */
 function SectionItems({ entries }: { entries: Entry[] }) {
   if (entries.some((entry) => entry.checked !== undefined)) {
     const current = entries.findIndex((entry) => entry.checked === true);
@@ -52,34 +66,27 @@ function SectionItems({ entries }: { entries: Entry[] }) {
           entries[value]?.onSelect();
         }}
       >
-        {entries.map((entry, index) => (
-          <Base.RadioItem key={entry.label} value={index} closeOnClick className={itemTone(entry)}>
-            <span className="w-3 text-primary" aria-hidden="true">
-              <Base.RadioItemIndicator>•</Base.RadioItemIndicator>
-            </span>
-            {entry.label}
-          </Base.RadioItem>
-        ))}
+        {entries.map((entry, index) =>
+          entry.checked === undefined ? (
+            <ActionItem key={entry.label} entry={entry} />
+          ) : (
+            <Base.RadioItem key={entry.label} value={index} closeOnClick className={itemTone(entry)}>
+              <span className="w-3 text-primary" aria-hidden="true">
+                <Base.RadioItemIndicator>•</Base.RadioItemIndicator>
+              </span>
+              {entry.label}
+            </Base.RadioItem>
+          ),
+        )}
       </Base.RadioGroup>
     );
   }
-  return entries.map((entry) => (
-    <Base.Item
-      key={entry.label}
-      onClick={() => {
-        entry.onSelect();
-      }}
-      className={itemTone(entry)}
-    >
-      <span className="w-3" aria-hidden="true" />
-      {entry.label}
-    </Base.Item>
-  ));
+  return entries.map((entry) => <ActionItem key={entry.label} entry={entry} />);
 }
 
 export function Menu({ label, trigger, items, triggerClassName, align = "start" }: MenuProps) {
   return (
-    <Base.Root>
+    <Base.Root modal={false}>
       <Base.Trigger aria-label={label} className={triggerClassName}>
         {trigger}
       </Base.Trigger>
