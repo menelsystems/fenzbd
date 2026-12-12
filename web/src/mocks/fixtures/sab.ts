@@ -76,7 +76,11 @@ export function queueJobs(): QueueJob[] {
 
 /** A queue page; positions follow the order given. */
 export function queuePage(jobs: QueueJob[]): QueuePage {
-  return { items: jobs.map((item, position) => ({ ...item, position })), total: jobs.length };
+  return {
+    items: jobs.map((item, position) => ({ ...item, position })),
+    total: jobs.length,
+    queue_size: jobs.length,
+  };
 }
 
 const HISTORY_NAMES = [
@@ -103,6 +107,7 @@ export function historyEntries(now: number): HistoryEntry[] {
     download_secs: 400 + index * 37,
     postprocessing_secs: 30 + index * 4,
     storage: state === "failed" ? "" : `/downloads/complete/${category}/${name}`,
+    path: `/downloads/incomplete/${name}`,
     fail_message: state === "failed" ? "412 articles missing on every server" : "",
     stages:
       state === "failed"

@@ -41,8 +41,10 @@ pub(super) struct HistoryEntry {
     pub download_secs: i64,
     /// Seconds spent post-processing.
     pub postprocessing_secs: i64,
-    /// Final folder.
+    /// Final folder; empty when the job never got there (failed jobs).
     pub storage: String,
+    /// Download (incomplete) folder.
+    pub path: String,
     /// Why it failed; empty when it did not.
     pub fail_message: String,
     /// Post-processing log, per stage.
@@ -114,6 +116,7 @@ fn entry(r: &HistoryRecord, pp: Option<&PostprocItem>, retryable: bool) -> Histo
         download_secs: r.download_time,
         postprocessing_secs: r.postproc_time,
         storage: r.storage.clone(),
+        path: r.path.clone(),
         fail_message: r.fail_message.clone(),
         stages: r
             .stage_log
@@ -204,9 +207,9 @@ pub(super) async fn list(
         .collect();
     if want_rows {
         for r in rows.iter().filter(|r| !pp_ids.contains(&&r.nzo_id)) {
+            // A failed URL fetch ("future") is retried from its URL, without files.
             let retryable = r.status == JobStatus::Failed
-                && !r.path.is_empty()
-                && FsPath::new(&r.path).is_dir();
+                && (r.report == "future" || !r.path.is_empty() && FsPath::new(&r.path).is_dir());
             items.push(entry(r, None, retryable));
         }
     }
@@ -314,7 +317,7 @@ pub(super) struct Retried {
 
 /// Queues a failed job again.
 #[utoipa::path(operation_id = "history_retry", post, path = "/{id}/retry", tag = "history",
-    params(("id" = String, Path, description = "Job id")), request_body(content = Retry),
+    params(("id" = String, Path, description = "Job id")), request_body(content = Option<Retry>),
     responses((status = 201, body = Retried), (status = 404, body = ErrorBody),
         (status = 409, body = ErrorBody)))]
 pub(super) async fn retry(

@@ -106,8 +106,9 @@ export function categoryLabel(cat: string): string {
 const UNIT_BYTES: Record<string, number> = { "": 1, K: KIB, M: KIB * KIB, G: KIB * KIB * KIB };
 
 /**
- * A speed limit typed by a person: `2M`, `500K`, `1.5G` (bytes per second) or `50%` of the line
- * speed. `null` when it cannot be read.
+ * A speed limit typed by a person: `2M`, `500K`, `1.5G` (bytes per second), `50%` of the line
+ * speed, or a bare `50` (read as a percentage, 1–100, as SABnzbd does). `null` when it cannot be
+ * read.
  */
 export function parseSpeedLimit(text: string): { bps: number } | { percent: number } | null {
   const match = /^(?<amount>\d+(?:\.\d+)?)\s*(?<unit>[kmg%]?)b?(?:\/s)?$/iu.exec(text.trim());
@@ -116,7 +117,7 @@ export function parseSpeedLimit(text: string): { bps: number } | { percent: numb
   if (!match || !Number.isFinite(amount) || amount <= 0) {
     return null;
   }
-  if (unit === "%") {
+  if (unit === "%" || unit === "") {
     return amount <= 100 ? { percent: Math.round(amount) } : null;
   }
   return { bps: Math.round(amount * (UNIT_BYTES[unit] ?? 1)) };

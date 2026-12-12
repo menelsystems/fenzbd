@@ -22,7 +22,7 @@ function Details({ slot }: { slot: HistoryEntry }) {
       {slot.fail_message ? <p className="m-0 text-meta text-bad">{slot.fail_message}</p> : null}
       <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-1.5 text-meta">
         <dt className="text-muted">Location</dt>
-        <dd className="mono m-0 [overflow-wrap:anywhere]">{slot.storage || "—"}</dd>
+        <dd className="mono m-0 [overflow-wrap:anywhere]">{slot.storage || slot.path || "—"}</dd>
         <dt className="text-muted">Download</dt>
         <dd className="mono m-0">{formatDuration(slot.download_secs)}</dd>
         <dt className="text-muted">Post-processing</dt>

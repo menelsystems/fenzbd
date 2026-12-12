@@ -339,6 +339,7 @@ async fn history_lists_postprocessing_first_and_filters() {
             "fail_message",
             "id",
             "name",
+            "path",
             "postprocessing_secs",
             "retryable",
             "script_line",

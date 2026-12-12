@@ -22,7 +22,7 @@ use crate::modes::{self, CONFIG_LOCKED, Reply};
 use crate::params::{Params, Upload, UploadContent};
 
 /// Largest accepted request body (NZB archives).
-const MAX_BODY: usize = 256 * 1024 * 1024;
+pub(crate) const MAX_BODY: usize = 256 * 1024 * 1024;
 const COOKIE: &str = "sabnzbd_user";
 const CSRF_HEADER: &str = "x-sabnzbd-csrf";
 
@@ -285,7 +285,7 @@ fn reject(status: StatusCode, message: &'static str) -> Response {
 
 /// Reads one file field, spooling to disk above [`SPOOL_THRESHOLD`]. `total` counts every body
 /// byte read so far and must stay within `limit`.
-async fn read_file_field(
+pub(crate) async fn read_file_field(
     mut field: axum::extract::multipart::Field<'_>,
     filename: String,
     total: &mut usize,

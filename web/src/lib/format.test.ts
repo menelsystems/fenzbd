@@ -51,11 +51,13 @@ describe(parseSpeedLimit, () => {
     expect(parseSpeedLimit("500k")).toStrictEqual({ bps: 500 * 1024 });
     expect(parseSpeedLimit("1.5 GB/s")).toStrictEqual({ bps: 1.5 * 1024 * 1024 * 1024 });
     expect(parseSpeedLimit("50%")).toStrictEqual({ percent: 50 });
+    expect(parseSpeedLimit("50")).toStrictEqual({ percent: 50 });
   });
 
   it("rejects what it cannot read", () => {
     expect(parseSpeedLimit("fast")).toBeNull();
     expect(parseSpeedLimit("150%")).toBeNull();
+    expect(parseSpeedLimit("5000")).toBeNull();
     expect(parseSpeedLimit("0")).toBeNull();
   });
 });

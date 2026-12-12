@@ -569,6 +569,8 @@ export interface components {
             id: string;
             /** @description Name. */
             name: string;
+            /** @description Download (incomplete) folder. */
+            path: string;
             /**
              * Format: int64
              * @description Seconds spent post-processing.
@@ -587,7 +589,7 @@ export interface components {
             stages: components["schemas"]["Stage"][];
             /** @description `completed` or `failed`, or the post-processing stage it is in. */
             state: components["schemas"]["JobState"];
-            /** @description Final folder. */
+            /** @description Final folder; empty when the job never got there (failed jobs). */
             storage: string;
             /** @description Where the NZB came from, for URL jobs. */
             url: string | null;
@@ -880,6 +882,8 @@ export interface components {
         QueuePage: {
             /** @description Jobs in queue order. */
             items: components["schemas"]["Job"][];
+            /** @description Jobs in the whole queue, regardless of the search (the last `position` + 1). */
+            queue_size: number;
             /** @description Jobs matching the search, over all pages. */
             total: number;
         };
@@ -1314,9 +1318,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["Retry"];
+                "application/json": components["schemas"]["Retry"] | null;
             };
         };
         responses: {
@@ -1978,9 +1982,9 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["Pause"];
+                "application/json": components["schemas"]["Pause"] | null;
             };
         };
         responses: {

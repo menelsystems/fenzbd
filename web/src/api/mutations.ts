@@ -272,7 +272,7 @@ export type HistoryAction =
 
 async function sendHistoryAction(action: HistoryAction): Promise<unknown> {
   if (action.kind === "retry") {
-    return unwrap(await api().POST("/api/v1/history/{id}/retry", { params: { path: { id: action.id } }, body: {} }));
+    return unwrap(await api().POST("/api/v1/history/{id}/retry", { params: { path: { id: action.id } } }));
   }
   if (action.kind === "retry_all") {
     return unwrap(await api().POST("/api/v1/history/retry-failed"));

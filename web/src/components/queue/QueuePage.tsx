@@ -89,7 +89,7 @@ export function QueuePage() {
       ) : (
         <QueueList
           slots={queue.items}
-          lastIndex={Math.max(0, queue.total - 1)}
+          lastIndex={Math.max(0, queue.queue_size - 1)}
           selected={selectedIds}
           onToggle={toggle}
           onAnnounce={setAnnouncement}

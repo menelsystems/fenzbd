@@ -32,10 +32,14 @@ async function readParams(request: Request): Promise<URLSearchParams> {
 const ok = () => HttpResponse.json({ status: true });
 const noContent = () => new HttpResponse(null, { status: 204 });
 
-function page<Item>(items: Item[], url: URL): { items: Item[]; total: number } {
+function page<Item>(items: Item[], url: URL): { items: Item[]; total: number; queue_size: number } {
   const offset = Number(url.searchParams.get("offset") ?? 0);
   const limit = Number(url.searchParams.get("limit") ?? 0);
-  return { items: items.slice(offset, limit > 0 ? offset + limit : undefined), total: items.length };
+  return {
+    items: items.slice(offset, limit > 0 ? offset + limit : undefined),
+    total: items.length,
+    queue_size: state.jobs.length,
+  };
 }
 
 function listQueue(request: Request): Response {

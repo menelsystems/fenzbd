@@ -3,7 +3,6 @@
 use axum::Json;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::http::StatusCode;
-use bytes::Bytes;
 use fenzbd_core::{JobStatus, NzoId, Priority};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -67,6 +66,8 @@ pub(super) struct QueuePage {
     pub items: Vec<Job>,
     /// Jobs matching the search, over all pages.
     pub total: usize,
+    /// Jobs in the whole queue, regardless of the search (the last `position` + 1).
+    pub queue_size: usize,
 }
 
 /// Queue filters.
@@ -90,7 +91,7 @@ fn state(job: &QueueJob, h: &Header) -> JobState {
         } else {
             JobStatus::Downloading
         }
-    } else if job.priority == Priority::Force {
+    } else if job.priority == Priority::Force || job.status == JobStatus::Deleted {
         JobStatus::Downloading
     } else {
         job.status
@@ -142,6 +143,7 @@ pub(super) async fn list(
     Query(page): Query<Paging>,
 ) -> Json<QueuePage> {
     let snap = st.backend.queue().await;
+    let queue_size = snap.jobs.len();
     let needle = q.search.filter(|s| !s.is_empty()).map(|s| s.to_lowercase());
     let mut ahead = 0;
     let all: Vec<Job> = snap
@@ -159,6 +161,7 @@ pub(super) async fn list(
     Json(QueuePage {
         items: page.apply(all),
         total,
+        queue_size,
     })
 }
 
@@ -563,7 +566,8 @@ pub(super) async fn upload(
     State(st): State<Shared>,
     mut form: Multipart,
 ) -> Result<(StatusCode, Json<Added>), RestError> {
-    let mut files: Vec<(String, Bytes)> = Vec::new();
+    let mut files: Vec<crate::params::Upload> = Vec::new();
+    let mut total = 0usize;
     let mut options = AddOptions::default();
     while let Some(field) = form
         .next_field()
@@ -573,11 +577,16 @@ pub(super) async fn upload(
         match field.name() {
             Some("file") => {
                 let name = field.file_name().unwrap_or("upload.nzb").to_owned();
-                let data = field
-                    .bytes()
-                    .await
-                    .map_err(|e| bad_request(e.body_text()))?;
-                files.push((name, data));
+                // Spooled to disk above a few MiB, like `/api` uploads.
+                let upload = crate::server::read_file_field(
+                    field,
+                    name,
+                    &mut total,
+                    crate::server::MAX_BODY,
+                )
+                .await
+                .map_err(|_| bad_request("upload failed or too large"))?;
+                files.push(upload);
             }
             Some("options") => {
                 let text = field.text().await.map_err(|e| bad_request(e.body_text()))?;
@@ -591,7 +600,17 @@ pub(super) async fn upload(
         return Err(bad_request("no file part"));
     }
     let mut ids = Vec::new();
-    for (filename, data) in files {
+    for upload in files {
+        let source = match upload.content {
+            crate::params::UploadContent::Memory(data) => AddSource::File {
+                filename: upload.filename,
+                data,
+            },
+            crate::params::UploadContent::Spooled(file) => AddSource::Spooled {
+                filename: upload.filename,
+                file,
+            },
+        };
         let o = AddOptions {
             category: options.category.clone(),
             priority: options.priority,
@@ -600,11 +619,7 @@ pub(super) async fn upload(
             name: options.name.clone(),
             password: options.password.clone(),
         };
-        ids.extend(
-            st.backend
-                .add(request(AddSource::File { filename, data }, o))
-                .await,
-        );
+        ids.extend(st.backend.add(request(source, o)).await);
     }
     added(&ids)
 }

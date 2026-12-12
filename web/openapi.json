@@ -289,11 +289,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Retry"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Retry"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -1097,11 +1103,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Pause"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Pause"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "204": {
@@ -1883,6 +1895,7 @@
           "download_secs",
           "postprocessing_secs",
           "storage",
+          "path",
           "fail_message",
           "stages",
           "script_line",
@@ -1935,6 +1948,10 @@
             "type": "string",
             "description": "Name."
           },
+          "path": {
+            "type": "string",
+            "description": "Download (incomplete) folder."
+          },
           "postprocessing_secs": {
             "type": "integer",
             "format": "int64",
@@ -1967,7 +1984,7 @@
           },
           "storage": {
             "type": "string",
-            "description": "Final folder."
+            "description": "Final folder; empty when the job never got there (failed jobs)."
           },
           "url": {
             "type": [
@@ -2678,7 +2695,8 @@
         "description": "A page of the queue.",
         "required": [
           "items",
-          "total"
+          "total",
+          "queue_size"
         ],
         "properties": {
           "items": {
@@ -2687,6 +2705,11 @@
               "$ref": "#/components/schemas/Job"
             },
             "description": "Jobs in queue order."
+          },
+          "queue_size": {
+            "type": "integer",
+            "description": "Jobs in the whole queue, regardless of the search (the last `position` + 1).",
+            "minimum": 0
           },
           "total": {
             "type": "integer",

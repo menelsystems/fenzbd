@@ -98,7 +98,13 @@ pub(super) async fn get_status(State(st): State<Shared>) -> Json<Status> {
     let remaining: u64 = snap
         .jobs
         .iter()
-        .filter(|j| j.status != fenzbd_core::JobStatus::Paused)
+        // Like the queue totals: paused and checking jobs wait, unless forced.
+        .filter(|j| {
+            !matches!(
+                j.status,
+                fenzbd_core::JobStatus::Paused | fenzbd_core::JobStatus::Checking
+            ) || j.priority == fenzbd_core::Priority::Force
+        })
         .map(|j| j.bytes_left)
         .sum();
     let speed_limit = if h.speedlimit_abs > 0 {
@@ -116,7 +122,8 @@ pub(super) async fn get_status(State(st): State<Shared>) -> Json<Status> {
         postprocessing_paused: h.paused_all,
         speed_bps: snap.bps,
         remaining_bytes: remaining,
-        eta_secs: (!h.paused && snap.bps > 0 && remaining > 0).then(|| remaining / snap.bps),
+        // Forced jobs download even when the queue is paused.
+        eta_secs: (snap.bps > 0 && remaining > 0).then(|| remaining / snap.bps),
         speed_limit,
         disk: Disks {
             incomplete: disk(h.download_disk),
@@ -139,7 +146,7 @@ pub(super) struct Pause {
 }
 
 /// Pauses downloading.
-#[utoipa::path(operation_id = "status_pause", post, path = "/pause", tag = "status", request_body(content = Pause),
+#[utoipa::path(operation_id = "status_pause", post, path = "/pause", tag = "status", request_body(content = Option<Pause>),
     responses((status = 204)))]
 pub(super) async fn pause(State(st): State<Shared>, body: Option<Json<Pause>>) -> StatusCode {
     match body.and_then(|Json(p)| p.duration_secs) {
