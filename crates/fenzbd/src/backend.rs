@@ -11,7 +11,7 @@ use fenzbd_api::backend::run_store;
 use fenzbd_api::backend::{
     AddRequest, AddSource, DiskSpace, Header, JobFile, JobSelector, MoveAction, NotifyKind,
     PostprocItem, QueueJob, QueueSnapshot, ServerStatus, SortField, SpeedLimit, StatusInfo,
-    SwitchTarget, WarningEntry,
+    SwitchTarget, TestResult, WarningEntry,
 };
 use fenzbd_api::{ApiError, Backend};
 use fenzbd_config::ConfigStore;
@@ -876,6 +876,45 @@ impl Backend for ApiBackend {
         match &self.core.log_file {
             Some(p) => tokio::fs::read(p).await.unwrap_or_default(),
             None => Vec::new(),
+        }
+    }
+
+    async fn test_server(&self, params: &fenzbd_api::params::Params) -> TestResult {
+        // Apply the form to an in-memory copy of the config, exactly as saving would
+        // (on top of the saved server, if it exists), and test the result. `modes.rs` has
+        // already swapped a masked password for the stored one.
+        let name = params.get_nonempty("server").unwrap_or("test");
+        let form: std::collections::BTreeMap<String, String> = params
+            .keys()
+            .filter_map(|k| params.get(k).map(|v| (k.to_owned(), v.to_owned())))
+            .collect();
+        let mut trial = (*self.core.config.get()).clone();
+        let server = trial
+            .set_item("servers", name, &form)
+            .map_err(|e| e.to_string())
+            .and_then(|()| {
+                fenzbd_config::clean_section_name(name)
+                    .and_then(|clean| trial.server(&clean).cloned())
+                    .ok_or_else(|| "Invalid server details".to_owned())
+            });
+        let outcome = match server {
+            Ok(server) => {
+                let spec = crate::convert::server_spec(0, &server);
+                fenzbd_downloader::test_server(&spec)
+                    .await
+                    .map_err(|e| e.to_string())
+            }
+            Err(e) => Err(e),
+        };
+        match outcome {
+            Ok(()) => TestResult {
+                result: true,
+                message: "Connection Successful!".to_owned(),
+            },
+            Err(message) => TestResult {
+                result: false,
+                message,
+            },
         }
     }
 

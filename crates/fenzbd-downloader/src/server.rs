@@ -329,9 +329,13 @@ impl Drop for Live {
 }
 
 fn connect_options(ctx: &ServerCtx) -> ConnectOptions {
-    let spec = &ctx.spec;
     let limiter: Arc<dyn RateLimiter> = Arc::clone(&ctx.limiter) as Arc<dyn RateLimiter>;
-    let mut o = ConnectOptions::new(spec.host.clone(), spec.port).with_rate_limiter(limiter);
+    spec_options(&ctx.spec).with_rate_limiter(limiter)
+}
+
+/// Connection options for `spec`, without a rate limiter.
+pub(crate) fn spec_options(spec: &ServerSpec) -> ConnectOptions {
+    let mut o = ConnectOptions::new(spec.host.clone(), spec.port);
     if !spec.timeout.is_zero() {
         o = o.with_timeout(spec.timeout);
     }

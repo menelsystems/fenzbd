@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fenzbd_config::units::from_units;
-use fenzbd_config::{Config, PathRoots, PostProc, SslVerify};
+use fenzbd_config::{Config, PathRoots, PostProc, ServerConfig, SslVerify};
 use fenzbd_core::work::{ServerSpec, TlsVerify};
 use fenzbd_core::{PostProcessing, Priority, Secret, ServerIdx};
 use fenzbd_engine::{
@@ -169,6 +169,41 @@ fn fs_rules(cfg: &Config) -> FsRules {
     }
 }
 
+/// One server's downloader view; `i` is its position in the config.
+#[must_use]
+pub fn server_spec(i: usize, s: &ServerConfig) -> ServerSpec {
+    ServerSpec {
+        idx: ServerIdx(u16::try_from(i).unwrap_or(u16::MAX)),
+        name: s.name.clone(),
+        display_name: s.display_name().to_owned(),
+        host: s.host.clone(),
+        port: u16::try_from(s.port).unwrap_or(119),
+        tls: s.ssl,
+        tls_verify: match s.ssl_verify {
+            SslVerify::No => TlsVerify::None,
+            SslVerify::Minimal => TlsVerify::Minimal,
+            SslVerify::Medium => TlsVerify::Medium,
+            _ => TlsVerify::Strict,
+        },
+        username: Some(s.username.clone())
+            .filter(|u| !u.is_empty())
+            .map(Secret::new),
+        password: Some(s.password.expose().to_owned())
+            .filter(|p| !p.is_empty())
+            .map(Secret::new),
+        connections: u16::try_from(s.connections).unwrap_or(1),
+        priority: u8::try_from(s.priority.clamp(0, 99)).unwrap_or(0),
+        timeout: Duration::from_secs(u64::try_from(s.timeout).unwrap_or(60)),
+        pipelining: u8::try_from(s.pipelining_requests.clamp(1, 20)).unwrap_or(1),
+        retention: (s.retention > 0)
+            .then(|| Duration::from_secs(u64::try_from(s.retention).unwrap_or(0) * 86_400)),
+        ssl_ciphers: Some(s.ssl_ciphers.clone()).filter(|c| !c.is_empty()),
+        required: s.required,
+        optional: s.optional,
+        bind_ip: None,
+    }
+}
+
 /// The server table (enabled servers with a host and at least one connection keep their
 /// position-based index so statistics stay stable across edits of other servers).
 #[must_use]
@@ -177,36 +212,7 @@ pub fn server_specs(cfg: &Config) -> Vec<ServerSpec> {
         .iter()
         .enumerate()
         .filter(|(_, s)| s.enable && !s.host.trim().is_empty() && s.connections > 0)
-        .map(|(i, s)| ServerSpec {
-            idx: ServerIdx(u16::try_from(i).unwrap_or(u16::MAX)),
-            name: s.name.clone(),
-            display_name: s.display_name().to_owned(),
-            host: s.host.clone(),
-            port: u16::try_from(s.port).unwrap_or(119),
-            tls: s.ssl,
-            tls_verify: match s.ssl_verify {
-                SslVerify::No => TlsVerify::None,
-                SslVerify::Minimal => TlsVerify::Minimal,
-                SslVerify::Medium => TlsVerify::Medium,
-                _ => TlsVerify::Strict,
-            },
-            username: Some(s.username.clone())
-                .filter(|u| !u.is_empty())
-                .map(Secret::new),
-            password: Some(s.password.expose().to_owned())
-                .filter(|p| !p.is_empty())
-                .map(Secret::new),
-            connections: u16::try_from(s.connections).unwrap_or(1),
-            priority: u8::try_from(s.priority.clamp(0, 99)).unwrap_or(0),
-            timeout: Duration::from_secs(u64::try_from(s.timeout).unwrap_or(60)),
-            pipelining: u8::try_from(s.pipelining_requests.clamp(1, 20)).unwrap_or(1),
-            retention: (s.retention > 0)
-                .then(|| Duration::from_secs(u64::try_from(s.retention).unwrap_or(0) * 86_400)),
-            ssl_ciphers: Some(s.ssl_ciphers.clone()).filter(|c| !c.is_empty()),
-            required: s.required,
-            optional: s.optional,
-            bind_ip: None,
-        })
+        .map(|(i, s)| server_spec(i, s))
         .collect()
 }
 

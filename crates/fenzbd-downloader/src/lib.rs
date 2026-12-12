@@ -307,3 +307,14 @@ impl Drop for Downloader {
         self.root.cancel();
     }
 }
+
+/// Opens one connection to `spec` exactly as downloads do (TCP, TLS, greeting, login) and
+/// closes it again. Backs the "Test" button of the server dialog.
+///
+/// # Errors
+/// The NNTP error that stopped the handshake.
+pub async fn test_server(spec: &ServerSpec) -> Result<(), fenzbd_nntp::Error> {
+    let conn = fenzbd_nntp::Connection::connect(&server::spec_options(spec)).await?;
+    conn.quit().await;
+    Ok(())
+}
