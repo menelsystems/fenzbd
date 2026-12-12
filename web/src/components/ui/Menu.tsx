@@ -1,10 +1,12 @@
-import { useId } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
-import { nextIndex } from "./menu-keys";
+import { Menu as Base } from "@base-ui/react/menu";
+import type { ReactNode } from "react";
 
 export type MenuItem =
   | { kind: "heading"; label: string }
   | { kind: "item"; label: string; onSelect: () => void; checked?: boolean; danger?: boolean };
+
+type Entry = Extract<MenuItem, { kind: "item" }>;
+type Section = { heading: string | undefined; entries: Entry[] };
 
 type MenuProps = {
   label: string;
@@ -14,93 +16,92 @@ type MenuProps = {
   align?: "start" | "end";
 };
 
-function menuItems(menu: HTMLDivElement): HTMLButtonElement[] {
-  return [...menu.querySelectorAll<HTMLButtonElement>("[role^=menuitem]")];
+/** Splits the flat item list at each heading. */
+function sections(items: MenuItem[]): Section[] {
+  const out: Section[] = [];
+  for (const item of items) {
+    if (item.kind === "heading") {
+      out.push({ heading: item.label, entries: [] });
+    } else {
+      const last = out.at(-1);
+      if (last) {
+        last.entries.push(item);
+      } else {
+        out.push({ heading: undefined, entries: [item] });
+      }
+    }
+  }
+  return out;
 }
 
-function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-  const menu = event.currentTarget;
-  if (event.key === "Tab") {
-    // Tab leaves the menu: close it and let focus move on.
-    menu.hidePopover();
-    return;
-  }
-  const items = menuItems(menu);
-  const active = document.activeElement;
-  const current = items.indexOf(active as HTMLButtonElement);
-  const next = nextIndex(event.key, current, items.length);
-  if (next !== null) {
-    event.preventDefault();
-    items[next]?.focus();
-  }
+const itemClass =
+  "flex h-8 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left outline-none select-none data-highlighted:bg-hover";
+
+function itemTone(entry: Entry): string {
+  return entry.danger === true ? `${itemClass} text-bad` : itemClass;
 }
 
-function focusFirst(event: { currentTarget: HTMLDivElement; newState?: string }): void {
-  if (event.newState === "open") {
-    event.currentTarget.querySelector<HTMLButtonElement>("[role^=menuitem]")?.focus();
+/** A section whose items carry `checked` is a single choice; the rest are plain actions. */
+function SectionItems({ entries }: { entries: Entry[] }) {
+  if (entries.some((entry) => entry.checked !== undefined)) {
+    const current = entries.findIndex((entry) => entry.checked === true);
+    return (
+      <Base.RadioGroup
+        value={current === -1 ? null : current}
+        onValueChange={(value: number) => {
+          entries[value]?.onSelect();
+        }}
+      >
+        {entries.map((entry, index) => (
+          <Base.RadioItem key={entry.label} value={index} closeOnClick className={itemTone(entry)}>
+            <span className="w-3 text-primary" aria-hidden="true">
+              <Base.RadioItemIndicator>•</Base.RadioItemIndicator>
+            </span>
+            {entry.label}
+          </Base.RadioItem>
+        ))}
+      </Base.RadioGroup>
+    );
   }
+  return entries.map((entry) => (
+    <Base.Item
+      key={entry.label}
+      onClick={() => {
+        entry.onSelect();
+      }}
+      className={itemTone(entry)}
+    >
+      <span className="w-3" aria-hidden="true" />
+      {entry.label}
+    </Base.Item>
+  ));
 }
 
-/**
- * Popover menu on the native Popover API: light dismiss, Escape and top-layer stacking come
- * from the browser; CSS anchor positioning places it under its trigger.
- */
 export function Menu({ label, trigger, items, triggerClassName, align = "start" }: MenuProps) {
-  const id = useId();
-  const anchor = `--menu-${id.replaceAll(":", "")}`;
   return (
-    <>
-      <button
-        type="button"
-        popoverTarget={id}
-        aria-haspopup="menu"
-        aria-label={label}
-        className={triggerClassName}
-        style={{ anchorName: anchor }}
-      >
+    <Base.Root>
+      <Base.Trigger aria-label={label} className={triggerClassName}>
         {trigger}
-      </button>
-      <div
-        id={id}
-        popover="auto"
-        role="menu"
-        aria-label={label}
-        tabIndex={-1}
-        onKeyDown={onMenuKeyDown}
-        onToggle={focusFirst}
-        className="menu m-0 min-w-44 flex-col rounded-lg border border-line-strong bg-raised p-1 text-[13px] text-fg shadow-xl shadow-black/40 open:flex"
-        style={{ positionAnchor: anchor, positionArea: align === "end" ? "bottom span-left" : "bottom span-right" }}
-      >
-        {items.map((item) =>
-          item.kind === "heading" ? (
-            <div
-              key={`h-${item.label}`}
-              role="presentation"
-              className="px-2.5 pt-2 pb-1 text-[11px] font-medium tracking-[.08em] text-muted uppercase"
-            >
-              {item.label}
-            </div>
-          ) : (
-            <button
-              key={`i-${item.label}`}
-              type="button"
-              role={item.checked === undefined ? "menuitem" : "menuitemradio"}
-              aria-checked={item.checked}
-              popoverTarget={id}
-              popoverTargetAction="hide"
-              onClick={() => {
-                item.onSelect();
-              }}
-              className={`flex h-8 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left hover:bg-hover focus-visible:bg-hover ${item.danger === true ? "text-bad" : ""}`}
-            >
-              <span className="w-3 text-primary" aria-hidden="true">
-                {item.checked === true ? "•" : ""}
-              </span>
-              {item.label}
-            </button>
-          ),
-        )}
-      </div>
-    </>
+      </Base.Trigger>
+      <Base.Portal>
+        <Base.Positioner align={align} sideOffset={4} className="z-50 outline-none">
+          <Base.Popup
+            aria-label={label}
+            className="flex max-h-(--available-height) min-w-44 flex-col overflow-y-auto rounded-lg border border-line-strong bg-raised p-1 text-[13px] text-fg shadow-xl shadow-black/40 outline-none"
+          >
+            {sections(items).map((section) => (
+              <Base.Group key={section.heading ?? ""}>
+                {section.heading === undefined ? null : (
+                  <Base.GroupLabel className="px-2.5 pt-2 pb-1 text-[11px] font-medium tracking-[.08em] text-muted uppercase">
+                    {section.heading}
+                  </Base.GroupLabel>
+                )}
+                <SectionItems entries={section.entries} />
+              </Base.Group>
+            ))}
+          </Base.Popup>
+        </Base.Positioner>
+      </Base.Portal>
+    </Base.Root>
   );
 }

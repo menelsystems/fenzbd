@@ -10,7 +10,8 @@ export function RootDocument({ children }: { children: ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        {children}
+        {/* Its own stacking context, so portalled popups always sit above the page. */}
+        <div className="isolate">{children}</div>
         <Toaster />
         <Scripts />
       </body>

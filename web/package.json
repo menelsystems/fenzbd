@@ -18,6 +18,7 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm run doctor && pnpm format:check && pnpm build"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@tanstack/react-query": "^5.108.6",
