@@ -85,6 +85,14 @@ export function ChevronIcon({ size = 14 }: IconProps) {
   );
 }
 
+export function CheckIcon({ size = 14 }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M3 7.5l2.5 2.5L11 4.5" />
+    </Svg>
+  );
+}
+
 export function TrashIcon({ size = 14 }: IconProps) {
   return (
     <Svg size={size}>

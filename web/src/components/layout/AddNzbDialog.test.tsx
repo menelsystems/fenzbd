@@ -12,7 +12,7 @@ describe(AddNzbDialog, () => {
     const user = userEvent.setup();
     const onClose = vi.fn<() => void>();
     renderWithProviders(<AddNzbDialog initialFiles={[]} onClose={onClose} />);
-    await user.click(await screen.findByRole("radio", { name: "URL" }));
+    await user.click(await screen.findByRole("tab", { name: "URL" }));
     await user.type(screen.getByRole("textbox", { name: "URL" }), "https://indexer.example/get/1.nzb");
     await user.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => {

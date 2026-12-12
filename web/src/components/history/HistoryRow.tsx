@@ -1,3 +1,4 @@
+import { Button as BaseButton } from "@base-ui/react/button";
 import { useId, useState } from "react";
 import { useHistoryAction } from "~/api/mutations";
 import type { HistorySlot } from "~/api/types";
@@ -78,8 +79,7 @@ export function HistoryRow({ slot }: { slot: HistorySlot }) {
   const panelId = useId();
   return (
     <li className="border-b border-line last:border-b-0">
-      <button
-        type="button"
+      <BaseButton
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => {
@@ -103,7 +103,7 @@ export function HistoryRow({ slot }: { slot: HistorySlot }) {
         <span className="mono hidden text-right text-[12px] text-muted sm:block">
           {slot.completed ? formatDateTime(slot.completed * 1000) : "—"}
         </span>
-      </button>
+      </BaseButton>
       <div id={panelId} hidden={!open}>
         {open ? <Details slot={slot} /> : null}
       </div>

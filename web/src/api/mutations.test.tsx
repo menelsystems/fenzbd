@@ -2,14 +2,14 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { useJobAction } from "./mutations";
 import { keys } from "./queries";
 import type { Queue } from "./types";
 import { createQueryClient } from "~/router";
 import { queue, queueSlots } from "~/mocks/fixtures";
 import { server } from "~/mocks/node";
-import { getToasts } from "~/lib/toast-store";
+import { toastManager } from "~/lib/toast-store";
 
 describe(useJobAction, () => {
   it("rolls back and reports a bare {status:false}", async () => {
@@ -22,6 +22,7 @@ describe(useJobAction, () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
+    const add = vi.spyOn(toastManager, "add");
     const { result } = renderHook(() => useJobAction(), { wrapper });
 
     result.current.mutate({ kind: "category", ids: ["SABnzbd_nzo_fjordline"], category: "tv" });
@@ -31,6 +32,6 @@ describe(useJobAction, () => {
     });
 
     expect(client.getQueryData<Queue>(key)?.slots[1]?.cat).toBe("movies");
-    expect(getToasts().map((toast) => toast.message)).toContain("change_cat failed");
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ description: "change_cat failed" }));
   });
 });

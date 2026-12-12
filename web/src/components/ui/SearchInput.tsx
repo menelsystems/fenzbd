@@ -1,3 +1,4 @@
+import { Input } from "@base-ui/react/input";
 import { useRef, useState } from "react";
 import { inputClass } from "./styles";
 
@@ -10,7 +11,7 @@ export function SearchInput({ label, value, onSearch }: SearchInputProps) {
   const [text, setText] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   return (
-    <input
+    <Input
       type="search"
       aria-label={label}
       placeholder="Search"

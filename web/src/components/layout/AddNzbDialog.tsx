@@ -1,3 +1,4 @@
+import { Tabs } from "@base-ui/react/tabs";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { FormEvent } from "react";
@@ -63,33 +64,25 @@ export function AddNzbDialog({ initialFiles, onClose }: { initialFiles: File[]; 
       }
     >
       <form id={formId} onSubmit={submit} className="flex flex-col gap-4">
-        <div
-          role="radiogroup"
-          aria-label="Source"
-          className="inline-flex w-fit rounded-md border border-line-strong p-0.5"
+        <Tabs.Root
+          value={source}
+          onValueChange={(next: Source) => {
+            setSource(next);
+          }}
+          className="flex flex-col gap-4"
         >
-          {(["file", "url"] as const).map((option) => (
-            <label
-              key={option}
-              className={`cursor-pointer rounded px-3 py-1.5 text-[13px] has-focus-visible:outline-2 has-focus-visible:outline-primary ${source === option ? "bg-raised text-fg" : "text-muted"}`}
-            >
-              <input
-                type="radio"
-                name="source"
+          <Tabs.List aria-label="Source" className="inline-flex w-fit rounded-md border border-line-strong p-0.5">
+            {(["file", "url"] as const).map((option) => (
+              <Tabs.Tab
+                key={option}
                 value={option}
-                checked={source === option}
-                onChange={() => {
-                  setSource(option);
-                }}
-                className="sr-only"
-              />
-              {option === "file" ? "File" : "URL"}
-            </label>
-          ))}
-        </div>
-
-        {source === "file" ? (
-          <div className="flex flex-col gap-1.5">
+                className="cursor-pointer rounded px-3 py-1.5 text-[13px] text-muted hover:text-fg data-active:bg-raised data-active:text-fg"
+              >
+                {option === "file" ? "File" : "URL"}
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+          <Tabs.Panel value="file" className="flex flex-col gap-1.5">
             <label htmlFor={fileId} className="label">
               NZB files
             </label>
@@ -113,19 +106,20 @@ export function AddNzbDialog({ initialFiles, onClose }: { initialFiles: File[]; 
                 ))}
               </ul>
             ) : null}
-          </div>
-        ) : (
-          <TextField
-            label="URL"
-            type="url"
-            value={url}
-            onChange={(event) => {
-              setUrl(event.currentTarget.value);
-            }}
-            placeholder="https://"
-            autoComplete="off"
-          />
-        )}
+          </Tabs.Panel>
+          <Tabs.Panel value="url">
+            <TextField
+              label="URL"
+              type="url"
+              value={url}
+              onChange={(event) => {
+                setUrl(event.currentTarget.value);
+              }}
+              placeholder="https://"
+              autoComplete="off"
+            />
+          </Tabs.Panel>
+        </Tabs.Root>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <SelectField label="Category" name="cat" options={categoryOptions(cats.data ?? ["*"])} defaultValue="*" />
