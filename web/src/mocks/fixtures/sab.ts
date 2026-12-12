@@ -1,182 +1,131 @@
-/* Canned SABnzbd /api data for `pnpm dev` and tests. */
-import type { ConfigItem, History, HistorySlot, JobFile, Queue, QueueSlot } from "~/api/types";
+/* Canned queue, history and config data for `pnpm dev` and tests. */
+import type { ConfigItem, HistoryEntry, JobFileItem, QueueJob, QueuePage } from "~/api/types";
 import { CURRENT_ID } from "./dashboard";
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
 const MINUTE_MS = 60_000;
 
-function slot(index: number, partial: Partial<QueueSlot> & Pick<QueueSlot, "nzo_id" | "filename">): QueueSlot {
+function job(position: number, partial: Partial<QueueJob> & Pick<QueueJob, "id" | "name">): QueueJob {
   return {
-    index,
-    unpackopts: "3",
-    priority: "Normal",
-    script: "None",
+    position,
+    state: "queued",
+    priority: "normal",
+    category: "tv",
+    post_processing: "delete",
+    script: null,
+    password: null,
     labels: [],
-    password: "",
-    cat: "tv",
-    mbleft: "2334.00",
-    mb: "2334.00",
-    size: "2.3 GB",
-    sizeleft: "2.3 GB",
-    percentage: "0",
-    mbmissing: "0.00",
+    size_bytes: Math.round(2334 * MIB),
+    remaining_bytes: Math.round(2334 * MIB),
+    missing_bytes: 0,
+    eta_secs: null,
+    added_at: 1_765_000_000_000,
+    posted_at: 1_764_700_000_000,
     direct_unpack: null,
-    status: "Queued",
-    timeleft: "0:00:00",
-    avg_age: "3d",
-    time_added: 1_765_000_000,
     ...partial,
   };
 }
 
-export function queueSlots(): QueueSlot[] {
+export function queueJobs(): QueueJob[] {
   return [
-    slot(0, {
-      nzo_id: CURRENT_ID,
-      filename: "Saltmarsh.S01E04.1080p.WEB.h264-KESTREL",
-      status: "Downloading",
-      mb: "2365.44",
-      mbleft: "615.00",
-      sizeleft: "615 MB",
-      percentage: "74",
-      timeleft: "0:01:12",
+    job(0, {
+      id: CURRENT_ID,
+      name: "Saltmarsh.S01E04.1080p.WEB.h264-KESTREL",
+      state: "downloading",
+      size_bytes: Math.round(2365.44 * MIB),
+      remaining_bytes: 615 * MIB,
+      eta_secs: 72,
     }),
-    slot(1, {
-      nzo_id: "SABnzbd_nzo_fjordline",
-      filename: "Fjordline.2019.2160p.UHD.BluRay.x265-ORCA",
-      cat: "movies",
-      priority: "High",
-      mb: "19046.40",
-      mbleft: "19046.40",
-      size: "18.6 GB",
-      sizeleft: "18.6 GB",
+    job(1, {
+      id: "SABnzbd_nzo_fjordline",
+      name: "Fjordline.2019.2160p.UHD.BluRay.x265-ORCA",
+      category: "movies",
+      priority: "high",
+      size_bytes: Math.round(18.6 * GIB),
+      remaining_bytes: Math.round(18.6 * GIB),
     }),
-    slot(2, {
-      nzo_id: "SABnzbd_nzo_saltmarsh05",
-      filename: "Saltmarsh.S01E05.1080p.WEB.h264-KESTREL",
-      status: "Propagating",
+    job(2, {
+      id: "SABnzbd_nzo_saltmarsh05",
+      name: "Saltmarsh.S01E05.1080p.WEB.h264-KESTREL",
+      state: "propagating",
     }),
-    slot(3, {
-      nzo_id: "SABnzbd_nzo_tern",
-      filename: "Arctic.Tern.Migration.2022.1080p.BluRay.x264-SKUA",
-      cat: "docs",
-      mb: "8130.00",
-      mbleft: "8130.00",
-      size: "7.9 GB",
-      sizeleft: "7.9 GB",
+    job(3, {
+      id: "SABnzbd_nzo_tern",
+      name: "Arctic.Tern.Migration.2022.1080p.BluRay.x264-SKUA",
+      category: "docs",
+      size_bytes: Math.round(7.9 * GIB),
+      remaining_bytes: Math.round(7.9 * GIB),
     }),
-    slot(4, {
-      nzo_id: "SABnzbd_nzo_reed",
-      filename: "Reed.Beds.S02E01.720p.WEB.h264-BITTERN",
-      status: "Paused",
+    job(4, {
+      id: "SABnzbd_nzo_reed",
+      name: "Reed.Beds.S02E01.720p.WEB.h264-BITTERN",
+      state: "paused",
       labels: ["DUPLICATE"],
     }),
-    slot(5, {
-      nzo_id: "SABnzbd_nzo_estuary",
-      filename: "Estuary.Sounds.2021.FLAC-CURLEW",
-      cat: "audio",
-      priority: "Low",
-      mb: "412.00",
-      mbleft: "412.00",
-      size: "412 MB",
-      sizeleft: "412 MB",
+    job(5, {
+      id: "SABnzbd_nzo_estuary",
+      name: "Estuary.Sounds.2021.FLAC-CURLEW",
+      category: "audio",
+      priority: "low",
+      size_bytes: 412 * MIB,
+      remaining_bytes: 412 * MIB,
     }),
   ];
 }
 
-export function queue(slots: QueueSlot[], paused: boolean): Queue {
-  return {
-    version: "4.5.0",
-    paused,
-    pause_int: "0",
-    diskspace1: "1945.60",
-    diskspace2: "1863.68",
-    speedlimit: "0",
-    speedlimit_abs: "0",
-    kbpersec: paused ? "0.00" : "48844.80",
-    speed: paused ? "0" : "47.7 M",
-    mbleft: "23961.60",
-    mb: "33000.00",
-    sizeleft: "23.4 GB",
-    size: "32.2 GB",
-    noofslots_total: slots.length,
-    status: paused ? "Paused" : "Downloading",
-    timeleft: "0:08:06",
-    noofslots: slots.length,
-    start: 0,
-    limit: 0,
-    slots: slots.map((item, index) => ({ ...item, index })),
-  };
+/** A queue page; positions follow the order given. */
+export function queuePage(jobs: QueueJob[]): QueuePage {
+  return { items: jobs.map((item, position) => ({ ...item, position })), total: jobs.length };
 }
 
 const HISTORY_NAMES = [
-  ["Saltmarsh.S01E03.1080p.WEB.h264-KESTREL", "tv", "Completed"],
-  ["Northern.Rail.Documentary.2023.720p.WEB-PLOVER", "docs", "Completed"],
-  ["Quiet.Orchard.S02E01.2160p.WEB.h265-STARLING", "tv", "Failed"],
-  ["Copperfield.Live.2022.FLAC-HERON", "audio", "Completed"],
-  ["Harbour.Lights.S03E08.720p.HDTV.x264-WREN", "tv", "Completed"],
-  ["Saltmarsh.S01E02.1080p.WEB.h264-KESTREL", "tv", "Completed"],
-  ["Kelp.Forest.2020.2160p.WEB.h265-OTTER", "movies", "Completed"],
-  ["Saltmarsh.S01E01.1080p.WEB.h264-KESTREL", "tv", "Completed"],
+  ["Saltmarsh.S01E03.1080p.WEB.h264-KESTREL", "tv", "completed"],
+  ["Northern.Rail.Documentary.2023.720p.WEB-PLOVER", "docs", "completed"],
+  ["Quiet.Orchard.S02E01.2160p.WEB.h265-STARLING", "tv", "failed"],
+  ["Copperfield.Live.2022.FLAC-HERON", "audio", "completed"],
+  ["Harbour.Lights.S03E08.720p.HDTV.x264-WREN", "tv", "completed"],
+  ["Saltmarsh.S01E02.1080p.WEB.h264-KESTREL", "tv", "completed"],
+  ["Kelp.Forest.2020.2160p.WEB.h265-OTTER", "movies", "completed"],
+  ["Saltmarsh.S01E01.1080p.WEB.h264-KESTREL", "tv", "completed"],
 ] as const;
 
-export function historySlots(now: number): HistorySlot[] {
-  return HISTORY_NAMES.map(([name, category, status], index) => ({
-    completed: Math.floor((now - (index + 1) * 25 * MINUTE_MS) / 1000),
+export function historyEntries(now: number): HistoryEntry[] {
+  return HISTORY_NAMES.map(([name, category, state], index) => ({
+    id: `SABnzbd_nzo_hist${index}`,
     name,
-    nzb_name: `${name}.nzb`,
+    state,
+    action: null,
     category,
-    pp: "D",
-    script: "None",
-    status,
-    nzo_id: `SABnzbd_nzo_hist${index}`,
-    storage: status === "Failed" ? "" : `/downloads/complete/${category}/${name}`,
-    path: `/downloads/incomplete/${name}`,
-    download_time: 400 + index * 37,
-    postproc_time: 30 + index * 4,
-    stage_log:
-      status === "Failed"
-        ? [{ name: "Download", actions: ["412 articles were missing"] }]
+    size_bytes: 2 * GIB,
+    downloaded_bytes: 2 * GIB,
+    completed_at: now - (index + 1) * 25 * MINUTE_MS,
+    download_secs: 400 + index * 37,
+    postprocessing_secs: 30 + index * 4,
+    storage: state === "failed" ? "" : `/downloads/complete/${category}/${name}`,
+    fail_message: state === "failed" ? "412 articles missing on every server" : "",
+    stages:
+      state === "failed"
+        ? [{ name: "Download", lines: ["412 articles were missing"] }]
         : [
-            { name: "Download", actions: [`Downloaded in ${7 + index} min at an average of 44.1 MB/s`] },
-            { name: "Repair", actions: ["[sample.par2] Quick Check OK"] },
-            { name: "Unpack", actions: ["Unpacked 1 files/folders in 12 seconds"] },
+            { name: "Download", lines: [`Downloaded in ${7 + index} min at an average of 44.1 MB/s`] },
+            { name: "Repair", lines: ["[sample.par2] Quick Check OK"] },
+            { name: "Unpack", lines: ["Unpacked 1 files/folders in 12 seconds"] },
           ],
-    downloaded: 2 * GIB,
-    fail_message: status === "Failed" ? "412 articles missing on every server" : "",
-    bytes: 2 * GIB,
-    archive: false,
-    time_added: Math.floor((now - (index + 2) * 25 * MINUTE_MS) / 1000),
-    size: "2.0 GB",
-    action_line: "",
-    loaded: false,
-    retry: status === "Failed",
+    script_line: "",
+    url: null,
+    retryable: state === "failed",
   }));
 }
 
-export function history(slots: HistorySlot[]): History {
-  return {
-    slots,
-    noofslots: slots.length,
-    ppslots: 0,
-    day_size: "312 G",
-    week_size: "1.2 T",
-    month_size: "4.1 T",
-    total_size: "38.2 T",
-    last_history_update: 1,
-  };
-}
-
-export function jobFiles(): JobFile[] {
+export function jobFiles(): JobFileItem[] {
   return Array.from({ length: 6 }, (_, index) => ({
-    filename: `saltmarsh.s01e04.part${String(index + 1).padStart(2, "0")}.rar`,
-    mbleft: index < 4 ? "0.00" : "48.20",
-    mb: "68.80",
-    bytes: "72142438.40",
-    age: "3d",
-    nzf_id: `SABnzbd_nzf_${index}`,
-    status: index < 4 ? "finished" : "active",
+    id: `SABnzbd_nzf_${index}`,
+    name: `saltmarsh.s01e04.part${String(index + 1).padStart(2, "0")}.rar`,
+    size_bytes: Math.round(68.8 * MIB),
+    remaining_bytes: index < 4 ? 0 : Math.round(48.2 * MIB),
+    state: index < 4 ? "finished" : "active",
+    par2_set: null,
   }));
 }
 

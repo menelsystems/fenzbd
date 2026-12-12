@@ -1,4 +1,5 @@
 import { Dialog as Base } from "@base-ui/react/dialog";
+import { useRef } from "react";
 import type { ReactNode } from "react";
 import { CloseIcon } from "./icons";
 
@@ -12,11 +13,16 @@ type DialogProps = {
   drawer?: boolean;
 };
 
+const FIELD = "input:not([type=hidden]):not([type=file]), textarea";
+
 /**
  * Modal dialog. Mount it to open it; any dismissal (Escape, the backdrop, the close button)
- * calls `onClose`, which unmounts it. Focus returns to whatever had it before.
+ * calls `onClose`, which unmounts it. Focus starts in the first text field, if any, and returns to
+ * whatever had it before.
  */
+
 export function Dialog({ title, onClose, children, footer, wide = false, drawer = false }: DialogProps) {
+  const popup = useRef<HTMLDivElement>(null);
   const shape = drawer
     ? "top-0 right-0 h-dvh w-[min(720px,100vw)] border-y-0 border-r-0"
     : `top-1/2 left-1/2 max-h-[calc(100dvh-32px)] -translate-1/2 rounded-[10px] ${wide ? "w-[min(760px,calc(100vw-32px))]" : "w-[min(480px,calc(100vw-32px))]"}`;
@@ -31,7 +37,12 @@ export function Dialog({ title, onClose, children, footer, wide = false, drawer 
     >
       <Base.Portal>
         <Base.Backdrop className="fixed inset-0 bg-black/60" />
-        <Base.Popup className={`fixed flex flex-col border border-line bg-surface text-fg ${shape}`}>
+        <Base.Popup
+          ref={popup}
+          // A form dialog starts in its first field; others on their first control.
+          initialFocus={() => popup.current?.querySelector<HTMLElement>(FIELD) ?? true}
+          className={`fixed flex flex-col border border-line bg-surface text-fg ${shape}`}
+        >
           <div className="flex items-center gap-3 border-b border-line px-5 py-4">
             <Base.Title className="m-0 min-w-0 flex-1 truncate text-title font-medium">{title}</Base.Title>
             <Base.Close

@@ -33,7 +33,7 @@ describe(QueuePage, () => {
     expect(screen.queryByRole("button", { name: FJORD })).not.toBeInTheDocument();
 
     await waitFor(() => {
-      expect(state.calls).toContain("queue delete SABnzbd_nzo_fjordline,SABnzbd_nzo_tern");
+      expect(state.calls).toContain("bulk delete SABnzbd_nzo_fjordline,SABnzbd_nzo_tern");
     });
   });
 
@@ -43,7 +43,7 @@ describe(QueuePage, () => {
     await user.click(await screen.findByRole("button", { name: `Pause ${FJORD}` }));
 
     await expect(screen.findByRole("button", { name: `Resume ${FJORD}` })).resolves.toBeInTheDocument();
-    expect(state.calls).toContain("queue pause SABnzbd_nzo_fjordline");
+    expect(state.calls).toContain("bulk pause SABnzbd_nzo_fjordline");
   });
 
   it("reorders with the keyboard", async () => {
@@ -53,7 +53,7 @@ describe(QueuePage, () => {
     grip.focus();
     await user.keyboard("{ArrowUp}");
     await waitFor(() => {
-      expect(state.calls).toContain("switch SABnzbd_nzo_tern 2");
+      expect(state.calls).toContain("move SABnzbd_nzo_tern 2");
     });
 
     expect(screen.getByRole("status")).toHaveTextContent(`${TERN} moved to position 3`);

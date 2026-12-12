@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { dropIndex, stepIndex } from "./queue-model";
 import { applyJobAction } from "~/api/mutations";
-import { queue, queueSlots } from "~/mocks/fixtures";
+import { queueJobs, queuePage } from "~/mocks/fixtures";
 
-const { slots } = queue(queueSlots(), false);
-const id = (index: number) => slots[index]?.nzo_id ?? "";
+const { items: slots } = queuePage(queueJobs());
+const id = (index: number) => slots[index]?.id ?? "";
 
 describe(dropIndex, () => {
   it("moves down past the target", () => {
@@ -30,27 +30,27 @@ describe(stepIndex, () => {
 });
 
 describe(applyJobAction, () => {
-  const base = queue(queueSlots(), false);
+  const base = queuePage(queueJobs());
 
   it("reorders optimistically", () => {
     const next = applyJobAction(base, { kind: "move", ids: [id(3)], to: 0 });
 
-    expect(next.slots[0]?.nzo_id).toBe(id(3));
+    expect(next.items[0]?.id).toBe(id(3));
   });
 
   it("removes deleted jobs", () => {
     const next = applyJobAction(base, { kind: "delete", ids: [id(0), id(1)], deleteFiles: false });
 
-    expect(next.slots).toHaveLength(base.slots.length - 2);
+    expect(next.items).toHaveLength(base.items.length - 2);
   });
 
-  it("pauses and sets priority by name", () => {
+  it("pauses and sets priority", () => {
     const paused = applyJobAction(base, { kind: "pause", ids: [id(0)] });
 
-    expect(paused.slots[0]?.status).toBe("Paused");
+    expect(paused.items[0]?.state).toBe("paused");
 
-    const high = applyJobAction(base, { kind: "priority", ids: [id(0)], priority: 2 });
+    const high = applyJobAction(base, { kind: "priority", ids: [id(0)], priority: "force" });
 
-    expect(high.slots[0]?.priority).toBe("Force");
+    expect(high.items[0]?.priority).toBe("force");
   });
 });

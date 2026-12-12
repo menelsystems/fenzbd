@@ -7,10 +7,10 @@ import type { OpenPanel } from "./QueuePanels";
 import { QueueRow } from "./QueueRow";
 import type { DropMark, RowDrag } from "./QueueRow";
 import { useJobAction } from "~/api/mutations";
-import type { QueueSlot } from "~/api/types";
+import type { QueueJob } from "~/api/types";
 
 type QueueListProps = {
-  slots: QueueSlot[];
+  slots: QueueJob[];
   lastIndex: number;
   selected: ReadonlySet<string>;
   onToggle: (id: string, on: boolean) => void;
@@ -33,7 +33,7 @@ export function QueueList({ slots, lastIndex, selected, onToggle, onAnnounce }: 
   const context = useMemo(
     () => ({
       lastIndex,
-      openPanel: (kind: PanelKind, slot: QueueSlot) => {
+      openPanel: (kind: PanelKind, slot: QueueJob) => {
         setPanel({ kind, slot });
       },
     }),
@@ -42,13 +42,13 @@ export function QueueList({ slots, lastIndex, selected, onToggle, onAnnounce }: 
 
   const move = (id: string, to: number) => {
     action.mutate({ kind: "move", ids: [id], to });
-    const name = slots.find((slot) => slot.nzo_id === id)?.filename ?? "Job";
+    const name = slots.find((slot) => slot.id === id)?.name ?? "Job";
     onAnnounce(`${name} moved to position ${to + 1}`);
   };
 
-  const rowDrag = (slot: QueueSlot): RowDrag => ({
-    mark: dropMark(drag, slot.nzo_id),
-    dragging: drag?.id === slot.nzo_id,
+  const rowDrag = (slot: QueueJob): RowDrag => ({
+    mark: dropMark(drag, slot.id),
+    dragging: drag?.id === slot.id,
     onDragStart: (id) => {
       setDrag({ id, overId: null, after: false });
     },
@@ -82,9 +82,9 @@ export function QueueList({ slots, lastIndex, selected, onToggle, onAnnounce }: 
       <ul aria-label="Queue" className="panel m-0 list-none overflow-hidden p-0">
         {slots.map((slot) => (
           <QueueRow
-            key={slot.nzo_id}
+            key={slot.id}
             slot={slot}
-            selected={selected.has(slot.nzo_id)}
+            selected={selected.has(slot.id)}
             onToggle={onToggle}
             drag={rowDrag(slot)}
           />

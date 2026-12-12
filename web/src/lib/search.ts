@@ -30,16 +30,21 @@ export const HISTORY_PAGE_SIZE = 30;
 /** `queueQuery` parameters for a validated search (shared by the page and its loader). */
 export function queueParams(search: ListSearch) {
   const page = search.page ?? 1;
-  return { start: (page - 1) * QUEUE_PAGE_SIZE, limit: QUEUE_PAGE_SIZE, search: search.query ?? "" };
+  return { offset: (page - 1) * QUEUE_PAGE_SIZE, limit: QUEUE_PAGE_SIZE, search: search.query ?? "" };
 }
 
 /** `historyQuery` parameters for a validated search. */
-export function historyParams(search: ListSearch) {
+export function historyParams(search: ListSearch): {
+  offset: number;
+  limit: number;
+  search: string;
+  status: "" | "completed" | "failed";
+} {
   const page = search.page ?? 1;
   return {
-    start: (page - 1) * HISTORY_PAGE_SIZE,
+    offset: (page - 1) * HISTORY_PAGE_SIZE,
     limit: HISTORY_PAGE_SIZE,
     search: search.query ?? "",
-    status: search.status ?? "",
+    status: search.status === "completed" || search.status === "failed" ? search.status : "",
   };
 }

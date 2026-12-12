@@ -19,6 +19,11 @@ use utoipa::{Modify, OpenApi, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+mod history;
+mod model;
+mod queue;
+mod status;
+
 use super::{COOKIE, CSRF_HEADER, Ctx, Shared, cookie, csrf_token, ct_eq, peer_ip, session_ok};
 use crate::v1::{API_VERSION, ArticleMap, Overview, VersionInfo};
 
@@ -164,7 +169,37 @@ fn open_routes() -> OpenApiRouter<Shared> {
 fn authed_routes() -> OpenApiRouter<Shared> {
     OpenApiRouter::new()
         .routes(routes!(overview))
-        .routes(routes!(articles))
+        .nest(
+            "/status",
+            OpenApiRouter::new()
+                .routes(routes!(status::get_status))
+                .routes(routes!(status::pause))
+                .routes(routes!(status::resume))
+                .routes(routes!(status::set_speed_limit)),
+        )
+        .nest(
+            "/warnings",
+            OpenApiRouter::new().routes(routes!(status::warnings, status::clear_warnings)),
+        )
+        .nest(
+            "/queue",
+            OpenApiRouter::new()
+                .routes(routes!(queue::list, queue::upload))
+                .routes(routes!(queue::add_url))
+                .routes(routes!(queue::bulk))
+                .routes(routes!(queue::get_one, queue::update, queue::remove))
+                .routes(routes!(queue::move_job))
+                .routes(routes!(queue::files))
+                .routes(routes!(articles)),
+        )
+        .nest(
+            "/history",
+            OpenApiRouter::new()
+                .routes(routes!(history::list, history::purge))
+                .routes(routes!(history::retry_failed))
+                .routes(routes!(history::remove))
+                .routes(routes!(history::retry)),
+        )
 }
 
 /// The OpenAPI document of the native API.
@@ -273,7 +308,7 @@ async fn overview(State(st): State<Shared>) -> Json<Overview> {
 }
 
 /// Article map of a queued job.
-#[utoipa::path(get, path = "/queue/{id}/articles", tag = "queue",
+#[utoipa::path(get, path = "/{id}/articles", tag = "queue",
     params(("id" = String, Path, description = "Job id")),
     responses((status = 200, body = ArticleMap), (status = 404, body = ErrorBody)))]
 async fn articles(

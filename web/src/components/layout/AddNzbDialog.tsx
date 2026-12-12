@@ -22,12 +22,13 @@ function readForm(form: HTMLFormElement): Omit<AddNzb, "files" | "url"> {
     const value = data.get(name);
     return typeof value === "string" ? value : "";
   };
-  const pp = text("pp");
+  const priority = PRIORITY_OPTIONS.find((option) => option.value === text("priority"))?.value;
+  const pp = PP_OPTIONS.find((option) => option.value === text("pp"))?.value;
   return {
-    cat: text("cat"),
-    priority: Number(text("priority")),
-    ...(pp === "" ? {} : { pp: Number(pp) }),
-    nzbname: text("nzbname"),
+    category: text("cat"),
+    ...(priority ? { priority } : {}),
+    ...(pp ? { postProcessing: pp } : {}),
+    name: text("nzbname"),
     password: text("password"),
   };
 }
@@ -123,7 +124,7 @@ export function AddNzbDialog({ initialFiles, onClose }: { initialFiles: File[]; 
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <SelectField label="Category" name="cat" options={categoryOptions(cats.data ?? ["*"])} defaultValue="*" />
-          <SelectField label="Priority" name="priority" options={[...PRIORITY_OPTIONS]} defaultValue="-100" />
+          <SelectField label="Priority" name="priority" options={[...PRIORITY_OPTIONS]} defaultValue="" />
           <SelectField label="Post-processing" name="pp" options={[...PP_OPTIONS]} defaultValue="" />
           <TextField label="Name" name="nzbname" autoComplete="off" />
           <TextField label="Password" name="password" type="password" autoComplete="off" />

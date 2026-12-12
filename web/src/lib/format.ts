@@ -64,16 +64,6 @@ export function formatDuration(totalSeconds: number | null): string {
   return `${Math.floor(secs / DAY)}d ${Math.floor((secs % DAY) / HOUR)}h`;
 }
 
-/** Parses SABnzbd's `H:MM:SS` / `D:HH:MM:SS` into seconds. */
-export function parseTimeLeft(text: string): number {
-  const parts = text.split(":").map(Number);
-  if (parts.some((part) => Number.isNaN(part))) {
-    return 0;
-  }
-  const [secs = 0, mins = 0, hours = 0, days = 0] = parts.toReversed();
-  return secs + mins * MINUTE + hours * HOUR + days * DAY;
-}
-
 /** Relative time for a past instant in ms: `4 min ago`, `3 h ago`, `2 d ago`. */
 export function formatAgo(atMs: number, nowMs: number): string {
   const secs = Math.max(0, Math.round((nowMs - atMs) / 1000));
@@ -111,4 +101,23 @@ export function formatDateTime(atMs: number): string {
 /** Display name for a SABnzbd category value (`*` and `None` are the default). */
 export function categoryLabel(cat: string): string {
   return cat === "*" || cat === "None" || cat === "" ? "default" : cat;
+}
+
+const UNIT_BYTES: Record<string, number> = { "": 1, K: KIB, M: KIB * KIB, G: KIB * KIB * KIB };
+
+/**
+ * A speed limit typed by a person: `2M`, `500K`, `1.5G` (bytes per second) or `50%` of the line
+ * speed. `null` when it cannot be read.
+ */
+export function parseSpeedLimit(text: string): { bps: number } | { percent: number } | null {
+  const match = /^(?<amount>\d+(?:\.\d+)?)\s*(?<unit>[kmg%]?)b?(?:\/s)?$/iu.exec(text.trim());
+  const amount = Number(match?.groups?.["amount"]);
+  const unit = (match?.groups?.["unit"] ?? "").toUpperCase();
+  if (!match || !Number.isFinite(amount) || amount <= 0) {
+    return null;
+  }
+  if (unit === "%") {
+    return amount <= 100 ? { percent: Math.round(amount) } : null;
+  }
+  return { bps: Math.round(amount * (UNIT_BYTES[unit] ?? 1)) };
 }

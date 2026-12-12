@@ -6,7 +6,7 @@ import {
   formatDuration,
   formatMbps,
   formatPercent,
-  parseTimeLeft,
+  parseSpeedLimit,
 } from "./format";
 
 describe(formatBytes, () => {
@@ -26,12 +26,6 @@ describe("durations", () => {
     expect(formatDuration(null)).toBe("—");
   });
 
-  it("parses SABnzbd time left", () => {
-    expect(parseTimeLeft("0:05:12")).toBe(312);
-    expect(parseTimeLeft("1:02:03:04")).toBe(93_784);
-    expect(parseTimeLeft("bad")).toBe(0);
-  });
-
   it("describes age", () => {
     expect(formatAgo(0, 4 * 60_000)).toBe("4 min ago");
     expect(formatAgo(0, 3 * 3_600_000)).toBe("3 h ago");
@@ -48,5 +42,20 @@ describe("numbers", () => {
   it("names the default category", () => {
     expect(categoryLabel("*")).toBe("default");
     expect(categoryLabel("tv")).toBe("tv");
+  });
+});
+
+describe(parseSpeedLimit, () => {
+  it("reads sizes and percentages", () => {
+    expect(parseSpeedLimit("2M")).toStrictEqual({ bps: 2 * 1024 * 1024 });
+    expect(parseSpeedLimit("500k")).toStrictEqual({ bps: 500 * 1024 });
+    expect(parseSpeedLimit("1.5 GB/s")).toStrictEqual({ bps: 1.5 * 1024 * 1024 * 1024 });
+    expect(parseSpeedLimit("50%")).toStrictEqual({ percent: 50 });
+  });
+
+  it("rejects what it cannot read", () => {
+    expect(parseSpeedLimit("fast")).toBeNull();
+    expect(parseSpeedLimit("150%")).toBeNull();
+    expect(parseSpeedLimit("0")).toBeNull();
   });
 });

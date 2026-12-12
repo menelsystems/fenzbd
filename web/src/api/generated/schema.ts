@@ -4,6 +4,75 @@
  */
 
 export interface paths {
+    "/api/v1/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** History, newest first; jobs still in post-processing come first. */
+        get: operations["history_list"];
+        put?: never;
+        post?: never;
+        /** Removes many entries at once. */
+        delete: operations["history_purge"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/history/retry-failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queues every retryable failed job again. */
+        post: operations["history_retry_failed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/history/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Removes an entry. A job still in post-processing is stopped. */
+        delete: operations["history_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/history/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queues a failed job again. */
+        post: operations["history_retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/overview": {
         parameters: {
             query?: never;
@@ -21,6 +90,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The queue, in order. */
+        get: operations["queue_list"];
+        put?: never;
+        /** Adds jobs from uploaded NZB files. */
+        post: operations["queue_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queue/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Applies one action to many jobs. */
+        post: operations["queue_bulk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queue/url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds a job from a URL. */
+        post: operations["queue_add_url"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queue/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One job. */
+        get: operations["queue_get"];
+        put?: never;
+        post?: never;
+        /** Removes a job. */
+        delete: operations["queue_remove"];
+        options?: never;
+        head?: never;
+        /** Changes a job. */
+        patch: operations["queue_update"];
+        trace?: never;
+    };
     "/api/v1/queue/{id}/articles": {
         parameters: {
             query?: never;
@@ -31,6 +171,108 @@ export interface paths {
         /** Article map of a queued job. */
         get: operations["articles"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queue/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Files of a job. */
+        get: operations["queue_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queue/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Moves a job to a position. */
+        post: operations["queue_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Global download state. */
+        get: operations["status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/status/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pauses downloading. */
+        post: operations["status_pause"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/status/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resumes downloading. */
+        post: operations["status_resume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/status/speed-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Sets or clears the speed limit. */
+        put: operations["status_set_speed_limit"];
         post?: never;
         delete?: never;
         options?: never;
@@ -55,10 +297,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/warnings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Warnings and errors since they were last cleared, oldest first. */
+        get: operations["warnings_list"];
+        put?: never;
+        post?: never;
+        /** Clears the warnings. */
+        delete: operations["warnings_clear"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Options for new jobs. Absent = the category's default. */
+        AddOptions: {
+            /** @description Category. */
+            category?: string | null;
+            /** @description Job name (instead of the NZB's). */
+            name?: string | null;
+            /** @description Archive password. */
+            password?: string | null;
+            post_processing?: components["schemas"]["PostProcessingValue"] | null;
+            priority?: components["schemas"]["JobPriorityValue"] | null;
+            /** @description Script; empty = none. */
+            script?: string | null;
+        };
+        /** @description A URL to add. */
+        AddUrl: components["schemas"]["AddOptions"] & {
+            /** @description `http(s)` URL of an NZB. */
+            url: string;
+        };
+        /** @description Ids of the jobs created. */
+        Added: {
+            /** @description One id per created job. */
+            ids: string[];
+        };
         /**
          * @description Archive type of a job.
          * @enum {string}
@@ -124,6 +407,39 @@ export interface components {
              */
             idx: number;
         };
+        /** @description Jobs and an action. */
+        Bulk: components["schemas"]["BulkAction"] & {
+            /** @description Job ids. */
+            ids: string[];
+        };
+        /** @description What to do to many jobs at once. */
+        BulkAction: {
+            /** @enum {string} */
+            action: "pause";
+        } | {
+            /** @enum {string} */
+            action: "resume";
+        } | {
+            /** @enum {string} */
+            action: "delete";
+            /** @description Also delete downloaded data. */
+            delete_files?: boolean;
+        } | {
+            /** @enum {string} */
+            action: "priority";
+            /** @description The priority. */
+            priority: components["schemas"]["JobPriorityValue"];
+        } | {
+            /** @enum {string} */
+            action: "category";
+            /** @description The category; `*` = default. */
+            category: string;
+        } | {
+            /** @enum {string} */
+            action: "post_processing";
+            /** @description The level. */
+            post_processing: components["schemas"]["PostProcessingValue"];
+        };
         /** @description The job currently downloading. */
         CurrentJob: {
             /**
@@ -158,6 +474,26 @@ export interface components {
              */
             size_bytes: number;
         };
+        /** @description Space of one folder. */
+        Disk: {
+            /**
+             * Format: int64
+             * @description Free bytes.
+             */
+            free_bytes: number;
+            /**
+             * Format: int64
+             * @description Total bytes.
+             */
+            total_bytes: number;
+        };
+        /** @description Both download folders. */
+        Disks: {
+            /** @description Complete folder. */
+            complete: components["schemas"]["Disk"];
+            /** @description Incomplete folder. */
+            incomplete: components["schemas"]["Disk"];
+        };
         /** @description Jobs finished since local midnight. */
         DoneToday: {
             /**
@@ -188,6 +524,11 @@ export interface components {
             /** @description Human-readable explanation. */
             message: string;
         };
+        /**
+         * @description Download state of a file.
+         * @enum {string}
+         */
+        FileState: "finished" | "active" | "queued";
         /** @description Free space of the incomplete and complete folders. */
         FreeBytes: {
             /**
@@ -200,6 +541,56 @@ export interface components {
              * @description Incomplete folder.
              */
             incomplete: number;
+        };
+        /** @description A finished job, or one in post-processing. */
+        HistoryEntry: {
+            /** @description What post-processing is doing now (e.g. `Unpacking 3/5`); null when finished. */
+            action: string | null;
+            /** @description Category; null = none. */
+            category: string | null;
+            /**
+             * Format: int64
+             * @description When it finished (Unix ms); null while post-processing.
+             */
+            completed_at: number | null;
+            /**
+             * Format: int64
+             * @description Seconds spent downloading.
+             */
+            download_secs: number;
+            /**
+             * Format: int64
+             * @description Bytes downloaded.
+             */
+            downloaded_bytes: number;
+            /** @description Why it failed; empty when it did not. */
+            fail_message: string;
+            /** @description Job id. */
+            id: string;
+            /** @description Name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Seconds spent post-processing.
+             */
+            postprocessing_secs: number;
+            /** @description A failed job whose files are still on disk, so it can be retried. */
+            retryable: boolean;
+            /** @description Last line of script output. */
+            script_line: string;
+            /**
+             * Format: int64
+             * @description Size.
+             */
+            size_bytes: number;
+            /** @description Post-processing log, per stage. */
+            stages: components["schemas"]["Stage"][];
+            /** @description `completed` or `failed`, or the post-processing stage it is in. */
+            state: components["schemas"]["JobState"];
+            /** @description Final folder. */
+            storage: string;
+            /** @description Where the NZB came from, for URL jobs. */
+            url: string | null;
         };
         /** @description A finished job. */
         HistoryItem: {
@@ -231,11 +622,77 @@ export interface components {
             /** @description Relative to complete_dir when inside it, else absolute. */
             storage: string;
         };
+        /** @description A page of history. */
+        HistoryPage: {
+            /** @description Entries: post-processing first, then newest first. */
+            items: components["schemas"]["HistoryEntry"][];
+            /** @description Entries matching the filters, over all pages. */
+            total: number;
+        };
         /**
          * @description Final status of a history item.
          * @enum {string}
          */
         HistoryStatus: "completed" | "failed";
+        /** @description A job in the queue. */
+        Job: {
+            /**
+             * Format: int64
+             * @description When it was added (Unix ms).
+             */
+            added_at: number;
+            /** @description Category; null = none. */
+            category: string | null;
+            /** @description Direct-unpack progress while active. */
+            direct_unpack: string | null;
+            /**
+             * Format: int64
+             * @description Seconds until done at the current speed, counting the jobs ahead; null when it is not
+             *     downloading.
+             */
+            eta_secs: number | null;
+            /** @description Job id. */
+            id: string;
+            /** @description Labels such as `DUPLICATE`, `ENCRYPTED`. */
+            labels: string[];
+            /**
+             * Format: int64
+             * @description Known missing on every server.
+             */
+            missing_bytes: number;
+            /** @description Display name. */
+            name: string;
+            /** @description Archive password; null = none. */
+            password: string | null;
+            /** @description Zero-based position in the whole queue (searching does not change it). */
+            position: number;
+            /** @description Post-processing. */
+            post_processing: components["schemas"]["PostProcessingValue"];
+            /**
+             * Format: int64
+             * @description Average posting date of its articles (Unix ms); null when unknown.
+             */
+            posted_at: number | null;
+            /** @description Priority. */
+            priority: components["schemas"]["JobPriorityValue"];
+            /**
+             * Format: int64
+             * @description Still to download.
+             */
+            remaining_bytes: number;
+            /** @description Post-processing script; null = none. */
+            script: string | null;
+            /**
+             * Format: int64
+             * @description Total size.
+             */
+            size_bytes: number;
+            /**
+             * @description Where the job is, as the user sees it (a queued job of a running queue is
+             *     `downloading`).
+             */
+            state: components["schemas"]["JobState"];
+        };
         /** @description A job in the pipeline. */
         JobCard: {
             /** @description Category. */
@@ -271,11 +728,62 @@ export interface components {
              */
             waiting_until: number | null;
         };
+        /** @description One file of a job. */
+        JobFileItem: {
+            /** @description File id. */
+            id: string;
+            /** @description File name. */
+            name: string;
+            /** @description Par2 set, for extra par2 files held back until needed. */
+            par2_set: string | null;
+            /**
+             * Format: int64
+             * @description Still to download.
+             */
+            remaining_bytes: number;
+            /**
+             * Format: int64
+             * @description Size.
+             */
+            size_bytes: number;
+            /** @description Download state. */
+            state: components["schemas"]["FileState"];
+        };
         /**
          * @description Queue priority as shown on a job card.
          * @enum {string}
          */
         JobPriority: "force" | "repair" | "high" | "normal" | "low" | "paused";
+        /**
+         * @description Queue priority of a job.
+         * @enum {string}
+         */
+        JobPriorityValue: "default" | "force" | "high" | "normal" | "low" | "paused";
+        /**
+         * @description Where a job is in its life.
+         * @enum {string}
+         */
+        JobState: "queued" | "paused" | "downloading" | "grabbing" | "fetching" | "checking" | "propagating" | "quick_check" | "verifying" | "repairing" | "extracting" | "moving" | "running" | "completed" | "failed" | "deleted";
+        /** @description Fields to change on a job. Absent fields stay as they are. */
+        JobUpdate: {
+            /** @description Category; `*` = the default category. */
+            category?: string | null;
+            /** @description New name. */
+            name?: string | null;
+            /** @description Archive password; empty clears it. */
+            password?: string | null;
+            /** @description Pause or resume the job. */
+            paused?: boolean | null;
+            post_processing?: components["schemas"]["PostProcessingValue"] | null;
+            priority?: components["schemas"]["JobPriorityValue"] | null;
+            /** @description Script; empty = none. */
+            script?: string | null;
+        };
+        /** @description New position of a job. */
+        Move: {
+            /** @description Zero-based index in the queue. */
+            position: number;
+        };
         /** @description Post-download expectations of a job. */
         NextSteps: {
             archive: components["schemas"]["ArchiveKind"] | null;
@@ -337,6 +845,14 @@ export interface components {
              */
             today_bytes: number;
         };
+        /** @description How long to pause. */
+        Pause: {
+            /**
+             * Format: int64
+             * @description Resume automatically after this many seconds; absent = until resumed.
+             */
+            duration_secs?: number | null;
+        };
         /** @description Jobs grouped by pipeline stage. */
         Pipeline: {
             /** @description Downloading. */
@@ -354,6 +870,31 @@ export interface components {
             repair: components["schemas"]["JobCard"][];
             /** @description Extracting. */
             unpack: components["schemas"]["JobCard"][];
+        };
+        /**
+         * @description What happens after download.
+         * @enum {string}
+         */
+        PostProcessingValue: "none" | "repair" | "unpack" | "delete";
+        /** @description A page of the queue. */
+        QueuePage: {
+            /** @description Jobs in queue order. */
+            items: components["schemas"]["Job"][];
+            /** @description Jobs matching the search, over all pages. */
+            total: number;
+        };
+        /** @description Download quota. */
+        Quota: {
+            /**
+             * Format: int64
+             * @description Left in this period (negative when overrun).
+             */
+            left_bytes: number;
+            /**
+             * Format: int64
+             * @description Allowed per period.
+             */
+            total_bytes: number;
         };
         /** @description What repair would take. */
         RepairOutlook: {
@@ -377,6 +918,21 @@ export interface components {
              * @description Number of postponed par2 volumes.
              */
             volumes_postponed: number;
+        };
+        /** @description The job created by a retry. */
+        Retried: {
+            /** @description Id of the queued job. */
+            id: string;
+        };
+        /** @description Ids of the jobs queued again. */
+        RetriedAll: {
+            /** @description One id per retried job. */
+            ids: string[];
+        };
+        /** @description Options for a retry. */
+        Retry: {
+            /** @description Archive password to try this time. */
+            password?: string | null;
         };
         /** @description One server of the overview. */
         ServerLive: {
@@ -440,6 +996,10 @@ export interface components {
          * @enum {string}
          */
         ServerLiveState: "active" | "idle" | "penalised" | "disabled";
+        /** @description A new speed limit. */
+        SetSpeedLimit: {
+            limit?: components["schemas"]["SpeedLimitValue"] | null;
+        };
         /** @description Ring buffer of per-server speed samples. */
         SpeedHistory: {
             /**
@@ -451,6 +1011,20 @@ export interface components {
             samples: components["schemas"]["SpeedSample"][];
             /** @description Column order of `samples[].bps`. */
             servers: components["schemas"]["SpeedServer"][];
+        };
+        /** @description A speed limit: either absolute or a share of the configured line speed. */
+        SpeedLimitValue: {
+            /**
+             * Format: int64
+             * @description Bytes per second.
+             */
+            bps: number;
+        } | {
+            /**
+             * Format: int32
+             * @description Percent of the line speed (`bandwidth_max`).
+             */
+            percent: number;
         };
         /** @description One speed sample. */
         SpeedSample: {
@@ -469,6 +1043,57 @@ export interface components {
             /** @description Config section name. */
             id: string;
         };
+        /** @description Log lines of one post-processing stage. */
+        Stage: {
+            /** @description Log lines. */
+            lines: string[];
+            /** @description Stage name (`Download`, `Repair`, `Unpack`, ...). */
+            name: string;
+        };
+        /** @description Global download state. */
+        Status: {
+            /** @description Space of the incomplete and complete folders. */
+            disk: components["schemas"]["Disks"];
+            /**
+             * Format: int64
+             * @description Seconds until the queue is done at the current speed; null when idle or paused.
+             */
+            eta_secs: number | null;
+            /** @description Action when the queue finishes; null = none. */
+            on_queue_finish: string | null;
+            /** @description Downloading is paused. */
+            paused: boolean;
+            /**
+             * Format: int64
+             * @description When a timed pause ends (Unix ms); null without a timer.
+             */
+            paused_until: number | null;
+            /** @description Post-processing is paused too. */
+            postprocessing_paused: boolean;
+            quota: components["schemas"]["Quota"] | null;
+            /**
+             * Format: int64
+             * @description Bytes left over the whole queue.
+             */
+            remaining_bytes: number;
+            /**
+             * Format: int64
+             * @description Current download speed.
+             */
+            speed_bps: number;
+            speed_limit: components["schemas"]["SpeedLimitValue"] | null;
+            /** @description Warnings waiting to be read. */
+            warning_count: number;
+        };
+        /**
+         * @description Multipart upload: one or more `file` parts, plus an optional `options` part holding
+         *     [`AddOptions`] as JSON.
+         */
+        Upload: {
+            /** @description NZB files (`.nzb`, `.gz`, `.bz2`, `.zip`, `.rar`, `.7z`). */
+            file: string[];
+            options?: components["schemas"]["AddOptions"] | null;
+        };
         /** @description `GET /api/v1/version`. */
         VersionInfo: {
             /**
@@ -479,6 +1104,18 @@ export interface components {
             /** @description Application version. */
             version: string;
         };
+        /** @description A retained warning or error. */
+        Warning: {
+            /**
+             * Format: int64
+             * @description When it happened (Unix ms).
+             */
+            at: number;
+            /** @description `warning`, `error` or `critical`. */
+            level: string;
+            /** @description Message. */
+            message: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -488,6 +1125,248 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    history_list: {
+        parameters: {
+            query?: {
+                /** @description Only completed or only failed jobs. */
+                status?: "completed" | "failed";
+                /** @description Case-insensitive substring of the name. */
+                search?: string;
+                /** @description Only this category (`*` = default). */
+                category?: string;
+                /** @description Rows to skip. */
+                offset?: number;
+                /** @description Rows to return; 0 or absent = all. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    history_purge: {
+        parameters: {
+            query?: {
+                /** @description Only completed or only failed entries; absent = both. */
+                status?: "completed" | "failed";
+                /** @description Also delete the folders of failed jobs. */
+                delete_files?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    history_retry_failed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetriedAll"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    history_remove: {
+        parameters: {
+            query?: {
+                /** @description Also delete the job's folder. */
+                delete_files?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Job id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    history_retry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Retry"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Retried"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     overview: {
         parameters: {
             query?: never;
@@ -517,6 +1396,382 @@ export interface operations {
             };
             /** @description Client outside the allowed network exposure. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    queue_list: {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive substring of the name. */
+                search?: string;
+                /** @description Rows to skip. */
+                offset?: number;
+                /** @description Rows to return; 0 or absent = all. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueuePage"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    queue_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Upload"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Added"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not acceptable. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    queue_bulk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Bulk"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    queue_add_url: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddUrl"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Added"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not acceptable. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    queue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    queue_remove: {
+        parameters: {
+            query?: {
+                /** @description Also delete what was downloaded so far. */
+                delete_files?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Job id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    queue_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobUpdate"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -576,6 +1831,271 @@ export interface operations {
             };
         };
     };
+    queue_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobFileItem"][];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    queue_move: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Move"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Status"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    status_pause: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Pause"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    status_resume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    status_set_speed_limit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSpeedLimit"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     version: {
         parameters: {
             query?: never;
@@ -592,6 +2112,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionInfo"];
+                };
+            };
+        };
+    };
+    warnings_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Warning"][];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    warnings_clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

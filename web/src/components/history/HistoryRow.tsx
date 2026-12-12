@@ -1,37 +1,38 @@
 import { Button as BaseButton } from "@base-ui/react/button";
 import { useId, useState } from "react";
 import { useHistoryAction } from "~/api/mutations";
-import type { HistorySlot } from "~/api/types";
+import type { HistoryEntry, JobState } from "~/api/types";
+import { STATE_LABELS } from "~/components/queue/queue-model";
 import { Button } from "~/components/ui/Button";
 import { ChevronIcon } from "~/components/ui/icons";
-import { categoryLabel, formatDateTime, formatDuration } from "~/lib/format";
+import { categoryLabel, formatBytes, formatDateTime, formatDuration } from "~/lib/format";
 
-function statusClass(status: string): string {
-  if (status === "Failed") {
+function stateClass(state: JobState): string {
+  if (state === "failed") {
     return "text-bad";
   }
-  return status === "Completed" ? "text-fg" : "text-primary";
+  return state === "completed" ? "text-fg" : "text-primary";
 }
 
-function Details({ slot }: { slot: HistorySlot }) {
+function Details({ slot }: { slot: HistoryEntry }) {
   const history = useHistoryAction();
-  const failed = slot.status === "Failed";
+  const failed = slot.state === "failed";
   return (
     <div className="flex flex-col gap-4 px-4 pt-1 pb-4 sm:pl-11">
       {slot.fail_message ? <p className="m-0 text-meta text-bad">{slot.fail_message}</p> : null}
       <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-1.5 text-meta">
         <dt className="text-muted">Location</dt>
-        <dd className="mono m-0 [overflow-wrap:anywhere]">{slot.storage || slot.path || "—"}</dd>
+        <dd className="mono m-0 [overflow-wrap:anywhere]">{slot.storage || "—"}</dd>
         <dt className="text-muted">Download</dt>
-        <dd className="mono m-0">{formatDuration(slot.download_time)}</dd>
+        <dd className="mono m-0">{formatDuration(slot.download_secs)}</dd>
         <dt className="text-muted">Post-processing</dt>
-        <dd className="mono m-0">{formatDuration(slot.postproc_time)}</dd>
-        {slot.stage_log.map((stage) => (
+        <dd className="mono m-0">{formatDuration(slot.postprocessing_secs)}</dd>
+        {slot.stages.map((stage) => (
           <div key={stage.name} className="contents">
             <dt className="text-muted">{stage.name}</dt>
             <dd className="m-0">
               <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-dim">
-                {stage.actions.map((line) => (
+                {stage.lines.map((line) => (
                   <li key={line} className="[overflow-wrap:anywhere]">
                     {line}
                   </li>
@@ -42,11 +43,11 @@ function Details({ slot }: { slot: HistorySlot }) {
         ))}
       </dl>
       <div className="flex flex-wrap gap-2">
-        {failed || slot.retry ? (
+        {slot.retryable ? (
           <Button
             size="sm"
             onClick={() => {
-              history.mutate({ kind: "retry", id: slot.nzo_id });
+              history.mutate({ kind: "retry", id: slot.id });
             }}
           >
             Retry
@@ -54,17 +55,9 @@ function Details({ slot }: { slot: HistorySlot }) {
         ) : null}
         <Button
           size="sm"
-          onClick={() => {
-            history.mutate({ kind: "delete", ids: [slot.nzo_id], deleteFiles: false, archive: true });
-          }}
-        >
-          Archive
-        </Button>
-        <Button
-          size="sm"
           variant="danger"
           onClick={() => {
-            history.mutate({ kind: "delete", ids: [slot.nzo_id], deleteFiles: failed, archive: false });
+            history.mutate({ kind: "delete", ids: [slot.id], deleteFiles: failed });
           }}
         >
           Delete
@@ -74,7 +67,7 @@ function Details({ slot }: { slot: HistorySlot }) {
   );
 }
 
-export function HistoryRow({ slot }: { slot: HistorySlot }) {
+export function HistoryRow({ slot }: { slot: HistoryEntry }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   return (
@@ -93,15 +86,15 @@ export function HistoryRow({ slot }: { slot: HistorySlot }) {
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="mono truncate text-body text-fg">{slot.name}</span>
           <span className="truncate text-meta text-muted">
-            {[categoryLabel(slot.category), slot.status === "Failed" ? slot.fail_message : slot.action_line]
+            {[categoryLabel(slot.category ?? ""), slot.state === "failed" ? slot.fail_message : slot.action]
               .filter(Boolean)
               .join(" · ")}
           </span>
         </span>
-        <span className={`text-meta ${statusClass(slot.status)}`}>{slot.status}</span>
-        <span className="mono hidden text-meta text-dim sm:block">{slot.size}</span>
+        <span className={`text-meta ${stateClass(slot.state)}`}>{STATE_LABELS[slot.state]}</span>
+        <span className="mono hidden text-meta text-dim sm:block">{formatBytes(slot.size_bytes)}</span>
         <span className="mono hidden text-right text-meta text-muted sm:block">
-          {slot.completed ? formatDateTime(slot.completed * 1000) : "—"}
+          {slot.completed_at === null ? "—" : formatDateTime(slot.completed_at)}
         </span>
       </BaseButton>
       <div id={panelId} hidden={!open}>

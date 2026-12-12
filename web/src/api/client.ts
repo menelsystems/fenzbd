@@ -142,6 +142,14 @@ function errorMessage(body: unknown, response: Response): string {
   return `HTTP ${response.status}`;
 }
 
+/** Success of a native API call without a body (204), or an {@link ApiError}. */
+export function unwrapEmpty({ error, response }: Outcome<unknown>): null {
+  if (!response.ok || error !== undefined) {
+    throw new ApiError(errorMessage(error, response), response.status, response.status === NOT_FOUND);
+  }
+  return null;
+}
+
 /** The data of a native API call, or an {@link ApiError}. A 404 is marked `notAvailable`. */
 export function unwrap<Data>({ data, error, response }: Outcome<Data>): Data {
   if (error !== undefined || data === undefined) {

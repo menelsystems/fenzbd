@@ -10,18 +10,21 @@ import { TextField } from "~/components/ui/fields";
 import { GaugeIcon } from "~/components/ui/icons";
 import { Menu } from "~/components/ui/Menu";
 import type { MenuItem } from "~/components/ui/Menu";
-import { formatSpeed } from "~/lib/format";
+import { formatSpeed, parseSpeedLimit } from "~/lib/format";
 
 // oxlint-disable-next-line no-magic-numbers -- the preset values are the data
 const PRESETS_MB = [5, 10, 25, 50, 100] as const;
 
-function CustomLimitDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (value: string) => void }) {
+type Limit = { bps: number } | { percent: number };
+
+function CustomLimitDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (value: Limit) => void }) {
   const formId = useId();
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = new FormData(event.currentTarget).get("limit");
-    if (typeof value === "string" && value.trim()) {
-      onSubmit(value.trim());
+    const limit = typeof value === "string" ? parseSpeedLimit(value) : null;
+    if (limit) {
+      onSubmit(limit);
       onClose();
     }
   };
@@ -57,7 +60,7 @@ export function SpeedLimitControl() {
       label: "No limit",
       checked: !limit,
       onSelect: () => {
-        setLimit.mutate("");
+        setLimit.mutate(null);
       },
     },
     ...PRESETS_MB.map((mb) => ({
@@ -65,7 +68,7 @@ export function SpeedLimitControl() {
       label: `${mb} MB/s`,
       checked: limit === mb * 1024 * 1024,
       onSelect: () => {
-        setLimit.mutate(`${mb}M`);
+        setLimit.mutate({ bps: mb * 1024 * 1024 });
       },
     })),
     {

@@ -30,6 +30,19 @@ export type SpeedSample = Schemas["SpeedSample"];
 export type SpeedServer = Schemas["SpeedServer"];
 export type VersionInfo = Schemas["VersionInfo"];
 
+// Native API resources.
+export type QueueJob = Schemas["Job"];
+export type QueuePage = Schemas["QueuePage"];
+export type JobState = Schemas["JobState"];
+export type JobPriorityValue = Schemas["JobPriorityValue"];
+export type PostProcessingValue = Schemas["PostProcessingValue"];
+export type JobFileItem = Schemas["JobFileItem"];
+export type HistoryEntry = Schemas["HistoryEntry"];
+export type HistoryPage = Schemas["HistoryPage"];
+export type Status = Schemas["Status"];
+export type SpeedLimitValue = Schemas["SpeedLimitValue"];
+export type AddOptions = Schemas["AddOptions"];
+
 // ---- SABnzbd /api ------------------------------------------------------------------------
 
 export type QueueSlot = {

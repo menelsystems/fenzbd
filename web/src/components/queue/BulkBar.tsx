@@ -4,20 +4,20 @@ import { useState } from "react";
 import { DeleteJobsDialog } from "./DeleteJobsDialog";
 import { useJobAction } from "~/api/mutations";
 import { catsQuery } from "~/api/queries";
-import type { QueueSlot } from "~/api/types";
+import type { QueueJob } from "~/api/types";
 import { buttonClass } from "~/components/ui/button-class";
 import { ChevronIcon } from "~/components/ui/icons";
 import { Menu } from "~/components/ui/Menu";
 import { categoryLabel } from "~/lib/format";
 import { JOB_PRIORITIES } from "~/lib/options";
 
-type BulkBarProps = { selected: QueueSlot[]; onClear: () => void };
+type BulkBarProps = { selected: QueueJob[]; onClear: () => void };
 
 export function BulkBar({ selected, onClear }: BulkBarProps) {
   const { data: cats = [] } = useQuery(catsQuery);
   const action = useJobAction();
   const [confirming, setConfirming] = useState(false);
-  const ids = selected.map((slot) => slot.nzo_id);
+  const ids = selected.map((slot) => slot.id);
   const menuTrigger = buttonClass("default", "sm");
   return (
     <Toolbar.Root
@@ -89,7 +89,7 @@ export function BulkBar({ selected, onClear }: BulkBarProps) {
       </Toolbar.Button>
       {confirming ? (
         <DeleteJobsDialog
-          names={selected.map((slot) => slot.filename)}
+          names={selected.map((slot) => slot.name)}
           onClose={() => {
             setConfirming(false);
           }}

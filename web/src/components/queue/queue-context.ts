@@ -1,5 +1,5 @@
 import { createContext, use } from "react";
-import type { QueueSlot } from "~/api/types";
+import type { QueueJob } from "~/api/types";
 
 export type PanelKind = "details" | "rename" | "delete";
 
@@ -7,7 +7,7 @@ export type QueueContextValue = {
   /** Absolute index of the last job, for "Move to bottom". */
   lastIndex: number;
   /** Opens a job dialog; it is owned by the page, so a poll that drops the row keeps it open. */
-  openPanel: (kind: PanelKind, slot: QueueSlot) => void;
+  openPanel: (kind: PanelKind, slot: QueueJob) => void;
 };
 
 export const QueueContext = createContext<QueueContextValue>({
