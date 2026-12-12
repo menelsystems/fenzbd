@@ -19,6 +19,7 @@
         "operationId": "overview",
         "responses": {
           "200": {
+            "description": "OK.",
             "content": {
               "application/json": {
                 "schema": {
@@ -28,6 +29,17 @@
             }
           },
           "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
             "content": {
               "application/json": {
                 "schema": {
@@ -59,6 +71,7 @@
         ],
         "responses": {
           "200": {
+            "description": "OK.",
             "content": {
               "application/json": {
                 "schema": {
@@ -67,7 +80,28 @@
               }
             }
           },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "404": {
+            "description": "Not found.",
             "content": {
               "application/json": {
                 "schema": {
@@ -88,6 +122,7 @@
         "operationId": "version",
         "responses": {
           "200": {
+            "description": "OK.",
             "content": {
               "application/json": {
                 "schema": {

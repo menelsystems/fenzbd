@@ -312,3 +312,36 @@ async fn bypassed_login_accepts_the_anonymous_csrf_token() {
         .await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn a_valid_csrf_token_outranks_a_stale_key() {
+    // The page's embedded key was rotated elsewhere; its CSRF token still identifies it.
+    let h = Harness::new();
+    let page = h.send(get("/")).await;
+    let token = csrf_meta(&page.body);
+    let r = h
+        .send(
+            get("/api/v1/overview")
+                .header("x-sabnzbd-csrf", &token)
+                .header("x-api-key", "rotated-away"),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+#[tokio::test]
+async fn unknown_routes_are_json_404s() {
+    let h = Harness::new();
+    let key = h.fake.api_key();
+    let r = h.send(authed("/api/v1/nope", &key)).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(error_code(&r), "not_found");
+}
+
+#[tokio::test]
+async fn errors_are_not_cached() {
+    let h = Harness::new();
+    let r = h.send(get("/api/v1/overview")).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(r.header("cache-control"), "no-store");
+}

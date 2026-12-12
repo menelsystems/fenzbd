@@ -1,4 +1,4 @@
-/* Canned /fenzbd/v1 data for `pnpm dev` and tests, shaped like the design mock. */
+/* Canned /api/v1 dashboard data for `pnpm dev` and tests, shaped like the design mock. */
 import type { ArticleMap, Overview, ServerLive } from "~/api/types";
 
 const MIB = 1024 * 1024;

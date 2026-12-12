@@ -86,13 +86,13 @@ impl IntoResponse for RestError {
 /// Exposure (access level 2) and credentials for every route but `/version`.
 async fn require_auth(State(st): State<Shared>, req: Request, next: Next) -> Response {
     let ctx = Ctx::new(&st, req.headers(), peer_ip(&req));
-    if let Err(m) = ctx.access(2) {
-        return RestError::new(StatusCode::FORBIDDEN, "forbidden", m).into_response();
-    }
-    if let Err(e) = credentials(&st, &ctx, req.headers()) {
-        return e.into_response();
-    }
-    let mut resp = next.run(req).await;
+    let mut resp = if let Err(m) = ctx.access(2) {
+        RestError::new(StatusCode::FORBIDDEN, "forbidden", m).into_response()
+    } else if let Err(e) = credentials(&st, &ctx, req.headers()) {
+        e.into_response()
+    } else {
+        next.run(req).await
+    };
     resp.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
@@ -100,14 +100,8 @@ async fn require_auth(State(st): State<Shared>, req: Request, next: Next) -> Res
 
 fn credentials(st: &super::ApiState, ctx: &Ctx, headers: &HeaderMap) -> Result<(), RestError> {
     let unauthorized = |m: &str| RestError::new(StatusCode::UNAUTHORIZED, "unauthorized", m);
-    if let Some(key) = headers.get("x-api-key").and_then(|v| v.to_str().ok()) {
-        let api_key = &ctx.cfg.misc.api_key;
-        return if !api_key.is_empty() && ct_eq(key, api_key.expose()) {
-            Ok(())
-        } else {
-            Err(unauthorized("API key incorrect"))
-        };
-    }
+    // A valid session (or bypassed login) with its CSRF token wins, so a page whose embedded
+    // key went stale (rotated elsewhere) keeps working, as with `/api`.
     let csrf = headers.get(CSRF_HEADER).and_then(|v| v.to_str().ok());
     let identity = if session_ok(st, ctx, headers) {
         cookie(headers, COOKIE)
@@ -116,11 +110,24 @@ fn credentials(st: &super::ApiState, ctx: &Ctx, headers: &HeaderMap) -> Result<(
     } else {
         None
     };
-    match (identity, csrf) {
-        (Some(id), Some(token)) if ct_eq(token, &csrf_token(st, &id)) => Ok(()),
-        (Some(_), _) => Err(unauthorized("CSRF token missing or invalid")),
-        (None, _) => Err(unauthorized("credentials required")),
+    if let (Some(id), Some(token)) = (&identity, csrf)
+        && ct_eq(token, &csrf_token(st, id))
+    {
+        return Ok(());
     }
+    if let Some(key) = headers.get("x-api-key").and_then(|v| v.to_str().ok()) {
+        let api_key = &ctx.cfg.misc.api_key;
+        return if !api_key.is_empty() && ct_eq(key, api_key.expose()) {
+            Ok(())
+        } else {
+            Err(unauthorized("API key incorrect"))
+        };
+    }
+    Err(if identity.is_some() {
+        unauthorized("CSRF token missing or invalid")
+    } else {
+        unauthorized("credentials required")
+    })
 }
 
 // ---- OpenAPI ------------------------------------------------------------------------------
@@ -166,7 +173,71 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
         .nest(PREFIX, open_routes().merge(authed_routes()))
         .into_openapi();
     doc.info.version = API_VERSION.to_string();
+    document_responses(&mut doc);
     doc
+}
+
+/// Adds the 401/403 every authenticated operation can return, and a description to every
+/// response that lacks one (OpenAPI requires it).
+fn document_responses(doc: &mut utoipa::openapi::OpenApi) {
+    use utoipa::openapi::{ContentBuilder, Ref, RefOr, ResponseBuilder};
+    let error = |text: &str| {
+        RefOr::T(
+            ResponseBuilder::new()
+                .description(text)
+                .content(
+                    "application/json",
+                    ContentBuilder::new()
+                        .schema(Some(Ref::from_schema_name("ErrorBody")))
+                        .build(),
+                )
+                .build(),
+        )
+    };
+    for item in doc.paths.paths.values_mut() {
+        for op in [
+            &mut item.get,
+            &mut item.post,
+            &mut item.put,
+            &mut item.patch,
+            &mut item.delete,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let open = op
+                .security
+                .as_ref()
+                .is_some_and(|s| s.iter().all(|r| *r == Default::default()));
+            let responses = &mut op.responses.responses;
+            if !open {
+                responses
+                    .entry("401".to_owned())
+                    .or_insert_with(|| error("Missing or wrong credentials."));
+                responses
+                    .entry("403".to_owned())
+                    .or_insert_with(|| error("Client outside the allowed network exposure."));
+            }
+            for (code, resp) in responses.iter_mut() {
+                if let RefOr::T(r) = resp
+                    && r.description.is_empty()
+                {
+                    r.description = match code.as_str() {
+                        "200" => "OK.",
+                        "201" => "Created.",
+                        "204" => "Done.",
+                        "400" => "Invalid request.",
+                        "401" => "Missing or wrong credentials.",
+                        "404" => "Not found.",
+                        "409" => "Conflict.",
+                        "422" => "Not acceptable.",
+                        _ => "Response.",
+                    }
+                    .to_owned();
+                }
+            }
+        }
+    }
 }
 
 /// The native API router, mounted at [`PREFIX`].
@@ -175,7 +246,11 @@ pub(super) fn router(state: Shared) -> axum::Router<Shared> {
     let (router, _) = OpenApiRouter::new()
         .nest(PREFIX, open_routes().merge(authed))
         .split_for_parts();
-    router
+    // Unknown paths under the prefix answer in the API's error shape, not the UI's.
+    router.route(
+        &format!("{PREFIX}/{{*rest}}"),
+        axum::routing::any(|| async { RestError::not_found("route") }),
+    )
 }
 
 // ---- handlers -----------------------------------------------------------------------------
@@ -192,7 +267,7 @@ async fn version(State(st): State<Shared>) -> Json<VersionInfo> {
 
 /// Everything the dashboard shows.
 #[utoipa::path(get, path = "/overview", tag = "dashboard",
-    responses((status = 200, body = Overview), (status = 401, body = ErrorBody)))]
+    responses((status = 200, body = Overview)))]
 async fn overview(State(st): State<Shared>) -> Json<Overview> {
     Json(st.backend.dashboard_overview().await)
 }
