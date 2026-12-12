@@ -90,7 +90,7 @@ impl Engine {
             events: events.clone(),
             paused_priorities: RwLock::new(Vec::new()),
         });
-        let actor = Actor::new(ActorInit {
+        let mut actor = Actor::new(ActorInit {
             shared: Arc::clone(&shared),
             config,
             store_tx,
@@ -109,6 +109,9 @@ impl Engine {
             events,
             jobs,
         });
+        // Restored jobs are in the snapshot before anyone can read it (the URL grabber resumes
+        // `Grabbing` placeholders from it right after start).
+        actor.publish();
         tokio::spawn(actor.run(cmd_rx, work_rx, internal_rx));
         Ok((
             EngineHandle::from_parts(cmd_tx, shared),

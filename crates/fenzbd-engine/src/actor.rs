@@ -1492,6 +1492,7 @@ impl Actor {
                 for p in prepared {
                     ids.push(self.insert(p, replace.take()));
                 }
+                self.publish();
                 let _ = reply.send(ids);
             }
             Cmd::Placeholder { job, reply } => {
@@ -1513,6 +1514,7 @@ impl Actor {
                     p,
                 );
                 self.persist_order();
+                self.publish();
                 let _ = reply.send(id);
             }
             Cmd::PlaceholderInfo { nzo, reply } => {
@@ -1562,6 +1564,7 @@ impl Actor {
                 } else {
                     false
                 };
+                self.publish();
                 let _ = reply.send(ok);
             }
             Cmd::Pause => {
@@ -2468,9 +2471,11 @@ impl Actor {
 
     // ----- snapshot ------------------------------------------------------------------
 
-    /// Rebuilds and publishes the snapshot (if it changed). Only the 250 ms tick calls this,
-    /// which caps publication at 4 Hz.
-    fn publish(&mut self) {
+    /// Rebuilds and publishes the snapshot (if it changed). The 250 ms tick calls this; so do
+    /// adds and URL failures, before replying, so a caller that reads the snapshot right after
+    /// (the URL grabber, `mode=queue` after `addurl`) sees its own write. Engine start
+    /// publishes once before the actor runs, so restored jobs are visible immediately.
+    pub(crate) fn publish(&mut self) {
         let now = self.clock.now();
         let conns: HashMap<ServerIdx, usize> = self
             .downloader
