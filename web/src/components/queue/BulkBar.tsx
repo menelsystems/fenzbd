@@ -1,10 +1,10 @@
+import { Toolbar } from "@base-ui/react/toolbar";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { DeleteJobsDialog } from "./DeleteJobsDialog";
 import { useJobAction } from "~/api/mutations";
 import { catsQuery } from "~/api/queries";
 import type { QueueSlot } from "~/api/types";
-import { Button } from "~/components/ui/Button";
 import { buttonClass } from "~/components/ui/button-class";
 import { ChevronIcon } from "~/components/ui/icons";
 import { Menu } from "~/components/ui/Menu";
@@ -20,31 +20,31 @@ export function BulkBar({ selected, onClear }: BulkBarProps) {
   const ids = selected.map((slot) => slot.nzo_id);
   const menuTrigger = buttonClass("default", "sm");
   return (
-    <div
-      role="toolbar"
+    <Toolbar.Root
       aria-label="Selected jobs"
       className="flex flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-raised px-3 py-2"
     >
       <span className="mono mr-2 text-[12.5px]">{selected.length} selected</span>
-      <Button
-        size="sm"
+      <Toolbar.Button
+        className={buttonClass("default", "sm")}
         onClick={() => {
           action.mutate({ kind: "pause", ids });
         }}
       >
         Pause
-      </Button>
-      <Button
-        size="sm"
+      </Toolbar.Button>
+      <Toolbar.Button
+        className={buttonClass("default", "sm")}
         onClick={() => {
           action.mutate({ kind: "resume", ids });
         }}
       >
         Resume
-      </Button>
+      </Toolbar.Button>
       <Menu
         label="Priority"
         triggerClassName={menuTrigger}
+        inToolbar
         trigger={
           <>
             Priority <ChevronIcon />
@@ -61,6 +61,7 @@ export function BulkBar({ selected, onClear }: BulkBarProps) {
       <Menu
         label="Category"
         triggerClassName={menuTrigger}
+        inToolbar
         trigger={
           <>
             Category <ChevronIcon />
@@ -74,19 +75,18 @@ export function BulkBar({ selected, onClear }: BulkBarProps) {
           },
         }))}
       />
-      <Button
-        size="sm"
-        variant="danger"
+      <Toolbar.Button
+        className={buttonClass("danger", "sm")}
         onClick={() => {
           setConfirming(true);
         }}
       >
         Delete
-      </Button>
+      </Toolbar.Button>
       <span className="flex-1" />
-      <Button size="sm" variant="ghost" onClick={onClear}>
+      <Toolbar.Button className={buttonClass("ghost", "sm")} onClick={onClear}>
         Clear
-      </Button>
+      </Toolbar.Button>
       {confirming ? (
         <DeleteJobsDialog
           names={selected.map((slot) => slot.filename)}
@@ -99,6 +99,6 @@ export function BulkBar({ selected, onClear }: BulkBarProps) {
           }}
         />
       ) : null}
-    </div>
+    </Toolbar.Root>
   );
 }

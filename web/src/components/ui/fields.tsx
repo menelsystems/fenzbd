@@ -1,49 +1,115 @@
-import { useId } from "react";
-import type { InputHTMLAttributes, SelectHTMLAttributes } from "react";
-import { inputClass, labelClass } from "./styles";
+import { Field } from "@base-ui/react/field";
+import { Input } from "@base-ui/react/input";
+import { Select } from "@base-ui/react/select";
+import type { ChangeEvent } from "react";
+import { Checkbox } from "./Checkbox";
+import type { CheckboxProps } from "./Checkbox";
+import { ChevronIcon } from "./icons";
+import { inputClass, labelClass, optionClass, popupClass } from "./styles";
 
-type TextFieldProps = InputHTMLAttributes<HTMLInputElement> & { label: string };
+type TextFieldProps = {
+  label: string;
+  name?: string;
+  type?: "text" | "password" | "number" | "url" | "time" | "email";
+  value?: string;
+  defaultValue?: string | number;
+  onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
+  placeholder?: string;
+  autoComplete?: string;
+  spellCheck?: boolean;
+  min?: number;
+  required?: boolean;
+  className?: string;
+};
 
-export function TextField({ label, className = "", ...rest }: TextFieldProps) {
-  const id = useId();
+export function TextField({ label, className = "", onChange, ...input }: TextFieldProps) {
   return (
-    <div className={`flex flex-col gap-1.5 ${className}`}>
-      <label htmlFor={id} className={labelClass}>
-        {label}
-      </label>
-      <input id={id} className={inputClass} {...rest} />
-    </div>
+    <Field.Root className={`flex flex-col gap-1.5 ${className}`}>
+      <Field.Label className={labelClass}>{label}</Field.Label>
+      <Input
+        name={input.name}
+        type={input.type}
+        value={input.value}
+        defaultValue={input.defaultValue}
+        onChange={onChange}
+        placeholder={input.placeholder}
+        autoComplete={input.autoComplete}
+        spellCheck={input.spellCheck}
+        min={input.min}
+        required={input.required}
+        className={inputClass}
+      />
+    </Field.Root>
   );
 }
 
 export type Option = { value: string; label: string };
 
-type SelectFieldProps = SelectHTMLAttributes<HTMLSelectElement> & { label: string; options: Option[] };
+type SelectFieldProps = {
+  label: string;
+  options: readonly Option[];
+  name?: string;
+  value?: string;
+  defaultValue?: string;
+  onValueChange?: (value: string) => void;
+  className?: string;
+};
 
-export function SelectField({ label, options, className = "", ...rest }: SelectFieldProps) {
-  const id = useId();
+export function SelectField({
+  label,
+  options,
+  name,
+  value,
+  defaultValue,
+  onValueChange,
+  className = "",
+}: SelectFieldProps) {
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>
-      <label htmlFor={id} className={labelClass}>
-        {label}
-      </label>
-      <select id={id} className={inputClass} {...rest}>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      <Select.Root
+        items={options}
+        name={name}
+        value={value}
+        defaultValue={defaultValue}
+        onValueChange={(next: string | null) => {
+          if (next !== null) {
+            onValueChange?.(next);
+          }
+        }}
+      >
+        <Select.Label className={labelClass}>{label}</Select.Label>
+        <Select.Trigger className={`${inputClass} flex cursor-pointer items-center justify-between gap-2 text-left`}>
+          <Select.Value className="truncate" />
+          <Select.Icon className="text-muted">
+            <ChevronIcon />
+          </Select.Icon>
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner sideOffset={4} alignItemWithTrigger={false} className="z-50 outline-none">
+            <Select.Popup className={popupClass}>
+              <Select.List>
+                {options.map((option) => (
+                  <Select.Item key={option.value} value={option.value} className={optionClass}>
+                    <Select.ItemIndicator className="w-3 text-primary">•</Select.ItemIndicator>
+                    <Select.ItemText>{option.label}</Select.ItemText>
+                  </Select.Item>
+                ))}
+              </Select.List>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
     </div>
   );
 }
 
-type CheckFieldProps = InputHTMLAttributes<HTMLInputElement> & { label: string };
+type CheckFieldProps = Omit<CheckboxProps, "aria-label"> & { label: string; className?: string };
 
-export function CheckField({ label, className = "", ...rest }: CheckFieldProps) {
+export function CheckField({ label, className = "", name, value, checked, onCheckedChange }: CheckFieldProps) {
   return (
+    // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- Base UI's Checkbox renders the control inside
     <label className={`flex min-h-9 cursor-pointer items-center gap-2.5 text-[13px] ${className}`}>
-      <input type="checkbox" className="size-4 accent-primary" {...rest} />
+      <Checkbox name={name} value={value} checked={checked} onCheckedChange={onCheckedChange} />
       {label}
     </label>
   );

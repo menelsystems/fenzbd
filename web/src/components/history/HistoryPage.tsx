@@ -1,3 +1,5 @@
+import { ToggleGroup } from "@base-ui/react/toggle-group";
+import { Toggle } from "@base-ui/react/toggle";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { HistoryRow } from "./HistoryRow";
@@ -30,22 +32,28 @@ export function HistoryPage() {
         <h1 className="label m-0">History</h1>
         {history ? <span className="mono text-[12px] text-muted">{history.noofslots}</span> : null}
         <span className="flex-1" />
-        <fieldset className="m-0 inline-flex rounded-md border border-line-strong p-0.5">
-          <legend className="sr-only">Status</legend>
+        <ToggleGroup
+          aria-label="Status"
+          value={[STATUSES.find((option) => option.value === status)?.label ?? "All"]}
+          onValueChange={(next) => {
+            // Keyed by label: Base UI treats an empty-string value as no value.
+            const picked = STATUSES.find((option) => option.label === next[0]);
+            if (picked) {
+              go({ status: picked.value });
+            }
+          }}
+          className="inline-flex rounded-md border border-line-strong p-0.5"
+        >
           {STATUSES.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={status === option.value}
-              onClick={() => {
-                go({ status: option.value });
-              }}
-              className={`cursor-pointer rounded px-3 py-1.5 text-[12.5px] ${status === option.value ? "bg-raised text-fg" : "text-muted hover:text-fg"}`}
+            <Toggle
+              key={option.label}
+              value={option.label}
+              className="cursor-pointer rounded px-3 py-1.5 text-[12.5px] text-muted hover:text-fg data-pressed:bg-raised data-pressed:text-fg"
             >
               {option.label}
-            </button>
+            </Toggle>
           ))}
-        </fieldset>
+        </ToggleGroup>
         <SearchInput
           label="Search history"
           value={query}

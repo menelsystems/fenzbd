@@ -1,3 +1,6 @@
+import { Tooltip } from "~/components/ui/Tooltip";
+import { Button as BaseButton } from "@base-ui/react/button";
+import { Checkbox } from "~/components/ui/Checkbox";
 import type { DragEvent, KeyboardEvent } from "react";
 import { JobMenu } from "./JobMenu";
 import { useQueueContext } from "./queue-context";
@@ -92,35 +95,32 @@ export function QueueRow({ slot, selected, onToggle, drag }: QueueRowProps) {
       }}
       className={`grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-line px-3 py-3 last:border-b-0 sm:grid-cols-[auto_auto_minmax(0,1fr)_minmax(180px,260px)_auto] ${selected ? "bg-raised" : ""} ${drag.dragging ? "opacity-40" : ""} ${drag.mark ? MARK_CLASS[drag.mark] : ""}`}
     >
-      <input
-        type="checkbox"
+      <Checkbox
         aria-label={`Select ${slot.filename}`}
         checked={selected}
-        onChange={(event) => {
-          onToggle(id, event.currentTarget.checked);
+        onCheckedChange={(checked) => {
+          onToggle(id, checked);
         }}
-        className="size-4 accent-primary"
       />
-      <button
-        type="button"
+      <BaseButton
         aria-label={`Reorder ${slot.filename}`}
         aria-keyshortcuts="ArrowUp ArrowDown"
         onKeyDown={onGripKey}
         className="grid size-7 cursor-grab place-items-center rounded text-muted hover:text-fg"
       >
         <GripIcon />
-      </button>
+      </BaseButton>
       <div className="flex min-w-0 flex-col gap-1">
-        <button
-          type="button"
-          onClick={() => {
-            openPanel("details", slot);
-          }}
-          className="mono cursor-pointer truncate text-left text-[13px] text-fg hover:underline"
-          title={slot.filename}
-        >
-          {slot.filename}
-        </button>
+        <Tooltip label={slot.filename}>
+          <BaseButton
+            onClick={() => {
+              openPanel("details", slot);
+            }}
+            className="mono cursor-pointer truncate text-left text-[13px] text-fg hover:underline"
+          >
+            {slot.filename}
+          </BaseButton>
+        </Tooltip>
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-muted">
           <span className={statusClass(slot)}>{slot.status}</span>
           <span>{categoryLabel(slot.cat)}</span>

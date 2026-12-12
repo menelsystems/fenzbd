@@ -1,3 +1,4 @@
+import { Tooltip } from "~/components/ui/Tooltip";
 import { Link } from "@tanstack/react-router";
 import type { HistoryItem } from "~/api/types";
 import { Table, Td, Th } from "~/components/ui/Table";
@@ -48,9 +49,14 @@ export function RecentTable({ items }: { items: HistoryItem[] }) {
                 <ResultCell item={item} />
                 <Td
                   className={`mono text-[12px] [overflow-wrap:anywhere] ${item.status === "Failed" ? "text-muted" : ""}`}
-                  title={item.storage}
                 >
-                  {item.storage ? landedIn(item.storage) : "—"}
+                  {item.storage ? (
+                    <Tooltip label={item.storage}>
+                      <span>{landedIn(item.storage)}</span>
+                    </Tooltip>
+                  ) : (
+                    "—"
+                  )}
                 </Td>
               </tr>
             ))}

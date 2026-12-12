@@ -1,3 +1,4 @@
+import { Toolbar } from "@base-ui/react/toolbar";
 import { Menu as Base } from "@base-ui/react/menu";
 import type { ReactNode } from "react";
 
@@ -14,6 +15,8 @@ type MenuProps = {
   items: MenuItem[];
   triggerClassName: string;
   align?: "start" | "end";
+  /** Set when the menu sits in a Base UI `Toolbar`, so the trigger joins its arrow-key focus. */
+  inToolbar?: boolean;
 };
 
 /** Splits the flat item list at each heading. */
@@ -84,12 +87,15 @@ function SectionItems({ entries }: { entries: Entry[] }) {
   return entries.map((entry) => <ActionItem key={entry.label} entry={entry} />);
 }
 
-export function Menu({ label, trigger, items, triggerClassName, align = "start" }: MenuProps) {
+export function Menu({ label, trigger, items, triggerClassName, align = "start", inToolbar = false }: MenuProps) {
+  const button = (
+    <Base.Trigger aria-label={label} className={triggerClassName}>
+      {trigger}
+    </Base.Trigger>
+  );
   return (
     <Base.Root modal={false}>
-      <Base.Trigger aria-label={label} className={triggerClassName}>
-        {trigger}
-      </Base.Trigger>
+      {inToolbar ? <Toolbar.Button render={button} /> : button}
       <Base.Portal>
         <Base.Positioner align={align} sideOffset={4} className="z-50 outline-none">
           <Base.Popup

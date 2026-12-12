@@ -11,8 +11,8 @@ export function ConfigFieldInput({ spec, value, onValue }: ConfigFieldInputProps
         label={spec.label}
         name={spec.key}
         checked={value === "1"}
-        onChange={(event) => {
-          onValue(spec.key, event.currentTarget.checked ? "1" : "0");
+        onCheckedChange={(checked) => {
+          onValue(spec.key, checked ? "1" : "0");
         }}
       />
     );
@@ -24,8 +24,8 @@ export function ConfigFieldInput({ spec, value, onValue }: ConfigFieldInputProps
         name={spec.key}
         options={[...(spec.options ?? [])]}
         value={value}
-        onChange={(event) => {
-          onValue(spec.key, event.currentTarget.value);
+        onValueChange={(next) => {
+          onValue(spec.key, next);
         }}
       />
     );

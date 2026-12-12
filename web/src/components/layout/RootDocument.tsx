@@ -1,3 +1,4 @@
+import { TooltipProvider } from "~/components/ui/Tooltip";
 import { HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Toaster } from "~/components/ui/Toaster";
@@ -11,7 +12,9 @@ export function RootDocument({ children }: { children: ReactNode }) {
       </head>
       <body>
         {/* Its own stacking context, so portalled popups always sit above the page. */}
-        <div className="isolate">{children}</div>
+        <TooltipProvider>
+          <div className="isolate">{children}</div>
+        </TooltipProvider>
         <Toaster />
         <Scripts />
       </body>

@@ -1,3 +1,4 @@
+import { Checkbox } from "~/components/ui/Checkbox";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
@@ -42,20 +43,16 @@ export function QueuePage() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="checkbox"
-          aria-label="Select all"
-          checked={allSelected}
-          ref={(node) => {
-            if (node) {
-              node.indeterminate = selected.length > 0 && !allSelected;
-            }
-          }}
-          onChange={(event) => {
-            setPicked(event.currentTarget.checked ? new Set(queue.slots.map((slot) => slot.nzo_id)) : new Set());
-          }}
-          className="ml-3 size-4 accent-primary"
-        />
+        <span className="ml-3 flex">
+          <Checkbox
+            aria-label="Select all"
+            checked={allSelected}
+            indeterminate={selected.length > 0 && !allSelected}
+            onCheckedChange={(checked) => {
+              setPicked(checked ? new Set(queue.slots.map((slot) => slot.nzo_id)) : new Set());
+            }}
+          />
+        </span>
         <h1 className="label m-0">Queue</h1>
         <span className="mono text-[12px] text-muted">{queue.noofslots}</span>
         <span className="flex-1" />

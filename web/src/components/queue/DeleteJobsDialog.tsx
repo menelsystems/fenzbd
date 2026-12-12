@@ -40,8 +40,8 @@ export function DeleteJobsDialog({ names, onConfirm, onClose }: DeleteJobsDialog
       <CheckField
         label="Delete downloaded files"
         checked={deleteFiles}
-        onChange={(event) => {
-          setDeleteFiles(event.currentTarget.checked);
+        onCheckedChange={(checked) => {
+          setDeleteFiles(checked);
         }}
       />
     </Dialog>
