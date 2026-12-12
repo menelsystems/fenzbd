@@ -1,4 +1,4 @@
-//! Contract tests of `/fenzbd/v1` against `FakeBackend`.
+//! Contract tests of the native API (`/api/v1`) against `FakeBackend`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -13,6 +13,20 @@ fn get(path: &str) -> Req {
     Req::get(path).header("host", "localhost")
 }
 
+fn authed(path: &str, key: &str) -> Req {
+    get(path).header("x-api-key", key)
+}
+
+fn error_code(r: &common::Resp) -> String {
+    r.json()["error"]["code"].as_str().unwrap().to_owned()
+}
+
+fn csrf_meta(page: &str) -> String {
+    let marker = "<meta name=\"fenzbd-csrf\" content=\"";
+    let start = page.find(marker).expect("csrf meta") + marker.len();
+    page[start..].split('"').next().unwrap().to_owned()
+}
+
 fn keys(v: &Value) -> Vec<&str> {
     let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
     k.sort_unstable();
@@ -22,7 +36,7 @@ fn keys(v: &Value) -> Vec<&str> {
 #[tokio::test]
 async fn version_needs_no_credentials() {
     let h = Harness::new();
-    let r = h.send(get("/fenzbd/v1/version")).await;
+    let r = h.send(get("/api/v1/version")).await;
     assert_eq!(r.status, StatusCode::OK);
     assert!(r.header("content-type").starts_with("application/json"));
     let j = r.json();
@@ -35,9 +49,7 @@ async fn version_needs_no_credentials() {
 async fn overview_shape() {
     let h = Harness::new();
     let key = h.fake.api_key();
-    let r = h
-        .send(get(&format!("/fenzbd/v1/overview?apikey={key}")))
-        .await;
+    let r = h.send(authed("/api/v1/overview", &key)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert!(r.header("content-type").starts_with("application/json"));
     let j = r.json();
@@ -97,7 +109,7 @@ async fn overview_shape() {
             "queued",
             "queued_total",
             "repair",
-            "unpack"
+            "unpack",
         ]
     );
     assert_eq!(
@@ -106,8 +118,8 @@ async fn overview_shape() {
             "category",
             "detail",
             "eta_secs",
+            "id",
             "name",
-            "nzo_id",
             "paused",
             "priority",
             "progress",
@@ -115,22 +127,22 @@ async fn overview_shape() {
             "waiting_until",
         ]
     );
-    assert_eq!(j["pipeline"]["downloading"][0]["priority"], "Normal");
+    assert_eq!(j["pipeline"]["downloading"][0]["priority"], "normal");
     assert_eq!(
         keys(&j["recent"][0]),
         [
             "category",
             "completed_at",
             "fail_message",
+            "id",
             "name",
-            "nzo_id",
             "repaired_blocks",
             "size_bytes",
             "status",
             "storage",
         ]
     );
-    assert_eq!(j["recent"][0]["status"], "Completed");
+    assert_eq!(j["recent"][0]["status"], "completed");
     assert_eq!(
         j["done_today"],
         json!({"completed": 1, "failed": 0, "repaired": 0})
@@ -142,7 +154,7 @@ async fn articles_shape() {
     let h = Harness::new();
     let key = h.fake.api_key();
     let r = h
-        .send(get(&format!("/fenzbd/v1/jobs/{JOB}/articles?apikey={key}")))
+        .send(authed(&format!("/api/v1/queue/{JOB}/articles"), &key))
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let j = r.json();
@@ -151,19 +163,19 @@ async fn articles_shape() {
         [
             "article_count",
             "counts",
+            "id",
             "next",
-            "nzo_id",
             "repair",
             "servers",
-            "states"
+            "states",
         ]
     );
-    assert_eq!(j["nzo_id"], JOB);
+    assert_eq!(j["id"], JOB);
     assert_eq!(j["states"], "AAECAwQFBQ==");
     assert_eq!(j["article_count"], 7);
     assert_eq!(
         keys(&j["counts"]),
-        ["by_server", "done", "in_flight", "missing", "waiting"]
+        ["by_server", "done", "in_flight", "missing", "waiting",]
     );
     assert_eq!(
         keys(&j["repair"]),
@@ -171,33 +183,31 @@ async fn articles_shape() {
             "blocks_available",
             "blocks_needed",
             "missing_articles",
-            "volumes_postponed"
+            "volumes_postponed",
         ]
     );
     assert_eq!(
         keys(&j["next"]),
-        ["archive", "archive_volumes", "script", "sort_target"]
+        ["archive", "archive_volumes", "script", "sort_target",]
     );
     assert_eq!(j["next"]["archive"], "rar");
     assert_eq!(keys(&j["servers"][0]), ["display_name", "id", "idx"]);
 }
 
 #[tokio::test]
-async fn credentials_header_query_and_401() {
+async fn credentials_and_401() {
     let h = Harness::new();
     let key = h.fake.api_key();
-    for path in [
-        "/fenzbd/v1/overview",
-        &format!("/fenzbd/v1/jobs/{JOB}/articles"),
-    ] {
+    for path in ["/api/v1/overview", &format!("/api/v1/queue/{JOB}/articles")] {
         // none
         let r = h.send(get(path)).await;
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{path}");
         assert!(r.header("content-type").starts_with("application/json"));
-        assert!(r.json()["error"].as_str().is_some());
-        // wrong key, query or header
-        let r = h.send(get(&format!("{path}?apikey=nope"))).await;
+        assert_eq!(error_code(&r), "unauthorized");
+        // a key in the URL is not a credential
+        let r = h.send(get(&format!("{path}?apikey={key}"))).await;
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{path}");
+        // wrong key
         let r = h.send(get(path).header("x-api-key", "nope")).await;
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{path}");
         // stale cookie
@@ -208,9 +218,9 @@ async fn credentials_header_query_and_401() {
         // header accepted
         let r = h.send(get(path).header("x-api-key", &key)).await;
         assert_eq!(r.status, StatusCode::OK, "{path}");
-        // the nzb key only opens level-1 calls
+        // the nzb key is not an api key
         let nzb = h.fake.nzb_key();
-        let r = h.send(get(&format!("{path}?apikey={nzb}"))).await;
+        let r = h.send(get(path).header("x-api-key", &nzb)).await;
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{path}");
     }
 }
@@ -229,11 +239,23 @@ async fn session_cookie_is_accepted() {
     let set = r.header("set-cookie").to_owned();
     let cookie = set.split(';').next().unwrap().to_owned();
     assert!(cookie.starts_with("sabnzbd_user="), "{set}");
+    // The page served to the session carries its CSRF token.
+    let page = h.send(get("/").header("cookie", &cookie)).await;
+    let token = csrf_meta(&page.body);
     let r = h
-        .send(get("/fenzbd/v1/overview").header("cookie", &cookie))
+        .send(
+            get("/api/v1/overview")
+                .header("cookie", &cookie)
+                .header("x-sabnzbd-csrf", &token),
+        )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let r = h.send(get("/fenzbd/v1/overview")).await;
+    // A cookie without its token is not enough.
+    let r = h
+        .send(get("/api/v1/overview").header("cookie", &cookie))
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let r = h.send(get("/api/v1/overview")).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
 }
 
@@ -242,13 +264,11 @@ async fn unknown_job_is_404_json() {
     let h = Harness::new();
     let key = h.fake.api_key();
     let r = h
-        .send(get(&format!(
-            "/fenzbd/v1/jobs/SABnzbd_nzo_nope/articles?apikey={key}"
-        )))
+        .send(authed("/api/v1/queue/SABnzbd_nzo_nope/articles", &key))
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     assert!(r.header("content-type").starts_with("application/json"));
-    assert!(r.json()["error"].as_str().is_some());
+    assert_eq!(error_code(&r), "not_found");
 }
 
 #[tokio::test]
@@ -257,11 +277,11 @@ async fn external_clients_follow_inet_exposure() {
     let key = h.fake.api_key();
     // Default exposure (0): a public address may not use level-2 calls.
     let r = h
-        .send(get(&format!("/fenzbd/v1/overview?apikey={key}")).peer("8.8.8.8"))
+        .send(authed("/api/v1/overview", &key).peer("8.8.8.8"))
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
-    assert!(r.json()["error"].as_str().is_some());
-    let r = h.send(get("/fenzbd/v1/version").peer("8.8.8.8")).await;
+    assert_eq!(error_code(&r), "forbidden");
+    let r = h.send(get("/api/v1/version").peer("8.8.8.8")).await;
     assert_eq!(r.status, StatusCode::OK);
 }
 
@@ -271,7 +291,7 @@ async fn served_under_url_base_too() {
     let key = h.fake.api_key();
     for base in ["/sab", ""] {
         let r = h
-            .send(get(&format!("{base}/fenzbd/v1/overview?apikey={key}")))
+            .send(authed(&format!("{base}/api/v1/overview"), &key))
             .await;
         assert_eq!(r.status, StatusCode::OK, "{base}");
     }
@@ -282,15 +302,13 @@ async fn bypassed_login_accepts_the_anonymous_csrf_token() {
     // No username/password configured: the UI page carries the anonymous token.
     let h = Harness::new();
     let page = h.send(get("/")).await;
-    let marker = "<meta name=\"fenzbd-csrf\" content=\"";
-    let start = page.body.find(marker).expect("csrf meta") + marker.len();
-    let token = page.body[start..].split('"').next().unwrap().to_owned();
+    let token = csrf_meta(&page.body);
     let r = h
-        .send(get("/fenzbd/v1/overview").header("x-sabnzbd-csrf", &token))
+        .send(get("/api/v1/overview").header("x-sabnzbd-csrf", &token))
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let r = h
-        .send(get("/fenzbd/v1/overview").header("x-sabnzbd-csrf", "bad"))
+        .send(get("/api/v1/overview").header("x-sabnzbd-csrf", "bad"))
         .await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
 }

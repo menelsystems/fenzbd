@@ -1,59 +1,54 @@
-//! Response types of the dashboard API (`<url_base>/fenzbd/v1`, see
-//! `docs/design/dashboard-api.md`).
+//! Request and response types of the native API (`<url_base>/api/v1`, see
+//! `docs/design/api.md`).
 //!
-//! Every type derives [`serde::Serialize`] and [`ts_rs::TS`]. The TypeScript declarations are
-//! exported as a single file, `web/src/api/generated/index.ts`, by [`typescript`]; the test
-//! `tests/ts_export.rs` fails when the committed file is stale and rewrites it when run with
-//! `FENZBD_UPDATE_TS=1`. Byte, count and time fields are `number` in TypeScript (`u64`/`i64`
-//! are overridden: ts-rs maps them to `bigint` by default), times are Unix milliseconds,
-//! durations integer seconds.
+//! Every type derives [`utoipa::ToSchema`]; the routes in [`crate::rest`] put them in the
+//! OpenAPI document that the web client is generated from. Bytes are integers, speeds bytes
+//! per second, times Unix milliseconds, durations integer seconds.
 
 use fenzbd_core::Priority;
 use serde::Serialize;
-use ts_rs::TS;
+use utoipa::ToSchema;
 
-/// Version of this API, reported by `GET /fenzbd/v1/version`.
+/// Version of this API, reported by `GET /api/v1/version`.
 pub const API_VERSION: u32 = 1;
 
-/// `GET /fenzbd/v1/version`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+/// `GET /api/v1/version`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct VersionInfo {
     /// Application version.
     pub version: String,
-    /// Version of the `/fenzbd/v1` contract (always 1).
+    /// Version of the `/api/v1` contract (always 1).
     pub api_version: u32,
 }
 
-/// `GET /fenzbd/v1/overview`.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+/// `GET /api/v1/overview`.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct Overview {
     /// Current total download speed.
-    #[ts(type = "number")]
     pub speed_bps: u64,
     /// Bytes left over all non-paused queue jobs.
-    #[ts(type = "number")]
     pub remaining_bytes: u64,
     /// Seconds until the queue is done; null when idle or paused.
-    #[ts(type = "number | null")]
+    #[schema(required = true)]
     pub timeleft_secs: Option<u64>,
     /// Downloaded since local midnight, all servers.
-    #[ts(type = "number")]
     pub today_bytes: u64,
     /// Free disk space.
     pub free_bytes: FreeBytes,
     /// Downloading is paused.
     pub paused: bool,
     /// Unix ms; set when paused for a duration.
-    #[ts(type = "number | null")]
+    #[schema(required = true)]
     pub paused_until: Option<i64>,
     /// Speed limit; null = no limit.
-    #[ts(type = "number | null")]
+    #[schema(required = true)]
     pub speed_limit_bps: Option<u64>,
     /// Per-server throughput of the last ten minutes.
     pub speed_history: SpeedHistory,
     /// Servers in configuration order.
     pub servers: Vec<ServerLive>,
     /// The first job currently downloading.
+    #[schema(required = true)]
     pub current_job: Option<CurrentJob>,
     /// Jobs grouped by stage.
     pub pipeline: Pipeline,
@@ -64,35 +59,29 @@ pub struct Overview {
 }
 
 /// Free space of the incomplete and complete folders.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ToSchema)]
 pub struct FreeBytes {
     /// Incomplete folder.
-    #[ts(type = "number")]
     pub incomplete: u64,
     /// Complete folder.
-    #[ts(type = "number")]
     pub complete: u64,
 }
 
 /// Jobs finished since local midnight.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ToSchema)]
 pub struct DoneToday {
     /// Completed.
-    #[ts(type = "number")]
     pub completed: u64,
     /// Failed.
-    #[ts(type = "number")]
     pub failed: u64,
     /// Completed after a repair.
-    #[ts(type = "number")]
     pub repaired: u64,
 }
 
 /// Ring buffer of per-server speed samples.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct SpeedHistory {
     /// Sampling interval (5000).
-    #[ts(type = "number")]
     pub interval_ms: u64,
     /// Column order of `samples[].bps`.
     pub servers: Vec<SpeedServer>,
@@ -101,7 +90,7 @@ pub struct SpeedHistory {
 }
 
 /// One column of the speed history.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct SpeedServer {
     /// Config section name.
     pub id: String,
@@ -110,18 +99,16 @@ pub struct SpeedServer {
 }
 
 /// One speed sample.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct SpeedSample {
     /// Unix ms.
-    #[ts(type = "number")]
     pub t: i64,
     /// Bytes per second per server, in `speed_history.servers` order.
-    #[ts(type = "Array<number>")]
     pub bps: Vec<u64>,
 }
 
 /// Live state of a server.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ServerLiveState {
     /// Transferring data.
@@ -135,7 +122,7 @@ pub enum ServerLiveState {
 }
 
 /// One server of the overview.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct ServerLive {
     /// Config section name.
     pub id: String,
@@ -152,58 +139,49 @@ pub struct ServerLive {
     /// Current state.
     pub state: ServerLiveState,
     /// E.g. "481 too many connections"; set when penalised.
+    #[schema(required = true)]
     pub reason: Option<String>,
     /// Unix ms; set when penalised.
-    #[ts(type = "number | null")]
+    #[schema(required = true)]
     pub retry_at: Option<i64>,
     /// Connections working on a batch.
-    #[ts(type = "number")]
     pub connections_busy: u64,
     /// Connections configured.
-    #[ts(type = "number")]
     pub connections_total: u64,
     /// Current speed.
-    #[ts(type = "number")]
     pub bps: u64,
     /// Bytes downloaded today.
-    #[ts(type = "number")]
     pub bytes_today: u64,
     /// Articles tried today.
-    #[ts(type = "number")]
     pub articles_today: u64,
     /// Of those, not found on this server.
-    #[ts(type = "number")]
     pub missing_today: u64,
 }
 
 /// The job currently downloading.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct CurrentJob {
     /// Job id.
-    pub nzo_id: String,
+    pub id: String,
     /// Name.
     pub name: String,
     /// Category.
     pub category: String,
     /// Size.
-    #[ts(type = "number")]
     pub size_bytes: u64,
     /// Number of files.
-    #[ts(type = "number")]
     pub file_count: u64,
     /// Number of articles.
-    #[ts(type = "number")]
     pub article_count: u64,
     /// Written or missing everywhere.
-    #[ts(type = "number")]
     pub articles_done: u64,
     /// Unix ms.
-    #[ts(type = "number")]
     pub added_at: i64,
 }
 
 /// Queue priority as shown on a job card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
 pub enum JobPriority {
     /// Force.
     Force,
@@ -233,40 +211,40 @@ impl From<Priority> for JobPriority {
 }
 
 /// A job in the pipeline.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct JobCard {
     /// Job id.
-    pub nzo_id: String,
+    pub id: String,
     /// Name.
     pub name: String,
     /// Category.
     pub category: String,
     /// Size.
-    #[ts(type = "number")]
     pub size_bytes: u64,
     /// Priority.
     pub priority: JobPriority,
     /// 0..1.
+    #[schema(required = true)]
     pub progress: Option<f64>,
     /// Seconds left.
-    #[ts(type = "number | null")]
+    #[schema(required = true)]
     pub eta_secs: Option<u64>,
     /// Terse stage detail: "rebuilding 38 blocks", "7z · 14/17 files".
+    #[schema(required = true)]
     pub detail: Option<String>,
     /// Unix ms; propagation delay.
-    #[ts(type = "number | null")]
+    #[schema(required = true)]
     pub waiting_until: Option<i64>,
     /// The job is paused (it waits in `queued` until resumed).
     pub paused: bool,
 }
 
 /// Jobs grouped by pipeline stage.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, ToSchema)]
 pub struct Pipeline {
     /// The first three waiting jobs.
     pub queued: Vec<JobCard>,
     /// All waiting jobs.
-    #[ts(type = "number")]
     pub queued_total: u64,
     /// Downloading.
     pub downloading: Vec<JobCard>,
@@ -279,7 +257,8 @@ pub struct Pipeline {
 }
 
 /// Final status of a history item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
 pub enum HistoryStatus {
     /// Completed.
     Completed,
@@ -288,38 +267,35 @@ pub enum HistoryStatus {
 }
 
 /// A finished job.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct HistoryItem {
     /// Job id.
-    pub nzo_id: String,
+    pub id: String,
     /// Name.
     pub name: String,
     /// Category.
     pub category: String,
     /// Size.
-    #[ts(type = "number")]
     pub size_bytes: u64,
     /// Final status.
     pub status: HistoryStatus,
     /// Empty when completed.
     pub fail_message: String,
     /// From the Repair stage log, when repair happened.
-    #[ts(type = "number | null")]
+    #[schema(required = true)]
     pub repaired_blocks: Option<u64>,
     /// Relative to complete_dir when inside it, else absolute.
     pub storage: String,
     /// Unix ms.
-    #[ts(type = "number")]
     pub completed_at: i64,
 }
 
-/// `GET /fenzbd/v1/jobs/{nzo_id}/articles`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+/// `GET /api/v1/queue/{id}/articles`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct ArticleMap {
     /// Job id.
-    pub nzo_id: String,
+    pub id: String,
     /// Total number of articles in `states`.
-    #[ts(type = "number")]
     pub article_count: u64,
     /// Servers addressed by the state codes.
     pub servers: Vec<ArticleServer>,
@@ -335,10 +311,9 @@ pub struct ArticleMap {
 }
 
 /// A server in an [`ArticleMap`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct ArticleServer {
     /// Index used in the state codes.
-    #[ts(type = "number")]
     pub idx: u64,
     /// Config section name.
     pub id: String,
@@ -347,44 +322,35 @@ pub struct ArticleServer {
 }
 
 /// Article counts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct ArticleCounts {
     /// Waiting.
-    #[ts(type = "number")]
     pub waiting: u64,
     /// In flight.
-    #[ts(type = "number")]
     pub in_flight: u64,
     /// Missing on every server.
-    #[ts(type = "number")]
     pub missing: u64,
     /// Done.
-    #[ts(type = "number")]
     pub done: u64,
     /// Done per server, in `servers` order.
-    #[ts(type = "Array<number>")]
     pub by_server: Vec<u64>,
 }
 
 /// What repair would take.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct RepairOutlook {
     /// Missing articles.
-    #[ts(type = "number")]
     pub missing_articles: u64,
     /// Engine estimate (3 per missing article).
-    #[ts(type = "number")]
     pub blocks_needed: u64,
     /// Recovery blocks in postponed par2 volumes.
-    #[ts(type = "number")]
     pub blocks_available: u64,
     /// Number of postponed par2 volumes.
-    #[ts(type = "number")]
     pub volumes_postponed: u64,
 }
 
 /// Archive type of a job.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 pub enum ArchiveKind {
     /// RAR.
     #[serde(rename = "rar")]
@@ -398,16 +364,18 @@ pub enum ArchiveKind {
 }
 
 /// Post-download expectations of a job.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct NextSteps {
     /// Archive type detected from the file names.
+    #[schema(required = true)]
     pub archive: Option<ArchiveKind>,
     /// Number of archive volumes.
-    #[ts(type = "number")]
     pub archive_volumes: u64,
     /// Evaluation of the matching sorter, relative to complete_dir.
+    #[schema(required = true)]
     pub sort_target: Option<String>,
     /// The job's script.
+    #[schema(required = true)]
     pub script: Option<String>,
 }
 
@@ -443,50 +411,6 @@ pub fn repaired_blocks<'a>(repair_lines: impl IntoIterator<Item = &'a str>) -> O
     total
 }
 
-/// All exported declarations, in a stable order.
-fn declarations() -> Vec<String> {
-    let cfg = ts_rs::Config::default();
-    vec![
-        VersionInfo::decl(&cfg),
-        Overview::decl(&cfg),
-        FreeBytes::decl(&cfg),
-        DoneToday::decl(&cfg),
-        SpeedHistory::decl(&cfg),
-        SpeedServer::decl(&cfg),
-        SpeedSample::decl(&cfg),
-        ServerLiveState::decl(&cfg),
-        ServerLive::decl(&cfg),
-        CurrentJob::decl(&cfg),
-        JobPriority::decl(&cfg),
-        JobCard::decl(&cfg),
-        Pipeline::decl(&cfg),
-        HistoryStatus::decl(&cfg),
-        HistoryItem::decl(&cfg),
-        ArticleMap::decl(&cfg),
-        ArticleServer::decl(&cfg),
-        ArticleCounts::decl(&cfg),
-        RepairOutlook::decl(&cfg),
-        ArchiveKind::decl(&cfg),
-        NextSteps::decl(&cfg),
-    ]
-}
-
-/// The contents of `web/src/api/generated/index.ts`.
-pub fn typescript() -> String {
-    let mut out = String::from(
-        "// Generated from crates/fenzbd-api/src/v1.rs by `FENZBD_UPDATE_TS=1 cargo test -p fenzbd-api --test ts_export`.\n\
-         // Do not edit by hand: the test `ts_export` fails when this file is stale.\n\n",
-    );
-    for d in declarations() {
-        out.push_str("export ");
-        out.push_str(&d);
-        out.push_str("\n\n");
-    }
-    out.truncate(out.trim_end().len());
-    out.push('\n');
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -517,17 +441,12 @@ mod tests {
     }
 
     #[test]
-    fn numbers_not_bigints() {
-        assert!(!typescript().contains("bigint"));
-    }
-
-    #[test]
     fn enums_serialize_as_in_the_contract() {
         let j = |v: &dyn erased::Ser| v.to_json();
         assert_eq!(j(&ServerLiveState::Penalised), "\"penalised\"");
         assert_eq!(j(&ArchiveKind::SevenZip), "\"7z\"");
-        assert_eq!(j(&JobPriority::Force), "\"Force\"");
-        assert_eq!(j(&HistoryStatus::Failed), "\"Failed\"");
+        assert_eq!(j(&JobPriority::Force), "\"force\"");
+        assert_eq!(j(&HistoryStatus::Failed), "\"failed\"");
     }
 
     mod erased {

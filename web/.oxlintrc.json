@@ -12,6 +12,8 @@
   },
   "rules": {
     "react/rules-of-hooks": "error",
+    // openapi-fetch methods are named after HTTP verbs.
+    "new-cap": ["error", { "capIsNewExceptions": ["GET", "POST", "PUT", "PATCH", "DELETE"] }],
     "react/exhaustive-deps": "error",
 
     // ---- Configured, not disabled -------------------------------------------------------

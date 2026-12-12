@@ -1,7 +1,7 @@
 # Local dev loop: `tilt up`, then open the UI link (Vite, hot reload).
 #
 # - api: fenzbd on 127.0.0.1:8090, config + data in .dev/ (rebuilt on crates/ changes)
-# - web: Vite dev server, proxying /api and /fenzbd/v1 to the api and adding its key
+# - web: Vite dev server, proxying /api to the api and adding its key
 #
 # Override the api port with FENZBD_DEV_PORT.
 
@@ -23,7 +23,7 @@ local_resource(
     serve_cmd='cargo run -q -p fenzbd -- -f %s -s 127.0.0.1:%s' % (dev_dir, port),
     readiness_probe=probe(
         period_secs=1,
-        http_get=http_get_action(port=int(port), host='127.0.0.1', path='/fenzbd/v1/version'),
+        http_get=http_get_action(port=int(port), host='127.0.0.1', path='/api/v1/version'),
     ),
     links=[link(api_url, 'api')],
     labels=['api'],

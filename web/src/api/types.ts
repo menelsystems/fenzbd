@@ -1,31 +1,34 @@
 /*
- * `/fenzbd/v1` types come from the ts-rs output in `./generated` (never edited by hand); the
- * SABnzbd `/api` shapes the UI reads (docs/spec/api.md) are declared here.
+ * Native API types are aliases into the schema generated from `web/openapi.json` (never edited
+ * by hand). The SABnzbd `/api` shapes the UI still reads are declared below until those screens
+ * move to the native API.
  */
 
-export type {
-  ArchiveKind,
-  ArticleCounts,
-  ArticleMap,
-  ArticleServer,
-  CurrentJob,
-  DoneToday,
-  FreeBytes,
-  HistoryItem,
-  HistoryStatus,
-  JobCard,
-  JobPriority,
-  NextSteps,
-  Overview,
-  Pipeline,
-  RepairOutlook,
-  ServerLive,
-  ServerLiveState,
-  SpeedHistory,
-  SpeedSample,
-  SpeedServer,
-  VersionInfo,
-} from "./generated";
+import type { components } from "./generated/schema";
+
+type Schemas = components["schemas"];
+
+export type ArchiveKind = Schemas["ArchiveKind"];
+export type ArticleCounts = Schemas["ArticleCounts"];
+export type ArticleMap = Schemas["ArticleMap"];
+export type ArticleServer = Schemas["ArticleServer"];
+export type CurrentJob = Schemas["CurrentJob"];
+export type DoneToday = Schemas["DoneToday"];
+export type FreeBytes = Schemas["FreeBytes"];
+export type HistoryItem = Schemas["HistoryItem"];
+export type HistoryStatus = Schemas["HistoryStatus"];
+export type JobCard = Schemas["JobCard"];
+export type JobPriority = Schemas["JobPriority"];
+export type NextSteps = Schemas["NextSteps"];
+export type Overview = Schemas["Overview"];
+export type Pipeline = Schemas["Pipeline"];
+export type RepairOutlook = Schemas["RepairOutlook"];
+export type ServerLive = Schemas["ServerLive"];
+export type ServerLiveState = Schemas["ServerLiveState"];
+export type SpeedHistory = Schemas["SpeedHistory"];
+export type SpeedSample = Schemas["SpeedSample"];
+export type SpeedServer = Schemas["SpeedServer"];
+export type VersionInfo = Schemas["VersionInfo"];
 
 // ---- SABnzbd /api ------------------------------------------------------------------------
 

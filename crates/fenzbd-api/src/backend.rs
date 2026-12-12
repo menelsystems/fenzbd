@@ -473,7 +473,7 @@ pub trait Backend: Send + Sync + 'static {
     fn version(&self) -> String {
         COMPAT_VERSION.to_owned()
     }
-    /// fenzbd's own version, reported by `/fenzbd/v1/version`.
+    /// fenzbd's own version, reported by `/api/v1/version`.
     fn app_version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_owned()
     }
@@ -497,7 +497,7 @@ pub trait Backend: Send + Sync + 'static {
     /// Increments whenever history changes (`last_history_update`).
     async fn history_revision(&self) -> i64;
 
-    // ---- dashboard API (`/fenzbd/v1`) --------------------------------------------------
+    // ---- native API dashboard (`/api/v1`) --------------------------------------------------
 
     /// Everything the dashboard shows on one screen.
     async fn dashboard_overview(&self) -> crate::v1::Overview;

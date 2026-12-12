@@ -32,7 +32,7 @@ function fenzbdProxy(target: string, devIni: string | undefined): ProxyOptions {
 
 /*
  * `pnpm dev` runs against MSW mocks. With VITE_FENZBD_URL set (e.g. http://127.0.0.1:8090)
- * it proxies /api and /fenzbd/v1 to that fenzbd instead. The key comes from VITE_FENZBD_APIKEY,
+ * it proxies /api (the native /api/v1 and the SABnzbd shim) to that fenzbd instead. The key comes from VITE_FENZBD_APIKEY,
  * or the proxy adds it from the ini at FENZBD_DEV_INI (what `tilt up` sets).
  */
 export default defineConfig(({ command, mode }) => {
@@ -43,7 +43,7 @@ export default defineConfig(({ command, mode }) => {
     // The MSW service worker lives in dev-public/ so it never ships in a build.
     publicDir: command === "serve" ? "dev-public" : false,
     resolve: { alias: { "~": fileURLToPath(new URL("src", import.meta.url)) } },
-    server: proxy ? { proxy: { "/api": proxy, "/fenzbd/v1": proxy } } : {},
+    server: proxy ? { proxy: { "/api": proxy } } : {},
     // SPA prerendering fetches the shell from a temporary preview server. Bind it to IPv4
     // explicitly: in slim containers `localhost` resolves to ::1 while the crawler dials 127.0.0.1.
     preview: { host: "127.0.0.1" },

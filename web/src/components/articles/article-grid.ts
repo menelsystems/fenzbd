@@ -1,4 +1,4 @@
-/** Per-article state bytes from `ArticleMap.states` (docs/design/dashboard-api.md). */
+/** Per-article state bytes from `ArticleMap.states` (described in web/openapi.json). */
 export const STATE_WAITING = 0;
 export const STATE_IN_FLIGHT = 1;
 export const STATE_MISSING = 2;

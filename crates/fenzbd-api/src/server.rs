@@ -36,8 +36,10 @@ pub(crate) struct ApiState {
 
 type Shared = Arc<ApiState>;
 
+mod rest;
 mod ui;
-mod v1_http;
+
+pub use rest::{ErrorBody, ErrorDetail, openapi};
 
 /// Builds the router for `backend`. Serve it with
 /// `into_make_service_with_connect_info::<SocketAddr>()` (see [`serve`]) so the peer address
@@ -55,9 +57,7 @@ pub fn router(backend: Arc<dyn Backend>) -> Router {
         .route("/login", get(login_page).post(login_post))
         .route("/logout", post(logout))
         .route("/robots.txt", get(robots))
-        .route("/fenzbd/v1/version", get(v1_http::version))
-        .route("/fenzbd/v1/overview", get(v1_http::overview))
-        .route("/fenzbd/v1/jobs/{nzo_id}/articles", get(v1_http::articles))
+        .merge(rest::router(state.clone()))
         .fallback(ui_handler)
         .with_state(state.clone());
     let app = if base.is_empty() {

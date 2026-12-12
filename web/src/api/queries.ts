@@ -1,7 +1,6 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
-import { fenzbd, isNotAvailable, sab } from "./client";
-import { overviewFromSab } from "./sab-overview";
-import type { ArticleMap, ConfigTree, FullStatus, History, JobFile, Overview, Queue, VersionInfo } from "./types";
+import { api, isNotAvailable, sab, unwrap } from "./client";
+import type { ConfigTree, FullStatus, History, JobFile, Queue } from "./types";
 
 export const FAST_POLL_MS = 1000;
 export const HISTORY_POLL_MS = 5000;
@@ -23,49 +22,16 @@ export const keys = {
   status: () => [...keys.all, "status"] as const,
 };
 
-/** `null` when the server has no `/fenzbd/v1` (plain SABnzbd). */
 export const versionQuery = queryOptions({
   queryKey: keys.version(),
-  queryFn: async ({ signal }) => {
-    try {
-      return await fenzbd<VersionInfo>("version", signal);
-    } catch (error) {
-      if (isNotAvailable(error)) {
-        return null;
-      }
-      throw error;
-    }
-  },
+  queryFn: async ({ signal }) => unwrap(await api().GET("/api/v1/version", { signal })),
   staleTime: Number.POSITIVE_INFINITY,
   retry: false,
 });
 
-/** When `/fenzbd/v1/overview` last answered "not available" (ms), so it is re-probed now and then. */
-let dashboardMissingSince: number | null = null;
-const REDETECT_MS = 60_000;
-
-function dashboardWorthTrying(now: number): boolean {
-  return dashboardMissingSince === null || now - dashboardMissingSince > REDETECT_MS;
-}
-
 export const overviewQuery = queryOptions({
   queryKey: keys.overview(),
-  queryFn: async ({ signal }): Promise<Overview> => {
-    const now = Date.now();
-    if (dashboardWorthTrying(now)) {
-      try {
-        const overview = await fenzbd<Overview>("overview", signal);
-        dashboardMissingSince = null;
-        return overview;
-      } catch (error) {
-        if (!isNotAvailable(error)) {
-          throw error;
-        }
-        dashboardMissingSince = now;
-      }
-    }
-    return overviewFromSab(signal);
-  },
+  queryFn: async ({ signal }) => unwrap(await api().GET("/api/v1/overview", { signal })),
   refetchInterval: FAST_POLL_MS,
 });
 
@@ -113,7 +79,7 @@ export const articlesQuery = (nzoId: string) =>
     queryKey: keys.articles(nzoId),
     queryFn: async ({ signal }) => {
       try {
-        return await fenzbd<ArticleMap>(`jobs/${encodeURIComponent(nzoId)}/articles`, signal);
+        return unwrap(await api().GET("/api/v1/queue/{id}/articles", { params: { path: { id: nzoId } }, signal }));
       } catch (error) {
         if (isNotAvailable(error)) {
           return null;
