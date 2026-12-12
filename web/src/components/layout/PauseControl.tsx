@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { MinutesDialog } from "./MinutesDialog";
 import { useGlobalPause } from "~/api/mutations";
+import type { GlobalPause } from "~/api/mutations";
 import { overviewQuery } from "~/api/queries";
 import { Button } from "~/components/ui/Button";
 import { buttonClass } from "~/components/ui/button-class";
@@ -20,8 +21,19 @@ export function PauseControl() {
   });
   const pause = useGlobalPause();
   const [custom, setCustom] = useState(false);
-  const paused = data?.paused ?? false;
+  const [, startTransition] = useTransition();
+  // Held until the mutation and its overview refetch settle, so polls landing mid-request
+  // can't flip the button back.
+  const [paused, setOptimisticPaused] = useOptimistic(data?.paused ?? false);
   const left = data?.until ? (data.until - dataUpdatedAt) / 1000 : null;
+
+  const send = (action: GlobalPause) => {
+    startTransition(async () => {
+      setOptimisticPaused(action.kind !== "resume");
+      // Failures are reported by the MutationCache's onError; the optimistic state just reverts.
+      await pause.mutateAsync(action).catch(() => null);
+    });
+  };
 
   const items: MenuItem[] = [
     { kind: "heading", label: "Pause for" },
@@ -29,7 +41,7 @@ export function PauseControl() {
       kind: "item" as const,
       label: `${minutes} min`,
       onSelect: () => {
-        pause.mutate({ kind: "pause_for", minutes });
+        send({ kind: "pause_for", minutes });
       },
     })),
     {
@@ -47,7 +59,7 @@ export function PauseControl() {
         className={`rounded-r-none ${paused ? "border-backup/60 text-backup" : ""}`}
         aria-pressed={paused}
         onClick={() => {
-          pause.mutate({ kind: paused ? "resume" : "pause" });
+          send({ kind: paused ? "resume" : "pause" });
         }}
       >
         {paused ? <PlayIcon /> : <PauseIcon />}
@@ -67,7 +79,7 @@ export function PauseControl() {
             setCustom(false);
           }}
           onSubmit={(minutes) => {
-            pause.mutate({ kind: "pause_for", minutes });
+            send({ kind: "pause_for", minutes });
           }}
         />
       ) : null}
