@@ -1,10 +1,10 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { api, isNotAvailable, sab, unwrap } from "./client";
+import { pollWhenOffline } from "./live-state";
 import type { ConfigTree, FullStatus } from "./types";
 
-export const FAST_POLL_MS = 1000;
-export const HISTORY_POLL_MS = 5000;
-const FILES_POLL_MS = 2000;
+/** Polling while the event stream is down. */
+const OFFLINE_POLL_MS = 5000;
 const STATUS_POLL_MS = 2000;
 
 export const keys = {
@@ -32,7 +32,7 @@ export const versionQuery = queryOptions({
 export const overviewQuery = queryOptions({
   queryKey: keys.overview(),
   queryFn: async ({ signal }) => unwrap(await api().GET("/api/v1/overview", { signal })),
-  refetchInterval: FAST_POLL_MS,
+  refetchInterval: pollWhenOffline(OFFLINE_POLL_MS),
 });
 
 export type QueueParams = { offset: number; limit: number; search: string };
@@ -49,7 +49,7 @@ export const queueQuery = (params: QueueParams) =>
           signal,
         }),
       ),
-    refetchInterval: FAST_POLL_MS,
+    refetchInterval: pollWhenOffline(OFFLINE_POLL_MS),
     placeholderData: keepPreviousData,
   });
 
@@ -77,7 +77,7 @@ export const historyQuery = (params: HistoryParams) =>
           signal,
         }),
       ),
-    refetchInterval: HISTORY_POLL_MS,
+    refetchInterval: pollWhenOffline(OFFLINE_POLL_MS),
     placeholderData: keepPreviousData,
   });
 
@@ -94,7 +94,7 @@ export const articlesQuery = (nzoId: string) =>
         throw error;
       }
     },
-    refetchInterval: FAST_POLL_MS,
+    refetchInterval: pollWhenOffline(OFFLINE_POLL_MS),
   });
 
 export const filesQuery = (nzoId: string) =>
@@ -102,7 +102,7 @@ export const filesQuery = (nzoId: string) =>
     queryKey: keys.files(nzoId),
     queryFn: async ({ signal }) =>
       unwrap(await api().GET("/api/v1/queue/{id}/files", { params: { path: { id: nzoId } }, signal })),
-    refetchInterval: FILES_POLL_MS,
+    refetchInterval: pollWhenOffline(OFFLINE_POLL_MS),
   });
 
 export const configQuery = (section: string) =>

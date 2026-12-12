@@ -1,8 +1,10 @@
 import { Outlet } from "@tanstack/react-router";
 import { AddNzbProvider } from "./AddNzbProvider";
 import { Header } from "./Header";
+import { useLiveUpdates } from "~/api/use-live-updates";
 
 export function AppLayout() {
+  useLiveUpdates();
   return (
     <AddNzbProvider>
       <a

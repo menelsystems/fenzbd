@@ -778,6 +778,7 @@ dependencies = [
  "fenzbd-config",
  "fenzbd-core",
  "fenzbd-store",
+ "futures-util",
  "http-body-util",
  "mime_guess",
  "rand 0.9.5",

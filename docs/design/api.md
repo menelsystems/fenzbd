@@ -108,7 +108,16 @@ The resources ship in steps:
 3. Config, servers, categories, feeds, schedules and notifications.
 4. Trimming `/api` down to the shim.
 
-A later step adds live updates (`GET /events`, server-sent events) so the UI stops polling.
+### Live updates
+
+`GET /api/v1/events` is a server-sent event stream, so the UI doesn't poll:
+
+- **`overview`** carries the full `Overview`. It's sent on connect and again whenever anything in it changes, checked once a second.
+- **`articles`** carries the `ArticleMap` of the job downloading now, whenever it changes.
+- **`queue`** and **`history`** carry `{}` and mean "refetch what you show".
+- A comment line every 15 s keeps idle connections open.
+
+The UI reads the stream with `fetch` rather than `EventSource`, so it sends the same auth headers as every other call. While the stream is down, queries fall back to polling every 5 s, and the client reconnects with backoff.
 
 ## SABnzbd shim
 

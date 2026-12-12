@@ -19,6 +19,7 @@ use utoipa::{Modify, OpenApi, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+mod events;
 mod history;
 mod model;
 mod queue;
@@ -169,6 +170,7 @@ fn open_routes() -> OpenApiRouter<Shared> {
 fn authed_routes() -> OpenApiRouter<Shared> {
     OpenApiRouter::new()
         .routes(routes!(overview))
+        .routes(routes!(events::events))
         .nest(
             "/status",
             OpenApiRouter::new()

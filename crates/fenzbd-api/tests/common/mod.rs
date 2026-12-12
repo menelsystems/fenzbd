@@ -156,6 +156,37 @@ impl Harness {
         }
     }
 
+    /// Sends `r` and reads a streaming body until `until` returns true on the text so far (or
+    /// 10 s pass). For server-sent events.
+    pub async fn stream_until(
+        &self,
+        r: Req,
+        until: impl Fn(&str) -> bool,
+    ) -> (StatusCode, HeaderMap, String) {
+        let mut b = Request::builder().method(r.method).uri(r.uri);
+        for (k, v) in r.headers {
+            b = b.header(k, v);
+        }
+        let mut req = b.body(Body::from(r.body)).unwrap();
+        if let Some(p) = r.peer {
+            req.extensions_mut().insert(ConnectInfo(p));
+        }
+        let resp = self.app.clone().oneshot(req).await.unwrap();
+        let (status, headers) = (resp.status(), resp.headers().clone());
+        let mut body = resp.into_body();
+        let mut text = String::new();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !until(&text) {
+            let Ok(Some(Ok(frame))) = tokio::time::timeout_at(deadline, body.frame()).await else {
+                break;
+            };
+            if let Some(data) = frame.data_ref() {
+                text.push_str(&String::from_utf8_lossy(data));
+            }
+        }
+        (status, headers, text)
+    }
+
     /// GET `/api?{query}&apikey=<key>`; `{TMP}` and `{NZB}` are substituted.
     pub async fn api(&self, query: &str) -> Resp {
         let q = query

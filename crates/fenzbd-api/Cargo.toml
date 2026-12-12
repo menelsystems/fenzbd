@@ -32,6 +32,7 @@ tempfile.workspace = true
 base64 = "0.23.1"
 utoipa = { version = "6", features = ["axum_extras"] }
 utoipa-axum = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 serde_json = { workspace = true, features = ["preserve_order"] }
