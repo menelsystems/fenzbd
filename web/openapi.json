@@ -1092,6 +1092,161 @@
         }
       }
     },
+    "/api/v1/settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "The settings.",
+        "operationId": "settings_get",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Changes settings with a JSON merge patch of [`Settings`]: only the fields sent change.\n`null` removes an item (a server, a category…) or resets a field to its default. A\nsecret sent as `********` stays as it is.",
+        "operationId": "settings_update",
+        "requestBody": {
+          "description": "Part of `Settings`, as a JSON merge patch (RFC 7386).",
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An environment variable sets one of the settings (`set_by_environment`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value doesn't fit (`invalid`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/fields": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Every setting's label, note, kind, unit, limits, choices, default and environment\nvariable, grouped as the forms show them.",
+        "operationId": "settings_fields",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Group"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/speed": {
       "get": {
         "tags": [
@@ -1774,6 +1929,48 @@
         ],
         "description": "What to do to many jobs at once."
       },
+      "Category": {
+        "type": "object",
+        "description": "A category.",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "Folder\n\nInside the complete folder unless absolute. Empty: the category's name.",
+            "default": ""
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority",
+            "description": "Priority",
+            "default": "default"
+          },
+          "post_processing": {
+            "$ref": "#/components/schemas/PostProcessingLevel",
+            "description": "Post-processing",
+            "default": "default"
+          },
+          "script": {
+            "type": "string",
+            "description": "Script\n\nRun after post-processing. Empty: none.",
+            "default": ""
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Indexer categories\n\nIndexer categories that map here, e.g. `TV*`.",
+            "default": []
+          },
+          "order": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Order\n\nPosition in lists.",
+            "default": 0,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "CurrentJob": {
         "type": "object",
         "description": "The job currently downloading.",
@@ -1900,6 +2097,251 @@
           }
         }
       },
+      "Downloads": {
+        "type": "object",
+        "description": "Downloading.",
+        "properties": {
+          "line_speed_bps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Line speed\n\nYour connection's maximum. Percentage speed limits are of this.",
+            "default": 0,
+            "minimum": 0
+          },
+          "speed_limit_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Speed limit\n\nLimit as a share of the line speed; 100 is no limit.",
+            "default": 100,
+            "maximum": 100,
+            "minimum": 1
+          },
+          "min_free_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Minimum free space\n\nPause when the incomplete folder has less free space.",
+            "default": 524288000,
+            "minimum": 0
+          },
+          "max_job_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Maximum job size\n\nLarger jobs are added paused. 0: no limit.",
+            "default": 0,
+            "minimum": 0
+          },
+          "propagation_delay_mins": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Propagation delay\n\nWait this long after posting before downloading.",
+            "default": 0,
+            "minimum": 0
+          },
+          "pre_check": {
+            "type": "boolean",
+            "description": "Check before download\n\nCheck that articles exist before downloading. Slower.",
+            "default": false
+          },
+          "top_only": {
+            "type": "boolean",
+            "description": "One job at a time\n\nDownload one job at a time, in order.",
+            "default": false
+          },
+          "auto_sort": {
+            "type": "string",
+            "description": "Automatic sort\n\nRe-sort the queue when jobs are added, e.g. `avg_age desc`. Empty: off.",
+            "default": ""
+          },
+          "max_article_tries": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Article tries\n\nTries per article across all servers.",
+            "default": 3,
+            "minimum": 2
+          },
+          "fail_hopeless": {
+            "type": "boolean",
+            "description": "Fail hopeless jobs\n\nFail a job early when it can no longer be completed.",
+            "default": true
+          },
+          "required_completion_percent": {
+            "type": "number",
+            "format": "double",
+            "description": "Required completion\n\nFail a job when more than this share of articles is missing, counting par2.",
+            "default": 100.2,
+            "maximum": 200,
+            "minimum": 100
+          },
+          "fast_fail": {
+            "type": "boolean",
+            "description": "Fail fast\n\nJudge completion from the first articles, before downloading everything.",
+            "default": true
+          },
+          "disconnect_when_idle": {
+            "type": "boolean",
+            "description": "Disconnect when idle\n\nClose server connections when the queue is idle.",
+            "default": true
+          },
+          "keep_paused_on_restart": {
+            "type": "boolean",
+            "description": "Keep pause across restarts\n\nRestart paused if paused when stopped.",
+            "default": false
+          },
+          "verify_https": {
+            "type": "boolean",
+            "description": "Check HTTPS certificates\n\nOf feeds, NZB URLs and notification services.",
+            "default": true
+          },
+          "watch_interval_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Watch interval\n\nHow often the watched folder is checked.",
+            "default": 5,
+            "minimum": 0
+          },
+          "url_tries": {
+            "type": "integer",
+            "format": "int32",
+            "description": "URL tries\n\nTries to fetch an NZB from a URL.",
+            "default": 10,
+            "minimum": 1
+          },
+          "encrypted": {
+            "$ref": "#/components/schemas/EncryptedAction",
+            "description": "Encrypted archives\n\nWhen an archive turns out to be encrypted.",
+            "default": "pause"
+          },
+          "duplicates": {
+            "$ref": "#/components/schemas/Duplicates",
+            "description": "Duplicates",
+            "default": {
+              "nzb": "off",
+              "smart": "off",
+              "proper_is_new": true
+            }
+          },
+          "unwanted": {
+            "$ref": "#/components/schemas/Unwanted",
+            "description": "Unwanted files",
+            "default": {
+              "extensions": [],
+              "mode": "block",
+              "action": "off"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "DuplicateAction": {
+        "type": "string",
+        "description": "What to do with a duplicate.",
+        "enum": [
+          "off",
+          "discard",
+          "pause",
+          "fail",
+          "tag"
+        ]
+      },
+      "Duplicates": {
+        "type": "object",
+        "description": "Duplicate detection.",
+        "properties": {
+          "nzb": {
+            "$ref": "#/components/schemas/DuplicateAction",
+            "description": "Same NZB\n\nAn NZB with the same name as one in history.",
+            "default": "off"
+          },
+          "smart": {
+            "$ref": "#/components/schemas/DuplicateAction",
+            "description": "Same release\n\nThe same show episode or movie, recognised from the name.",
+            "default": "off"
+          },
+          "proper_is_new": {
+            "type": "boolean",
+            "description": "PROPER is new\n\nA PROPER of a downloaded release isn't a duplicate.",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "Email": {
+        "type": "object",
+        "description": "Email.",
+        "properties": {
+          "server": {
+            "type": "string",
+            "description": "Server\n\n`host:port`. Empty: no email.",
+            "default": ""
+          },
+          "from": {
+            "type": "string",
+            "description": "From",
+            "default": ""
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "To",
+            "default": []
+          },
+          "username": {
+            "type": "string",
+            "description": "Username",
+            "default": ""
+          },
+          "password": {
+            "type": "string",
+            "description": "Password",
+            "default": ""
+          },
+          "on_job": {
+            "$ref": "#/components/schemas/EmailOnJob",
+            "description": "When a job ends",
+            "default": "never"
+          },
+          "on_rss": {
+            "type": "boolean",
+            "description": "On RSS\n\nMail when RSS adds a job.",
+            "default": false
+          },
+          "on_problems": {
+            "type": "boolean",
+            "description": "On problems\n\nMail when the disk is full or the quota is reached.",
+            "default": false
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories\n\nCategories mailed about. `*`: all.",
+            "default": [
+              "*"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "EmailOnJob": {
+        "type": "string",
+        "description": "When to mail about a finished job.",
+        "enum": [
+          "never",
+          "always",
+          "failed"
+        ]
+      },
+      "EncryptedAction": {
+        "type": "string",
+        "description": "What to do with an encrypted archive.",
+        "enum": [
+          "pause",
+          "abort"
+        ]
+      },
       "ErrorBody": {
         "type": "object",
         "description": "The body of every error response.",
@@ -1931,6 +2373,203 @@
           }
         }
       },
+      "ExternalAccess": {
+        "type": "string",
+        "description": "What clients outside the local ranges may do.",
+        "enum": [
+          "none",
+          "add",
+          "queue",
+          "api",
+          "web",
+          "web_no_login"
+        ]
+      },
+      "Feed": {
+        "type": "object",
+        "description": "An RSS feed.",
+        "properties": {
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "URLs",
+            "default": []
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled",
+            "default": false
+          },
+          "category": {
+            "type": "string",
+            "description": "Category",
+            "default": ""
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority",
+            "description": "Priority",
+            "default": "default"
+          },
+          "post_processing": {
+            "$ref": "#/components/schemas/PostProcessingLevel",
+            "description": "Post-processing",
+            "default": "default"
+          },
+          "script": {
+            "type": "string",
+            "description": "Script",
+            "default": ""
+          },
+          "fetch_duplicates": {
+            "type": "boolean",
+            "description": "Fetch duplicates\n\nAdd items that are duplicates anyway.",
+            "default": false
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedFilter"
+            },
+            "description": "Filters\n\nApplied in order; the first that decides wins.",
+            "default": []
+          }
+        },
+        "additionalProperties": false
+      },
+      "FeedFilter": {
+        "type": "object",
+        "description": "A feed filter.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled",
+            "default": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FilterKind",
+            "description": "Type",
+            "default": "accept"
+          },
+          "value": {
+            "type": "string",
+            "description": "Value\n\nText, `*` wildcards or `re:` regex; a size for `at_most`/`at_least`.",
+            "default": "*"
+          },
+          "category": {
+            "type": "string",
+            "description": "Category",
+            "default": ""
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority",
+            "description": "Priority",
+            "default": "default"
+          },
+          "post_processing": {
+            "$ref": "#/components/schemas/PostProcessingLevel",
+            "description": "Post-processing",
+            "default": "default"
+          },
+          "script": {
+            "type": "string",
+            "description": "Script",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
+      },
+      "Field": {
+        "type": "object",
+        "description": "One setting.",
+        "required": [
+          "path",
+          "env",
+          "label",
+          "note",
+          "kind",
+          "unit",
+          "choices",
+          "minimum",
+          "maximum",
+          "secret",
+          "default"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Dotted path; items of named collections have `{name}` in place of their name."
+          },
+          "env": {
+            "type": "string",
+            "description": "The environment variable (with `{NAME}` for items)."
+          },
+          "label": {
+            "type": "string",
+            "description": "Label."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it does, when that isn't obvious from the label."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FieldKind"
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`bytes`, `bps`, `secs`, `mins`, `days` or `percent`, from the name."
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Allowed values for `choice` and `multi_choice`; the keys of a `map`."
+          },
+          "minimum": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "maximum": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "secret": {
+            "type": "boolean",
+            "description": "Holds a password or key."
+          },
+          "default": {
+            "description": "The default, as JSON."
+          }
+        }
+      },
+      "FieldKind": {
+        "type": "string",
+        "description": "How a field is edited.",
+        "enum": [
+          "bool",
+          "integer",
+          "number",
+          "text",
+          "choice",
+          "list",
+          "multi_choice",
+          "map"
+        ]
+      },
       "FileState": {
         "type": "string",
         "description": "Download state of a file.",
@@ -1938,6 +2577,20 @@
           "finished",
           "active",
           "queued"
+        ]
+      },
+      "FilterKind": {
+        "type": "string",
+        "description": "What a feed filter does.",
+        "enum": [
+          "accept",
+          "must_match",
+          "reject",
+          "category",
+          "at_most",
+          "at_least",
+          "from",
+          "from_show"
         ]
       },
       "FreeBytes": {
@@ -1961,6 +2614,61 @@
             "minimum": 0
           }
         }
+      },
+      "Group": {
+        "type": "object",
+        "description": "One labelled group of fields (a section, or a named collection's item).",
+        "required": [
+          "path",
+          "label",
+          "note",
+          "fields"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Dotted path of the group, e.g. `downloads.duplicates` or `servers.{name}`."
+          },
+          "label": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            }
+          }
+        }
+      },
+      "History": {
+        "type": "object",
+        "description": "History.",
+        "properties": {
+          "keep": {
+            "$ref": "#/components/schemas/HistoryKeep",
+            "description": "Keep\n\nWhich finished jobs stay in history.",
+            "default": "all"
+          },
+          "keep_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Keep how many\n\nThe number of jobs or days for `number` and `days`.",
+            "default": 1,
+            "minimum": 1
+          },
+          "archive": {
+            "type": "boolean",
+            "description": "Archive\n\nHide removed jobs instead of deleting them, so Sonarr and Radarr still find them.",
+            "default": false
+          }
+        },
+        "additionalProperties": false
       },
       "HistoryEntry": {
         "type": "object",
@@ -2138,6 +2846,16 @@
           }
         }
       },
+      "HistoryKeep": {
+        "type": "string",
+        "description": "Which finished jobs stay in history.",
+        "enum": [
+          "all",
+          "number",
+          "days",
+          "failed"
+        ]
+      },
       "HistoryPage": {
         "type": "object",
         "description": "A page of history.",
@@ -2167,6 +2885,38 @@
           "completed",
           "failed"
         ]
+      },
+      "Indexer": {
+        "type": "object",
+        "description": "A Newznab indexer, for search.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled",
+            "default": true
+          },
+          "host": {
+            "type": "string",
+            "description": "URL",
+            "default": ""
+          },
+          "api_key": {
+            "type": "string",
+            "description": "API key",
+            "default": ""
+          },
+          "api_path": {
+            "type": "string",
+            "description": "API path\n\nUsually `/api`.",
+            "default": "/api"
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
       },
       "Job": {
         "type": "object",
@@ -2561,6 +3311,42 @@
         },
         "additionalProperties": false
       },
+      "LogLevel": {
+        "type": "string",
+        "description": "Log level.",
+        "enum": [
+          "off",
+          "warning",
+          "info",
+          "debug"
+        ]
+      },
+      "Logging": {
+        "type": "object",
+        "description": "Logging.",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/LogLevel",
+            "description": "Level",
+            "default": "info"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "File size\n\nSize of a log file before it rotates.",
+            "default": 5242880,
+            "minimum": 0
+          },
+          "backups": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Files kept",
+            "default": 5,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "Move": {
         "type": "object",
         "description": "New position of a job.",
@@ -2617,6 +3403,179 @@
             "description": "The job's script."
           }
         }
+      },
+      "Notifications": {
+        "type": "object",
+        "description": "Push notifications.",
+        "properties": {
+          "prowl": {
+            "$ref": "#/components/schemas/Prowl",
+            "description": "Prowl",
+            "default": {
+              "enabled": false,
+              "api_key": "",
+              "categories": [
+                "*"
+              ],
+              "events": {
+                "complete": 0,
+                "failed": 1,
+                "disk_full": 1,
+                "quota": 0,
+                "other": 0
+              }
+            }
+          },
+          "pushover": {
+            "$ref": "#/components/schemas/Pushover",
+            "description": "Pushover",
+            "default": {
+              "enabled": false,
+              "token": "",
+              "user_key": "",
+              "device": "",
+              "categories": [
+                "*"
+              ],
+              "events": {
+                "download": -2,
+                "pause_resume": -2,
+                "complete": -1,
+                "failed": -1,
+                "disk_full": 1,
+                "quota": -1,
+                "warning": 1,
+                "error": 1,
+                "other": -1
+              },
+              "emergency_expire_secs": 3600,
+              "emergency_retry_secs": 60
+            }
+          },
+          "pushbullet": {
+            "$ref": "#/components/schemas/Pushbullet",
+            "description": "Pushbullet",
+            "default": {
+              "enabled": false,
+              "api_key": "",
+              "device": "",
+              "categories": [
+                "*"
+              ],
+              "events": [
+                "complete",
+                "failed",
+                "disk_full",
+                "quota",
+                "other"
+              ]
+            }
+          },
+          "webhook": {
+            "$ref": "#/components/schemas/Webhook",
+            "description": "Webhooks\n\nApprise API servers and JSON webhooks.",
+            "default": {
+              "enabled": false,
+              "urls": [],
+              "categories": [
+                "*"
+              ],
+              "events": [
+                "complete",
+                "failed",
+                "quota",
+                "new_login",
+                "other"
+              ],
+              "event_urls": {}
+            }
+          },
+          "script": {
+            "$ref": "#/components/schemas/NotifyScript",
+            "description": "Script\n\nA script run for each notification.",
+            "default": {
+              "enabled": false,
+              "script": "",
+              "arguments": "",
+              "categories": [
+                "*"
+              ],
+              "events": [
+                "complete",
+                "failed",
+                "disk_full",
+                "quota",
+                "other"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "NotifyEvent": {
+        "type": "string",
+        "description": "A notification event.",
+        "enum": [
+          "startup",
+          "download",
+          "pause_resume",
+          "post_processing",
+          "complete",
+          "failed",
+          "disk_full",
+          "quota",
+          "new_login",
+          "warning",
+          "error",
+          "queue_done",
+          "other"
+        ]
+      },
+      "NotifyScript": {
+        "type": "object",
+        "description": "A notification script.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled",
+            "default": false
+          },
+          "script": {
+            "type": "string",
+            "description": "Script\n\nIn the scripts folder.",
+            "default": ""
+          },
+          "arguments": {
+            "type": "string",
+            "description": "Arguments",
+            "default": ""
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories\n\nCategories notified about. `*`: all.",
+            "default": [
+              "*"
+            ]
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotifyEvent"
+            },
+            "description": "Events",
+            "default": [
+              "complete",
+              "failed",
+              "disk_full",
+              "quota",
+              "other"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "Overview": {
         "type": "object",
@@ -2724,6 +3683,68 @@
           }
         }
       },
+      "Paths": {
+        "type": "object",
+        "description": "Folders. Relative paths are relative to the settings file.",
+        "properties": {
+          "incomplete": {
+            "type": "string",
+            "description": "Incomplete\n\nDownloads in progress.",
+            "default": "Downloads/incomplete"
+          },
+          "complete": {
+            "type": "string",
+            "description": "Complete\n\nFinished jobs, in their category's folder.",
+            "default": "Downloads/complete"
+          },
+          "watch": {
+            "type": "string",
+            "description": "Watched folder\n\nNZBs dropped here are added. Empty: off.",
+            "default": ""
+          },
+          "scripts": {
+            "type": "string",
+            "description": "Scripts\n\nPost-processing and notification scripts.",
+            "default": ""
+          },
+          "nzb_backups": {
+            "type": "string",
+            "description": "NZB backups\n\nCopies of added NZBs. Empty: off.",
+            "default": ""
+          },
+          "data": {
+            "type": "string",
+            "description": "Data\n\nInternal state (database, queue).",
+            "default": "admin"
+          },
+          "logs": {
+            "type": "string",
+            "description": "Logs",
+            "default": "logs"
+          },
+          "email_templates": {
+            "type": "string",
+            "description": "Email templates\n\nCustom email templates.",
+            "default": ""
+          },
+          "passwords": {
+            "type": "string",
+            "description": "RAR passwords\n\nA file with one password per line, tried on encrypted archives.",
+            "default": ""
+          },
+          "backups": {
+            "type": "string",
+            "description": "Settings backups\n\nEmpty: the complete folder.",
+            "default": ""
+          },
+          "permissions": {
+            "type": "string",
+            "description": "Permissions\n\nOctal mode for created files and folders, e.g. `775`. Empty: system default.",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
+      },
       "Pause": {
         "type": "object",
         "description": "How long to pause.",
@@ -2794,6 +3815,193 @@
           }
         }
       },
+      "PostProcessing": {
+        "type": "object",
+        "description": "Repairing, unpacking and cleaning up.",
+        "properties": {
+          "unrar": {
+            "type": "boolean",
+            "description": "Unpack RAR",
+            "default": true
+          },
+          "sevenzip": {
+            "type": "boolean",
+            "description": "Unpack 7z",
+            "default": true
+          },
+          "join_files": {
+            "type": "boolean",
+            "description": "Join split files\n\nJoin `.001`, `.002`… split files.",
+            "default": true
+          },
+          "join_ts": {
+            "type": "boolean",
+            "description": "Join TS files\n\nJoin `.ts` split files.",
+            "default": true
+          },
+          "recursive_unpack": {
+            "type": "boolean",
+            "description": "Unpack nested archives\n\nUnpack archives found inside archives.",
+            "default": true
+          },
+          "flat_unpack": {
+            "type": "boolean",
+            "description": "Flatten folders\n\nUnpack into one folder, without the archive's folders.",
+            "default": false
+          },
+          "cleanup_extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Delete after unpack\n\nExtensions deleted after a successful job.",
+            "default": []
+          },
+          "ignore_samples": {
+            "type": "boolean",
+            "description": "Delete samples\n\nDelete sample files.",
+            "default": false
+          },
+          "deobfuscate": {
+            "type": "boolean",
+            "description": "Deobfuscate names\n\nRename obfuscated files to the job name.",
+            "default": true
+          },
+          "rename_folder": {
+            "type": "boolean",
+            "description": "Rename folder when done\n\nWork in `_UNPACK_` folders, renamed when done.",
+            "default": true
+          },
+          "overwrite_files": {
+            "type": "boolean",
+            "description": "Overwrite files",
+            "default": false
+          },
+          "safe": {
+            "type": "boolean",
+            "description": "Only verified jobs\n\nPost-process only jobs that verified or repaired.",
+            "default": true
+          },
+          "sfv_check": {
+            "type": "boolean",
+            "description": "SFV check\n\nCheck SFV files when there is no par2.",
+            "default": true
+          },
+          "script_can_fail": {
+            "type": "boolean",
+            "description": "Script failure is fine\n\nA failing script doesn't fail the job.",
+            "default": false
+          },
+          "all_par2": {
+            "type": "boolean",
+            "description": "All par2 up front\n\nDownload all par2 files up front instead of as needed.",
+            "default": false
+          },
+          "par2_cleanup": {
+            "type": "boolean",
+            "description": "Delete par2\n\nDelete par2 files after a successful repair.",
+            "default": true
+          },
+          "unpacked_par2": {
+            "type": "boolean",
+            "description": "Use unpacked par2\n\nRepair with par2 files found after unpacking.",
+            "default": true
+          },
+          "par2_threads": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Repair threads\n\nThreads for repair. 0: one per core.",
+            "default": 0,
+            "minimum": 0
+          },
+          "par2_file_threads": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Verify threads\n\nFiles verified at once. 0: automatic.",
+            "default": 0,
+            "minimum": 0
+          },
+          "quick_check_ignore": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Quick check ignores\n\nExtensions skipped by the quick check.",
+            "default": [
+              "nfo",
+              "sfv",
+              "srr"
+            ]
+          },
+          "rename_ignore": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Never rename\n\nExtensions never renamed by deobfuscation.",
+            "default": []
+          },
+          "marker_file": {
+            "type": "string",
+            "description": "Marker file\n\nWrite this file into finished folders, e.g. `.nomedia`. Empty: off.",
+            "default": ""
+          },
+          "nice": {
+            "type": "string",
+            "description": "nice\n\n`nice` arguments for repair and unpack, e.g. `-n 10`.",
+            "default": ""
+          },
+          "ionice": {
+            "type": "string",
+            "description": "ionice\n\n`ionice` arguments, e.g. `-c2 -n7`.",
+            "default": ""
+          },
+          "replace_spaces": {
+            "type": "boolean",
+            "description": "Spaces to underscores",
+            "default": false
+          },
+          "replace_dots": {
+            "type": "boolean",
+            "description": "Dots to spaces",
+            "default": false
+          },
+          "replace_underscores": {
+            "type": "boolean",
+            "description": "Underscores to spaces",
+            "default": false
+          },
+          "windows_safe_names": {
+            "type": "boolean",
+            "description": "Windows-safe names\n\nAvoid characters Windows doesn't allow, even elsewhere.",
+            "default": false
+          },
+          "season_sorting": {
+            "type": "boolean",
+            "description": "Season packs\n\nSort TV season packs as seasons, not single episodes.",
+            "default": true
+          },
+          "max_folder_length": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Longest folder name",
+            "default": 246,
+            "minimum": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "PostProcessingLevel": {
+        "type": "string",
+        "description": "Post-processing level.",
+        "enum": [
+          "default",
+          "none",
+          "repair",
+          "unpack",
+          "delete"
+        ]
+      },
       "PostProcessingValue": {
         "type": "string",
         "description": "What happens after download.",
@@ -2802,6 +4010,18 @@
           "repair",
           "unpack",
           "delete"
+        ]
+      },
+      "Priority": {
+        "type": "string",
+        "description": "Job priority.",
+        "enum": [
+          "default",
+          "paused",
+          "low",
+          "normal",
+          "high",
+          "force"
         ]
       },
       "Progress": {
@@ -2819,6 +4039,202 @@
             "description": "Only the jobs that changed since the last `progress` event."
           }
         }
+      },
+      "Prowl": {
+        "type": "object",
+        "description": "Prowl.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled",
+            "default": false
+          },
+          "api_key": {
+            "type": "string",
+            "description": "API key",
+            "default": ""
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories\n\nCategories notified about. `*`: all.",
+            "default": [
+              "*"
+            ]
+          },
+          "events": {
+            "type": "object",
+            "description": "Events\n\nPriority per event. Events left out are off.",
+            "default": {
+              "complete": 0,
+              "failed": 1,
+              "disk_full": 1,
+              "quota": 0,
+              "other": 0
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "propertyNames": {
+              "type": "string",
+              "description": "A notification event.",
+              "enum": [
+                "startup",
+                "download",
+                "pause_resume",
+                "post_processing",
+                "complete",
+                "failed",
+                "disk_full",
+                "quota",
+                "new_login",
+                "warning",
+                "error",
+                "queue_done",
+                "other"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Pushbullet": {
+        "type": "object",
+        "description": "Pushbullet.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled",
+            "default": false
+          },
+          "api_key": {
+            "type": "string",
+            "description": "API key",
+            "default": ""
+          },
+          "device": {
+            "type": "string",
+            "description": "Device\n\nEmpty: all devices.",
+            "default": ""
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories\n\nCategories notified about. `*`: all.",
+            "default": [
+              "*"
+            ]
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotifyEvent"
+            },
+            "description": "Events",
+            "default": [
+              "complete",
+              "failed",
+              "disk_full",
+              "quota",
+              "other"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Pushover": {
+        "type": "object",
+        "description": "Pushover.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled",
+            "default": false
+          },
+          "token": {
+            "type": "string",
+            "description": "App token",
+            "default": ""
+          },
+          "user_key": {
+            "type": "string",
+            "description": "User key",
+            "default": ""
+          },
+          "device": {
+            "type": "string",
+            "description": "Device\n\nEmpty: all devices.",
+            "default": ""
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories\n\nCategories notified about. `*`: all.",
+            "default": [
+              "*"
+            ]
+          },
+          "events": {
+            "type": "object",
+            "description": "Events\n\nPriority per event. Events left out are off.",
+            "default": {
+              "download": -2,
+              "pause_resume": -2,
+              "complete": -1,
+              "failed": -1,
+              "disk_full": 1,
+              "quota": -1,
+              "warning": 1,
+              "error": 1,
+              "other": -1
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "propertyNames": {
+              "type": "string",
+              "description": "A notification event.",
+              "enum": [
+                "startup",
+                "download",
+                "pause_resume",
+                "post_processing",
+                "complete",
+                "failed",
+                "disk_full",
+                "quota",
+                "new_login",
+                "warning",
+                "error",
+                "queue_done",
+                "other"
+              ]
+            }
+          },
+          "emergency_expire_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Emergency expiry\n\nHow long emergency (2) notifications repeat.",
+            "default": 3600,
+            "minimum": 0
+          },
+          "emergency_retry_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Emergency retry\n\nHow often emergency notifications repeat.",
+            "default": 60,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "QueuePage": {
         "type": "object",
@@ -2851,23 +4267,40 @@
       "Quota": {
         "type": "object",
         "description": "Download quota.",
-        "required": [
-          "total_bytes",
-          "left_bytes"
-        ],
         "properties": {
-          "total_bytes": {
+          "size_bytes": {
             "type": "integer",
             "format": "int64",
-            "description": "Allowed per period.",
+            "description": "Size\n\nPer period. 0: no quota.",
+            "default": 0,
             "minimum": 0
           },
-          "left_bytes": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Left in this period (negative when overrun)."
+          "period": {
+            "$ref": "#/components/schemas/QuotaPeriod",
+            "description": "Period",
+            "default": "month"
+          },
+          "reset": {
+            "type": "string",
+            "description": "Resets at\n\nWhen the period starts: day of the week (1–7) or month (1–31), and time, e.g. `1 00:00`.",
+            "default": ""
+          },
+          "resume": {
+            "type": "boolean",
+            "description": "Resume on reset\n\nResume downloading when a new period starts.",
+            "default": false
           }
-        }
+        },
+        "additionalProperties": false
+      },
+      "QuotaPeriod": {
+        "type": "string",
+        "description": "Quota period.",
+        "enum": [
+          "day",
+          "week",
+          "month"
+        ]
       },
       "RepairOutlook": {
         "type": "object",
@@ -2946,6 +4379,181 @@
             "description": "Archive password to try this time."
           }
         }
+      },
+      "Rss": {
+        "type": "object",
+        "description": "RSS.",
+        "properties": {
+          "interval_mins": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Check every",
+            "default": 60,
+            "maximum": 1440,
+            "minimum": 15
+          },
+          "use_filenames": {
+            "type": "boolean",
+            "description": "Use NZB file names\n\nName jobs after the NZB file instead of the feed item.",
+            "default": false
+          },
+          "odd_titles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Odd titles\n\nFeeds whose item titles aren't release names.",
+            "default": [
+              "nzbindex.nl/",
+              "nzbindex.com/",
+              "nzbclub.com/"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Schedule": {
+        "type": "object",
+        "description": "A scheduled action.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled",
+            "default": true
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "Days\n\nDays of the week, 1 (Monday) to 7. Empty: every day.",
+            "default": []
+          },
+          "time": {
+            "type": "string",
+            "description": "Time\n\n`HH:MM`.",
+            "default": "00:00"
+          },
+          "action": {
+            "type": "string",
+            "description": "Action\n\nE.g. `pause`, `resume`, `speedlimit`, `pause_post`, `rss_scan`.",
+            "default": "resume"
+          },
+          "argument": {
+            "type": "string",
+            "description": "Argument\n\nE.g. the limit for `speedlimit`.",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
+      },
+      "Server": {
+        "type": "object",
+        "description": "A news server.",
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "Display name\n\nShown instead of the name.",
+            "default": ""
+          },
+          "host": {
+            "type": "string",
+            "description": "Host",
+            "default": ""
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Port",
+            "default": 119,
+            "minimum": 0
+          },
+          "tls": {
+            "type": "boolean",
+            "description": "TLS",
+            "default": false
+          },
+          "tls_verify": {
+            "$ref": "#/components/schemas/TlsVerify",
+            "description": "Certificate check",
+            "default": "strict"
+          },
+          "tls_ciphers": {
+            "type": "string",
+            "description": "Ciphers\n\nOpenSSL cipher list. Empty: default.",
+            "default": ""
+          },
+          "username": {
+            "type": "string",
+            "description": "Username",
+            "default": ""
+          },
+          "password": {
+            "type": "string",
+            "description": "Password",
+            "default": ""
+          },
+          "connections": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Connections",
+            "default": 1,
+            "minimum": 1
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Priority\n\n0 is tried first. Higher numbers are tried when lower ones lack an article.",
+            "default": 0,
+            "maximum": 99,
+            "minimum": 0
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled",
+            "default": true
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Required\n\nJobs wait while it is unavailable.",
+            "default": false
+          },
+          "optional": {
+            "type": "boolean",
+            "description": "Optional\n\nSkipped for a while after errors, instead of retried.",
+            "default": false
+          },
+          "timeout_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Timeout",
+            "default": 60,
+            "minimum": 0
+          },
+          "pipelining": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pipelining\n\nRequests sent ahead on each connection.",
+            "default": 2,
+            "maximum": 20,
+            "minimum": 1
+          },
+          "retention_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Retention\n\nArticles older than this aren't requested here. 0: unlimited.",
+            "default": 0,
+            "minimum": 0
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes\n\nFor your records, e.g. a block account's expiry.",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
       },
       "ServerLive": {
         "type": "object",
@@ -3077,6 +4685,471 @@
             ]
           }
         }
+      },
+      "Settings": {
+        "type": "object",
+        "description": "Everything fenzbd can be configured with.",
+        "properties": {
+          "web": {
+            "$ref": "#/components/schemas/Web",
+            "description": "Web",
+            "default": {
+              "host": "127.0.0.1",
+              "port": 8080,
+              "url_base": "",
+              "tls": {
+                "enabled": false,
+                "port": null,
+                "cert": "server.cert",
+                "key": "server.key",
+                "chain": ""
+              },
+              "api_key": "",
+              "nzb_key": "",
+              "username": "",
+              "password": "",
+              "external_access": "none",
+              "local_ranges": [],
+              "allowed_hosts": [],
+              "trust_forwarded_for": true,
+              "block_framing": true,
+              "api_warnings": true
+            }
+          },
+          "paths": {
+            "$ref": "#/components/schemas/Paths",
+            "description": "Folders",
+            "default": {
+              "incomplete": "Downloads/incomplete",
+              "complete": "Downloads/complete",
+              "watch": "",
+              "scripts": "",
+              "nzb_backups": "",
+              "data": "admin",
+              "logs": "logs",
+              "email_templates": "",
+              "passwords": "",
+              "backups": "",
+              "permissions": ""
+            }
+          },
+          "downloads": {
+            "$ref": "#/components/schemas/Downloads",
+            "description": "Downloads",
+            "default": {
+              "line_speed_bps": 0,
+              "speed_limit_percent": 100,
+              "min_free_bytes": 524288000,
+              "max_job_bytes": 0,
+              "propagation_delay_mins": 0,
+              "pre_check": false,
+              "top_only": false,
+              "auto_sort": "",
+              "max_article_tries": 3,
+              "fail_hopeless": true,
+              "required_completion_percent": 100.2,
+              "fast_fail": true,
+              "disconnect_when_idle": true,
+              "keep_paused_on_restart": false,
+              "verify_https": true,
+              "watch_interval_secs": 5,
+              "url_tries": 10,
+              "encrypted": "pause",
+              "duplicates": {
+                "nzb": "off",
+                "smart": "off",
+                "proper_is_new": true
+              },
+              "unwanted": {
+                "extensions": [],
+                "mode": "block",
+                "action": "off"
+              }
+            }
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota",
+            "description": "Quota",
+            "default": {
+              "size_bytes": 0,
+              "period": "month",
+              "reset": "",
+              "resume": false
+            }
+          },
+          "post_processing": {
+            "$ref": "#/components/schemas/PostProcessing",
+            "description": "Post-processing",
+            "default": {
+              "unrar": true,
+              "sevenzip": true,
+              "join_files": true,
+              "join_ts": true,
+              "recursive_unpack": true,
+              "flat_unpack": false,
+              "cleanup_extensions": [],
+              "ignore_samples": false,
+              "deobfuscate": true,
+              "rename_folder": true,
+              "overwrite_files": false,
+              "safe": true,
+              "sfv_check": true,
+              "script_can_fail": false,
+              "all_par2": false,
+              "par2_cleanup": true,
+              "unpacked_par2": true,
+              "par2_threads": 0,
+              "par2_file_threads": 0,
+              "quick_check_ignore": [
+                "nfo",
+                "sfv",
+                "srr"
+              ],
+              "rename_ignore": [],
+              "marker_file": "",
+              "nice": "",
+              "ionice": "",
+              "replace_spaces": false,
+              "replace_dots": false,
+              "replace_underscores": false,
+              "windows_safe_names": false,
+              "season_sorting": true,
+              "max_folder_length": 246
+            }
+          },
+          "history": {
+            "$ref": "#/components/schemas/History",
+            "description": "History",
+            "default": {
+              "keep": "all",
+              "keep_count": 1,
+              "archive": false
+            }
+          },
+          "rss": {
+            "$ref": "#/components/schemas/Rss",
+            "description": "RSS",
+            "default": {
+              "interval_mins": 60,
+              "use_filenames": false,
+              "odd_titles": [
+                "nzbindex.nl/",
+                "nzbindex.com/",
+                "nzbclub.com/"
+              ]
+            }
+          },
+          "logging": {
+            "$ref": "#/components/schemas/Logging",
+            "description": "Logging",
+            "default": {
+              "level": "info",
+              "max_bytes": 5242880,
+              "backups": 5
+            }
+          },
+          "email": {
+            "$ref": "#/components/schemas/Email",
+            "description": "Email",
+            "default": {
+              "server": "",
+              "from": "",
+              "to": [],
+              "username": "",
+              "password": "",
+              "on_job": "never",
+              "on_rss": false,
+              "on_problems": false,
+              "categories": [
+                "*"
+              ]
+            }
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/Notifications",
+            "description": "Notifications",
+            "default": {
+              "prowl": {
+                "enabled": false,
+                "api_key": "",
+                "categories": [
+                  "*"
+                ],
+                "events": {
+                  "complete": 0,
+                  "failed": 1,
+                  "disk_full": 1,
+                  "quota": 0,
+                  "other": 0
+                }
+              },
+              "pushover": {
+                "enabled": false,
+                "token": "",
+                "user_key": "",
+                "device": "",
+                "categories": [
+                  "*"
+                ],
+                "events": {
+                  "download": -2,
+                  "pause_resume": -2,
+                  "complete": -1,
+                  "failed": -1,
+                  "disk_full": 1,
+                  "quota": -1,
+                  "warning": 1,
+                  "error": 1,
+                  "other": -1
+                },
+                "emergency_expire_secs": 3600,
+                "emergency_retry_secs": 60
+              },
+              "pushbullet": {
+                "enabled": false,
+                "api_key": "",
+                "device": "",
+                "categories": [
+                  "*"
+                ],
+                "events": [
+                  "complete",
+                  "failed",
+                  "disk_full",
+                  "quota",
+                  "other"
+                ]
+              },
+              "webhook": {
+                "enabled": false,
+                "urls": [],
+                "categories": [
+                  "*"
+                ],
+                "events": [
+                  "complete",
+                  "failed",
+                  "quota",
+                  "new_login",
+                  "other"
+                ],
+                "event_urls": {}
+              },
+              "script": {
+                "enabled": false,
+                "script": "",
+                "arguments": "",
+                "categories": [
+                  "*"
+                ],
+                "events": [
+                  "complete",
+                  "failed",
+                  "disk_full",
+                  "quota",
+                  "other"
+                ]
+              }
+            }
+          },
+          "servers": {
+            "type": "object",
+            "description": "Servers\n\nNews servers, by name.",
+            "default": {},
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Server"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "categories": {
+            "type": "object",
+            "description": "Categories\n\nCategories, by name. `default` is used when a job has none.",
+            "default": {
+              "audio": {
+                "dir": "",
+                "priority": "default",
+                "post_processing": "default",
+                "script": "",
+                "aliases": [],
+                "order": 3
+              },
+              "default": {
+                "dir": "",
+                "priority": "normal",
+                "post_processing": "delete",
+                "script": "None",
+                "aliases": [],
+                "order": 0
+              },
+              "movies": {
+                "dir": "",
+                "priority": "default",
+                "post_processing": "default",
+                "script": "",
+                "aliases": [],
+                "order": 1
+              },
+              "software": {
+                "dir": "",
+                "priority": "default",
+                "post_processing": "default",
+                "script": "",
+                "aliases": [],
+                "order": 4
+              },
+              "tv": {
+                "dir": "",
+                "priority": "default",
+                "post_processing": "default",
+                "script": "",
+                "aliases": [],
+                "order": 2
+              }
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Category"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "feeds": {
+            "type": "object",
+            "description": "Feeds\n\nRSS feeds, by name.",
+            "default": {},
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Feed"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "schedules": {
+            "type": "object",
+            "description": "Schedules\n\nScheduled actions, by name.",
+            "default": {},
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Schedule"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "sorters": {
+            "type": "object",
+            "description": "Sorting\n\nSorting rules, by name.",
+            "default": {},
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Sorter"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "indexers": {
+            "type": "object",
+            "description": "Indexers\n\nNewznab indexers, by name.",
+            "default": {},
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Indexer"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "SettingsView": {
+        "type": "object",
+        "description": "The settings, and which of them the environment sets.",
+        "required": [
+          "values",
+          "locked",
+          "file"
+        ],
+        "properties": {
+          "values": {
+            "$ref": "#/components/schemas/Settings",
+            "description": "The effective settings. Passwords and keys that are set read `********`, except the\nAPI and NZB keys, which the UI shows."
+          },
+          "locked": {
+            "type": "object",
+            "description": "Settings set by environment variables, by dotted path, with the variable. They can't\nbe changed here.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "file": {
+            "type": "string",
+            "description": "The settings file."
+          }
+        }
+      },
+      "SortMedia": {
+        "type": "string",
+        "description": "Media a sorting rule applies to.",
+        "enum": [
+          "tv",
+          "date",
+          "movie",
+          "unknown"
+        ]
+      },
+      "Sorter": {
+        "type": "object",
+        "description": "A sorting rule.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled",
+            "default": false
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Pattern\n\nFolder and file pattern, e.g. `%sn/Season %s/%sn - %sx%0e - %en.%ext`.",
+            "default": ""
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories\n\nCategories it applies to.",
+            "default": []
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SortMedia"
+            },
+            "description": "Media\n\nMedia types it applies to. Empty: all.",
+            "default": []
+          },
+          "min_size": {
+            "type": "string",
+            "description": "Minimum size\n\nSmaller files are left out. Takes units.",
+            "default": "50M"
+          },
+          "part_label": {
+            "type": "string",
+            "description": "Part label\n\nLabel for multi-part files, e.g. `CD%1`.",
+            "default": ""
+          },
+          "order": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Order\n\nPosition; lower runs first.",
+            "default": 0,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "SpeedHistory": {
         "type": "object",
@@ -3301,6 +5374,95 @@
           }
         }
       },
+      "Tls": {
+        "type": "object",
+        "description": "HTTPS.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled",
+            "default": false
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "HTTPS port\n\nA second port for HTTPS. Empty: HTTPS on the main port.",
+            "default": null,
+            "minimum": 0
+          },
+          "cert": {
+            "type": "string",
+            "description": "Certificate\n\nGenerated (self-signed) when missing.",
+            "default": "server.cert"
+          },
+          "key": {
+            "type": "string",
+            "description": "Key",
+            "default": "server.key"
+          },
+          "chain": {
+            "type": "string",
+            "description": "Chain\n\nIntermediate certificates, when the certificate file lacks them.",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
+      },
+      "TlsVerify": {
+        "type": "string",
+        "description": "How strictly a server's certificate is checked.",
+        "enum": [
+          "none",
+          "minimal",
+          "medium",
+          "strict"
+        ]
+      },
+      "Unwanted": {
+        "type": "object",
+        "description": "Unwanted file types.",
+        "properties": {
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extensions\n\nExtensions, without the dot.",
+            "default": []
+          },
+          "mode": {
+            "$ref": "#/components/schemas/UnwantedMode",
+            "description": "List is\n\nWhether the list names unwanted types or the only wanted ones.",
+            "default": "block"
+          },
+          "action": {
+            "$ref": "#/components/schemas/UnwantedAction",
+            "description": "Action",
+            "default": "off"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UnwantedAction": {
+        "type": "string",
+        "description": "What to do with a job containing unwanted files.",
+        "enum": [
+          "off",
+          "pause",
+          "abort"
+        ]
+      },
+      "UnwantedMode": {
+        "type": "string",
+        "description": "How the unwanted list is read.",
+        "enum": [
+          "block",
+          "allow"
+        ]
+      },
       "Upload": {
         "type": "object",
         "description": "Multipart upload: one or more `file` parts, plus an optional `options` part holding\n[`AddOptions`] as JSON.",
@@ -3372,6 +5534,171 @@
             "description": "When it happened (Unix ms)."
           }
         }
+      },
+      "Web": {
+        "type": "object",
+        "description": "The listener, credentials and who may connect.",
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "Host",
+            "default": "127.0.0.1"
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Port",
+            "default": 8080,
+            "minimum": 0
+          },
+          "url_base": {
+            "type": "string",
+            "description": "URL base\n\nPath prefix when served behind a reverse proxy, e.g. `/fenzbd`.",
+            "default": ""
+          },
+          "tls": {
+            "$ref": "#/components/schemas/Tls",
+            "description": "HTTPS",
+            "default": {
+              "enabled": false,
+              "port": null,
+              "cert": "server.cert",
+              "key": "server.key",
+              "chain": ""
+            }
+          },
+          "api_key": {
+            "type": "string",
+            "description": "API key\n\nFull access to the API. Sonarr, Radarr and others need it.",
+            "default": ""
+          },
+          "nzb_key": {
+            "type": "string",
+            "description": "NZB key\n\nOnly allows adding NZBs.",
+            "default": ""
+          },
+          "username": {
+            "type": "string",
+            "description": "Username\n\nEmpty disables login.",
+            "default": ""
+          },
+          "password": {
+            "type": "string",
+            "description": "Password",
+            "default": ""
+          },
+          "external_access": {
+            "$ref": "#/components/schemas/ExternalAccess",
+            "description": "External access\n\nWhat clients outside the local ranges may do.",
+            "default": "none"
+          },
+          "local_ranges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Local ranges\n\nNetworks counted as local. Empty: private and loopback ranges.",
+            "default": []
+          },
+          "allowed_hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Allowed host names\n\nHost names the UI answers to besides IP addresses. Guards against DNS rebinding.",
+            "default": []
+          },
+          "trust_forwarded_for": {
+            "type": "boolean",
+            "description": "Trust X-Forwarded-For\n\nUse `X-Forwarded-For` from local proxies to find the client.",
+            "default": true
+          },
+          "block_framing": {
+            "type": "boolean",
+            "description": "Block framing\n\nSend `X-Frame-Options`, so other sites can't embed the UI.",
+            "default": true
+          },
+          "api_warnings": {
+            "type": "boolean",
+            "description": "Warn on API errors\n\nShow a warning for rejected API calls.",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "Webhook": {
+        "type": "object",
+        "description": "Apprise API servers and JSON webhooks.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled",
+            "default": false
+          },
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "URLs\n\n`apprise(s)://host/token`, `json(s)://host/path` or `http(s)://…`.",
+            "default": []
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories\n\nCategories notified about. `*`: all.",
+            "default": [
+              "*"
+            ]
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotifyEvent"
+            },
+            "description": "Events",
+            "default": [
+              "complete",
+              "failed",
+              "quota",
+              "new_login",
+              "other"
+            ]
+          },
+          "event_urls": {
+            "type": "object",
+            "description": "Per-event URLs\n\nOther URLs for some events, instead of the ones above.",
+            "default": {},
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string",
+              "description": "A notification event.",
+              "enum": [
+                "startup",
+                "download",
+                "pause_resume",
+                "post_processing",
+                "complete",
+                "failed",
+                "disk_full",
+                "quota",
+                "new_login",
+                "warning",
+                "error",
+                "queue_done",
+                "other"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {

@@ -1,13 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
-import { useUnblockServer } from "~/api/mutations";
-import { overviewQuery } from "~/api/queries";
-import type { ConfigItem, ServerLive } from "~/api/types";
-import { ListSection } from "~/components/config/ListSection";
-import { SERVER_DEFAULTS, SERVER_SPECS, serverLabel, serverSummary } from "~/components/config/sections";
+import { useState } from "react";
+import { useTestServer, useUnblockServer } from "~/api/mutations";
+import { overviewQuery, settingsFieldsQuery, settingsQuery } from "~/api/queries";
+import type { ServerLive, TestResult } from "~/api/types";
 import { penaltyText } from "~/components/overview/text";
+import { CollectionSection } from "~/components/settings/CollectionSection";
+import type { Tree } from "~/components/settings/settings-model";
+import { itemLabel, summaryOf } from "~/components/settings/summaries";
 import { Button } from "~/components/ui/Button";
+import { QueryState } from "~/components/ui/QueryState";
 import { colorsFor } from "~/lib/colors";
 import { formatBytes, formatSpeed } from "~/lib/format";
+import { useNow } from "~/lib/use-now";
+
+const CLOCK_MS = 5000;
+const VERIFY_LEVELS = ["none", "minimal", "medium", "strict"] as const;
+const DEFAULT_TIMEOUT_SECS = 60;
 
 function LiveLine({ live, color, now }: { live: ServerLive; color: string; now: number }) {
   const unblock = useUnblockServer();
@@ -41,27 +49,67 @@ function LiveLine({ live, color, now }: { live: ServerLive; color: string; now: 
   );
 }
 
+/** Tests the details in the dialog, saved or not. */
+function TestButton({ name, values }: { name: string; values: Tree }) {
+  const test = useTestServer();
+  const [result, setResult] = useState<TestResult | null>(null);
+  return (
+    <span className="flex items-center gap-3">
+      <Button
+        disabled={test.isPending}
+        onClick={() => {
+          setResult(null);
+          const verify = VERIFY_LEVELS.indexOf(values["tls_verify"] as (typeof VERIFY_LEVELS)[number]);
+          test.mutate(
+            {
+              name,
+              host: String(values["host"] ?? ""),
+              port: Number(values["port"] ?? 0),
+              username: String(values["username"] ?? ""),
+              password: String(values["password"] ?? ""),
+              connections: Number(values["connections"]) || 1,
+              timeout: Number(values["timeout_secs"] ?? DEFAULT_TIMEOUT_SECS),
+              ssl: values["tls"] === true ? 1 : 0,
+              ssl_verify: Math.max(verify, 0),
+            },
+            { onSuccess: setResult },
+          );
+        }}
+      >
+        {test.isPending ? "Testing…" : "Test"}
+      </Button>
+      {result ? (
+        <output className={`text-meta ${result.result ? "text-fg" : "text-bad"}`}>{result.message}</output>
+      ) : null}
+    </span>
+  );
+}
+
 export function ServersSection() {
-  const { data, dataUpdatedAt } = useQuery({ ...overviewQuery, select: (overview) => overview.servers });
+  const { data: view, error, refetch } = useQuery(settingsQuery);
+  const { data: groups, error: fieldsError } = useQuery(settingsFieldsQuery);
+  const { data } = useQuery({ ...overviewQuery, select: (overview) => overview.servers });
+  const now = useNow(CLOCK_MS);
+  if (!view || !groups) {
+    return <QueryState error={error ?? fieldsError} onRetry={refetch} />;
+  }
   const servers = data ?? [];
   const colorOf = colorsFor(servers);
-  const extra = (item: ConfigItem) => {
-    const id = String(item["name"] ?? "");
-    const index = servers.findIndex((server) => server.id === id);
-    const live = servers[index];
-    return live ? <LiveLine live={live} color={colorOf(id, index)} now={dataUpdatedAt} /> : null;
-  };
+  const extras = Object.fromEntries(
+    servers.map((live, index) => [
+      live.id,
+      <LiveLine key={live.id} live={live} color={colorOf(live.id, index)} now={now} />,
+    ]),
+  );
   return (
-    <ListSection
-      section="servers"
-      title="Servers"
-      noun="server"
-      specs={SERVER_SPECS}
-      defaults={SERVER_DEFAULTS}
-      summary={serverSummary}
-      label={serverLabel}
-      extra={extra}
-      testable
+    <CollectionSection
+      collection="servers"
+      groups={groups}
+      view={view}
+      summary={summaryOf("servers")}
+      label={(name, item) => itemLabel("servers", name, item)}
+      extras={extras}
+      DialogAction={TestButton}
     />
   );
 }

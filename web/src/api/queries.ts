@@ -11,6 +11,8 @@ export const keys = {
   version: () => [...keys.all, "version"] as const,
   overview: () => [...keys.all, "overview"] as const,
   speed: () => [...keys.all, "speed"] as const,
+  settings: () => [...keys.all, "settings"] as const,
+  settingsFields: () => [...keys.all, "settings-fields"] as const,
   queue: () => [...keys.all, "queue"] as const,
   history: () => [...keys.all, "history"] as const,
   articles: (nzoId: string) => [...keys.all, "articles", nzoId] as const,
@@ -38,6 +40,18 @@ export const speedQuery = queryOptions({
   queryKey: keys.speed(),
   queryFn: async ({ signal }) => unwrap(await api().GET("/api/v1/speed", { signal })),
   refetchInterval: pollWhenOffline(OFFLINE_POLL_MS),
+});
+
+export const settingsQuery = queryOptions({
+  queryKey: keys.settings(),
+  queryFn: async ({ signal }) => unwrap(await api().GET("/api/v1/settings", { signal })),
+});
+
+/** Labels, notes and kinds of every setting; fixed for a given server version. */
+export const settingsFieldsQuery = queryOptions({
+  queryKey: keys.settingsFields(),
+  queryFn: async ({ signal }) => unwrap(await api().GET("/api/v1/settings/fields", { signal })),
+  staleTime: Number.POSITIVE_INFINITY,
 });
 
 export type QueueParams = { offset: number; limit: number; search: string };

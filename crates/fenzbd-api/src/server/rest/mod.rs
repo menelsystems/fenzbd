@@ -23,6 +23,7 @@ mod events;
 mod history;
 mod model;
 mod queue;
+mod settings;
 mod status;
 
 use super::{COOKIE, CSRF_HEADER, Ctx, Shared, cookie, csrf_token, ct_eq, peer_ip, session_ok};
@@ -176,6 +177,12 @@ fn authed_routes() -> OpenApiRouter<Shared> {
         .routes(routes!(overview))
         .routes(routes!(speed))
         .routes(routes!(events::events))
+        .nest(
+            "/settings",
+            OpenApiRouter::new()
+                .routes(routes!(settings::get_settings, settings::update_settings))
+                .routes(routes!(settings::settings_fields)),
+        )
         .nest(
             "/status",
             OpenApiRouter::new()

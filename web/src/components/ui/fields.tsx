@@ -15,17 +15,41 @@ type TextFieldProps = {
   value?: string;
   defaultValue?: string | number;
   onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
-  placeholder?: string;
+  placeholder?: string | undefined;
   autoComplete?: string;
   spellCheck?: boolean;
   min?: number;
   required?: boolean;
+  /** A short line under the input. */
+  note?: string | undefined;
+  disabled?: boolean | undefined;
   className?: string;
 };
 
-export function TextField({ label, className = "", onChange, ...input }: TextFieldProps) {
+const noteClass = "m-0 text-caption text-muted";
+
+/** A note with `code` spans. */
+export function Note({ text }: { text: string }) {
+  const parts = text.split("`");
   return (
-    <Field.Root className={`flex flex-col gap-1.5 ${className}`}>
+    <>
+      {parts.map((part, index) =>
+        index % 2 === 1 ? (
+          // oxlint-disable-next-line react/no-array-index-key -- the parts of one string, in order
+          <code key={index} className="mono rounded-[3px] bg-raised px-1 text-[0.95em] text-fg">
+            {part}
+          </code>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
+export function TextField({ label, className = "", onChange, note, disabled = false, ...input }: TextFieldProps) {
+  return (
+    <Field.Root disabled={disabled} className={`flex flex-col gap-1.5 ${className}`}>
       <Field.Label className={labelClass}>{label}</Field.Label>
       <Input
         name={input.name}
@@ -39,8 +63,13 @@ export function TextField({ label, className = "", onChange, ...input }: TextFie
         min={input.min}
         required={input.required}
         data-cuelume-type=""
-        className={inputClass}
+        className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-60`}
       />
+      {note ? (
+        <Field.Description className={noteClass}>
+          <Note text={note} />
+        </Field.Description>
+      ) : null}
     </Field.Root>
   );
 }
@@ -54,6 +83,9 @@ type SelectFieldProps = {
   value?: string;
   defaultValue?: string;
   onValueChange?: (value: string) => void;
+  /** A short line under the control. */
+  note?: string | undefined;
+  disabled?: boolean | undefined;
   className?: string;
 };
 
@@ -64,6 +96,8 @@ export function SelectField({
   value,
   defaultValue,
   onValueChange,
+  note,
+  disabled = false,
   className = "",
 }: SelectFieldProps) {
   return (
@@ -73,6 +107,7 @@ export function SelectField({
         name={name}
         value={value}
         defaultValue={defaultValue}
+        disabled={disabled}
         onValueChange={(next: string | null) => {
           if (next !== null) {
             onValueChange?.(next);
@@ -86,7 +121,7 @@ export function SelectField({
         <Select.Trigger
           data-cuelume-open=""
           data-cuelume-emphasis="subtle"
-          className={`${inputClass} flex cursor-pointer items-center justify-between gap-2 text-left`}
+          className={`${inputClass} flex cursor-pointer items-center justify-between gap-2 text-left data-[disabled]:cursor-not-allowed data-[disabled]:opacity-60`}
         >
           <Select.Value className="truncate" />
           <Select.Icon className="text-muted">
@@ -108,18 +143,48 @@ export function SelectField({
           </Select.Positioner>
         </Select.Portal>
       </Select.Root>
+      {note ? (
+        <p className={noteClass}>
+          <Note text={note} />
+        </p>
+      ) : null}
     </div>
   );
 }
 
-type CheckFieldProps = Omit<CheckboxProps, "aria-label"> & { label: string; className?: string };
+type CheckFieldProps = Omit<CheckboxProps, "aria-label"> & {
+  label: string;
+  /** A short line under the label. */
+  note?: string | undefined;
+  className?: string;
+};
 
-export function CheckField({ label, className = "", name, value, checked, onCheckedChange }: CheckFieldProps) {
+export function CheckField({
+  label,
+  note,
+  className = "",
+  name,
+  value,
+  checked,
+  disabled,
+  onCheckedChange,
+}: CheckFieldProps) {
   return (
     // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- Base UI's Checkbox renders the control inside
-    <label className={`flex min-h-9 cursor-pointer items-center gap-2.5 text-body ${className}`}>
-      <Checkbox name={name} value={value} checked={checked} onCheckedChange={onCheckedChange} />
-      {label}
+    <label
+      className={`flex min-h-9 items-start gap-2.5 py-1.5 text-body ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"} ${className}`}
+    >
+      <span className="mt-0.5 flex">
+        <Checkbox name={name} value={value} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
+      </span>
+      <span className="flex flex-col gap-0.5">
+        {label}
+        {note ? (
+          <span className={noteClass}>
+            <Note text={note} />
+          </span>
+        ) : null}
+      </span>
     </label>
   );
 }

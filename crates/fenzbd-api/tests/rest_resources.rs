@@ -467,3 +467,110 @@ async fn events_report_queue_changes() {
         .await;
     assert!(text.contains("event: queue\ndata: {}"), "{text}");
 }
+
+#[tokio::test]
+async fn settings_read_and_patch() {
+    let h = Harness::new();
+    let r = call(&h, Req::get("/api/v1/settings")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let v = r.json();
+    assert!(v["values"]["web"]["port"].is_u64());
+    assert!(v["locked"].is_object());
+    assert!(v["file"].as_str().unwrap().ends_with("fenzbd.toml"));
+
+    // Partial changes; a new server gets its defaults.
+    let patch = json!({
+        "downloads": {"pre_check": true},
+        "servers": {"eweka": {"host": "news.eweka.nl", "password": "hunter2"}},
+    });
+    let r = call(&h, Req::json("PATCH", "/api/v1/settings", &patch)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let v = r.json();
+    assert_eq!(v["values"]["downloads"]["pre_check"], true);
+    assert_eq!(v["values"]["servers"]["eweka"]["port"], 119);
+    // Secrets are masked; sending the mask back keeps them.
+    assert_eq!(v["values"]["servers"]["eweka"]["password"], "********");
+    let patch = json!({"servers": {"eweka": {"password": "********", "connections": 20}}});
+    let r = call(&h, Req::json("PATCH", "/api/v1/settings", &patch)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let s = fenzbd_api::Backend::config(&*h.fake).settings();
+    assert_eq!(s.servers["eweka"].password, "hunter2");
+    assert_eq!(s.servers["eweka"].connections, 20);
+
+    // null removes an item.
+    let r = call(
+        &h,
+        Req::json(
+            "PATCH",
+            "/api/v1/settings",
+            &json!({"servers": {"eweka": null}}),
+        ),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(
+        fenzbd_api::Backend::config(&*h.fake)
+            .settings()
+            .servers
+            .is_empty()
+    );
+
+    // An event turned off stays off: per-event maps are replaced whole.
+    let patch = json!({"notifications": {"prowl": {"events": {"complete": 1}}}});
+    let r = call(&h, Req::json("PATCH", "/api/v1/settings", &patch)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.json()["values"]["notifications"]["prowl"]["events"],
+        json!({"complete": 1})
+    );
+
+    // The default category stays, and names must be usable.
+    for patch in [
+        json!({"categories": {"default": null}}),
+        json!({"servers": {"*": {"host": "x"}}}),
+    ] {
+        let r = call(&h, Req::json("PATCH", "/api/v1/settings", &patch)).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{patch}: {}",
+            r.body
+        );
+    }
+
+    // Bad values are 422.
+    let r = call(
+        &h,
+        Req::json(
+            "PATCH",
+            "/api/v1/settings",
+            &json!({"web": {"port": "high"}}),
+        ),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(r.json()["error"]["code"], "invalid");
+}
+
+#[tokio::test]
+async fn settings_fields_describe_forms() {
+    let h = Harness::new();
+    let r = call(&h, Req::get("/api/v1/settings/fields")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let groups = r.json();
+    let web = groups
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["path"] == "web")
+        .unwrap();
+    let port = web["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["path"] == "web.port")
+        .unwrap();
+    assert_eq!(port["label"], "Port");
+    assert_eq!(port["env"], "FENZBD_WEB__PORT");
+    assert_eq!(port["kind"], "integer");
+}

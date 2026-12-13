@@ -19,12 +19,22 @@ fn openapi_document_is_current() {
         std::fs::write(&path, &want).unwrap();
         return;
     }
-    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    // Checkouts may turn line endings into CRLF.
+    let have = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
+    let first_difference = have
+        .lines()
+        .zip(want.lines())
+        .enumerate()
+        .find(|(_, (a, b))| a != b)
+        .map(|(i, (a, b))| format!("line {}: file {a:?}, built {b:?}", i + 1));
     assert!(
         have == want,
-        "{} is stale; run `FENZBD_UPDATE_OPENAPI=1 cargo test -p fenzbd-api --test openapi_export` \
+        "{} is stale ({}); run `FENZBD_UPDATE_OPENAPI=1 cargo test -p fenzbd-api --test openapi_export` \
          then `pnpm -C web gen:api`",
-        path.display()
+        path.display(),
+        first_difference.unwrap_or_else(|| "lengths differ".to_owned())
     );
 }
 

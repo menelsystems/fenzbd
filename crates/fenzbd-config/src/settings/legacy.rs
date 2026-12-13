@@ -41,8 +41,10 @@ pub fn key(name: &str) -> String {
     if k.is_empty() { "item".to_owned() } else { k }
 }
 
+/// Paths in settings use `/` on every platform (Windows accepts it), so defaults and files
+/// read the same everywhere.
 fn path(p: &std::path::Path) -> String {
-    p.to_string_lossy().into_owned()
+    p.to_string_lossy().replace('\\', "/")
 }
 
 fn u<T: TryFrom<i64> + Default>(v: i64) -> T {

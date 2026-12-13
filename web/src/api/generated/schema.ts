@@ -229,6 +229,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The settings. */
+        get: operations["settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Changes settings with a JSON merge patch of [`Settings`]: only the fields sent change.
+         *     `null` removes an item (a server, a category…) or resets a field to its default. A
+         *     secret sent as `********` stays as it is.
+         */
+        patch: operations["settings_update"];
+        trace?: never;
+    };
+    "/api/v1/settings/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every setting's label, note, kind, unit, limits, choices, default and environment
+         *     variable, grouped as the forms show them.
+         */
+        get: operations["settings_fields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/speed": {
         parameters: {
             query?: never;
@@ -474,6 +516,48 @@ export interface components {
             /** @enum {string} */
             action: "post_processing";
         };
+        /** @description A category. */
+        Category: {
+            /**
+             * @description Folder
+             *
+             *     Inside the complete folder unless absolute. Empty: the category's name.
+             * @default
+             */
+            dir: string;
+            /**
+             * @description Priority
+             * @default default
+             */
+            priority: components["schemas"]["Priority"];
+            /**
+             * @description Post-processing
+             * @default default
+             */
+            post_processing: components["schemas"]["PostProcessingLevel"];
+            /**
+             * @description Script
+             *
+             *     Run after post-processing. Empty: none.
+             * @default
+             */
+            script: string;
+            /**
+             * @description Indexer categories
+             *
+             *     Indexer categories that map here, e.g. `TV*`.
+             * @default []
+             */
+            aliases: string[];
+            /**
+             * Format: int32
+             * @description Order
+             *
+             *     Position in lists.
+             * @default 0
+             */
+            order: number;
+        };
         /** @description The job currently downloading. */
         CurrentJob: {
             /** @description Job id. */
@@ -546,6 +630,259 @@ export interface components {
              */
             repaired: number;
         };
+        /** @description Downloading. */
+        Downloads: {
+            /**
+             * Format: int64
+             * @description Line speed
+             *
+             *     Your connection's maximum. Percentage speed limits are of this.
+             * @default 0
+             */
+            line_speed_bps: number;
+            /**
+             * Format: int32
+             * @description Speed limit
+             *
+             *     Limit as a share of the line speed; 100 is no limit.
+             * @default 100
+             */
+            speed_limit_percent: number;
+            /**
+             * Format: int64
+             * @description Minimum free space
+             *
+             *     Pause when the incomplete folder has less free space.
+             * @default 524288000
+             */
+            min_free_bytes: number;
+            /**
+             * Format: int64
+             * @description Maximum job size
+             *
+             *     Larger jobs are added paused. 0: no limit.
+             * @default 0
+             */
+            max_job_bytes: number;
+            /**
+             * Format: int32
+             * @description Propagation delay
+             *
+             *     Wait this long after posting before downloading.
+             * @default 0
+             */
+            propagation_delay_mins: number;
+            /**
+             * @description Check before download
+             *
+             *     Check that articles exist before downloading. Slower.
+             * @default false
+             */
+            pre_check: boolean;
+            /**
+             * @description One job at a time
+             *
+             *     Download one job at a time, in order.
+             * @default false
+             */
+            top_only: boolean;
+            /**
+             * @description Automatic sort
+             *
+             *     Re-sort the queue when jobs are added, e.g. `avg_age desc`. Empty: off.
+             * @default
+             */
+            auto_sort: string;
+            /**
+             * Format: int32
+             * @description Article tries
+             *
+             *     Tries per article across all servers.
+             * @default 3
+             */
+            max_article_tries: number;
+            /**
+             * @description Fail hopeless jobs
+             *
+             *     Fail a job early when it can no longer be completed.
+             * @default true
+             */
+            fail_hopeless: boolean;
+            /**
+             * Format: double
+             * @description Required completion
+             *
+             *     Fail a job when more than this share of articles is missing, counting par2.
+             * @default 100.2
+             */
+            required_completion_percent: number;
+            /**
+             * @description Fail fast
+             *
+             *     Judge completion from the first articles, before downloading everything.
+             * @default true
+             */
+            fast_fail: boolean;
+            /**
+             * @description Disconnect when idle
+             *
+             *     Close server connections when the queue is idle.
+             * @default true
+             */
+            disconnect_when_idle: boolean;
+            /**
+             * @description Keep pause across restarts
+             *
+             *     Restart paused if paused when stopped.
+             * @default false
+             */
+            keep_paused_on_restart: boolean;
+            /**
+             * @description Check HTTPS certificates
+             *
+             *     Of feeds, NZB URLs and notification services.
+             * @default true
+             */
+            verify_https: boolean;
+            /**
+             * Format: int32
+             * @description Watch interval
+             *
+             *     How often the watched folder is checked.
+             * @default 5
+             */
+            watch_interval_secs: number;
+            /**
+             * Format: int32
+             * @description URL tries
+             *
+             *     Tries to fetch an NZB from a URL.
+             * @default 10
+             */
+            url_tries: number;
+            /**
+             * @description Encrypted archives
+             *
+             *     When an archive turns out to be encrypted.
+             * @default pause
+             */
+            encrypted: components["schemas"]["EncryptedAction"];
+            /**
+             * @description Duplicates
+             * @default {
+             *       "nzb": "off",
+             *       "smart": "off",
+             *       "proper_is_new": true
+             *     }
+             */
+            duplicates: components["schemas"]["Duplicates"];
+            /**
+             * @description Unwanted files
+             * @default {
+             *       "extensions": [],
+             *       "mode": "block",
+             *       "action": "off"
+             *     }
+             */
+            unwanted: components["schemas"]["Unwanted"];
+        };
+        /**
+         * @description What to do with a duplicate.
+         * @enum {string}
+         */
+        DuplicateAction: "off" | "discard" | "pause" | "fail" | "tag";
+        /** @description Duplicate detection. */
+        Duplicates: {
+            /**
+             * @description Same NZB
+             *
+             *     An NZB with the same name as one in history.
+             * @default off
+             */
+            nzb: components["schemas"]["DuplicateAction"];
+            /**
+             * @description Same release
+             *
+             *     The same show episode or movie, recognised from the name.
+             * @default off
+             */
+            smart: components["schemas"]["DuplicateAction"];
+            /**
+             * @description PROPER is new
+             *
+             *     A PROPER of a downloaded release isn't a duplicate.
+             * @default true
+             */
+            proper_is_new: boolean;
+        };
+        /** @description Email. */
+        Email: {
+            /**
+             * @description Server
+             *
+             *     `host:port`. Empty: no email.
+             * @default
+             */
+            server: string;
+            /**
+             * @description From
+             * @default
+             */
+            from: string;
+            /**
+             * @description To
+             * @default []
+             */
+            to: string[];
+            /**
+             * @description Username
+             * @default
+             */
+            username: string;
+            /**
+             * @description Password
+             * @default
+             */
+            password: string;
+            /**
+             * @description When a job ends
+             * @default never
+             */
+            on_job: components["schemas"]["EmailOnJob"];
+            /**
+             * @description On RSS
+             *
+             *     Mail when RSS adds a job.
+             * @default false
+             */
+            on_rss: boolean;
+            /**
+             * @description On problems
+             *
+             *     Mail when the disk is full or the quota is reached.
+             * @default false
+             */
+            on_problems: boolean;
+            /**
+             * @description Categories
+             *
+             *     Categories mailed about. `*`: all.
+             * @default [
+             *       "*"
+             *     ]
+             */
+            categories: string[];
+        };
+        /**
+         * @description When to mail about a finished job.
+         * @enum {string}
+         */
+        EmailOnJob: "never" | "always" | "failed";
+        /**
+         * @description What to do with an encrypted archive.
+         * @enum {string}
+         */
+        EncryptedAction: "pause" | "abort";
         /** @description The body of every error response. */
         ErrorBody: {
             /** @description What went wrong. */
@@ -559,10 +896,136 @@ export interface components {
             message: string;
         };
         /**
+         * @description What clients outside the local ranges may do.
+         * @enum {string}
+         */
+        ExternalAccess: "none" | "add" | "queue" | "api" | "web" | "web_no_login";
+        /** @description An RSS feed. */
+        Feed: {
+            /**
+             * @description URLs
+             * @default []
+             */
+            urls: string[];
+            /**
+             * @description Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * @description Category
+             * @default
+             */
+            category: string;
+            /**
+             * @description Priority
+             * @default default
+             */
+            priority: components["schemas"]["Priority"];
+            /**
+             * @description Post-processing
+             * @default default
+             */
+            post_processing: components["schemas"]["PostProcessingLevel"];
+            /**
+             * @description Script
+             * @default
+             */
+            script: string;
+            /**
+             * @description Fetch duplicates
+             *
+             *     Add items that are duplicates anyway.
+             * @default false
+             */
+            fetch_duplicates: boolean;
+            /**
+             * @description Filters
+             *
+             *     Applied in order; the first that decides wins.
+             * @default []
+             */
+            filters: components["schemas"]["FeedFilter"][];
+        };
+        /** @description A feed filter. */
+        FeedFilter: {
+            /**
+             * @description Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * @description Type
+             * @default accept
+             */
+            kind: components["schemas"]["FilterKind"];
+            /**
+             * @description Value
+             *
+             *     Text, `*` wildcards or `re:` regex; a size for `at_most`/`at_least`.
+             * @default *
+             */
+            value: string;
+            /**
+             * @description Category
+             * @default
+             */
+            category: string;
+            /**
+             * @description Priority
+             * @default default
+             */
+            priority: components["schemas"]["Priority"];
+            /**
+             * @description Post-processing
+             * @default default
+             */
+            post_processing: components["schemas"]["PostProcessingLevel"];
+            /**
+             * @description Script
+             * @default
+             */
+            script: string;
+        };
+        /** @description One setting. */
+        Field: {
+            /** @description Dotted path; items of named collections have `{name}` in place of their name. */
+            path: string;
+            /** @description The environment variable (with `{NAME}` for items). */
+            env: string;
+            /** @description Label. */
+            label: string;
+            /** @description What it does, when that isn't obvious from the label. */
+            note: string | null;
+            kind: components["schemas"]["FieldKind"];
+            /** @description `bytes`, `bps`, `secs`, `mins`, `days` or `percent`, from the name. */
+            unit: string | null;
+            /** @description Allowed values for `choice` and `multi_choice`; the keys of a `map`. */
+            choices: string[];
+            /** Format: double */
+            minimum: number | null;
+            /** Format: double */
+            maximum: number | null;
+            /** @description Holds a password or key. */
+            secret: boolean;
+            /** @description The default, as JSON. */
+            default: unknown;
+        };
+        /**
+         * @description How a field is edited.
+         * @enum {string}
+         */
+        FieldKind: "bool" | "integer" | "number" | "text" | "choice" | "list" | "multi_choice" | "map";
+        /**
          * @description Download state of a file.
          * @enum {string}
          */
         FileState: "finished" | "active" | "queued";
+        /**
+         * @description What a feed filter does.
+         * @enum {string}
+         */
+        FilterKind: "accept" | "must_match" | "reject" | "category" | "at_most" | "at_least" | "from" | "from_show";
         /** @description Free space of the incomplete and complete folders. */
         FreeBytes: {
             /**
@@ -575,6 +1038,39 @@ export interface components {
              * @description Complete folder.
              */
             complete: number;
+        };
+        /** @description One labelled group of fields (a section, or a named collection's item). */
+        Group: {
+            /** @description Dotted path of the group, e.g. `downloads.duplicates` or `servers.{name}`. */
+            path: string;
+            label: string;
+            note: string | null;
+            fields: components["schemas"]["Field"][];
+        };
+        /** @description History. */
+        History: {
+            /**
+             * @description Keep
+             *
+             *     Which finished jobs stay in history.
+             * @default all
+             */
+            keep: components["schemas"]["HistoryKeep"];
+            /**
+             * Format: int32
+             * @description Keep how many
+             *
+             *     The number of jobs or days for `number` and `days`.
+             * @default 1
+             */
+            keep_count: number;
+            /**
+             * @description Archive
+             *
+             *     Hide removed jobs instead of deleting them, so Sonarr and Radarr still find them.
+             * @default false
+             */
+            archive: boolean;
         };
         /** @description A finished job, or one in post-processing. */
         HistoryEntry: {
@@ -658,6 +1154,11 @@ export interface components {
              */
             completed_at: number;
         };
+        /**
+         * @description Which finished jobs stay in history.
+         * @enum {string}
+         */
+        HistoryKeep: "all" | "number" | "days" | "failed";
         /** @description A page of history. */
         HistoryPage: {
             /** @description Entries: post-processing first, then newest first. */
@@ -670,6 +1171,36 @@ export interface components {
          * @enum {string}
          */
         HistoryStatus: "completed" | "failed";
+        /** @description A Newznab indexer, for search. */
+        Indexer: {
+            /**
+             * @description Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * @description URL
+             * @default
+             */
+            host: string;
+            /**
+             * @description API key
+             * @default
+             */
+            api_key: string;
+            /**
+             * @description API path
+             *
+             *     Usually `/api`.
+             * @default /api
+             */
+            api_path: string;
+            /**
+             * @description Notes
+             * @default
+             */
+            notes: string;
+        };
         /** @description A job in the queue. */
         Job: {
             /** @description Job id. */
@@ -835,6 +1366,33 @@ export interface components {
             /** @description Pause or resume the job. */
             paused?: boolean | null;
         };
+        /**
+         * @description Log level.
+         * @enum {string}
+         */
+        LogLevel: "off" | "warning" | "info" | "debug";
+        /** @description Logging. */
+        Logging: {
+            /**
+             * @description Level
+             * @default info
+             */
+            level: components["schemas"]["LogLevel"];
+            /**
+             * Format: int64
+             * @description File size
+             *
+             *     Size of a log file before it rotates.
+             * @default 5242880
+             */
+            max_bytes: number;
+            /**
+             * Format: int32
+             * @description Files kept
+             * @default 5
+             */
+            backups: number;
+        };
         /** @description New position of a job. */
         Move: {
             /** @description Zero-based index in the queue. */
@@ -852,6 +1410,159 @@ export interface components {
             sort_target: string | null;
             /** @description The job's script. */
             script: string | null;
+        };
+        /** @description Push notifications. */
+        Notifications: {
+            /**
+             * @description Prowl
+             * @default {
+             *       "enabled": false,
+             *       "api_key": "",
+             *       "categories": [
+             *         "*"
+             *       ],
+             *       "events": {
+             *         "complete": 0,
+             *         "failed": 1,
+             *         "disk_full": 1,
+             *         "quota": 0,
+             *         "other": 0
+             *       }
+             *     }
+             */
+            prowl: components["schemas"]["Prowl"];
+            /**
+             * @description Pushover
+             * @default {
+             *       "enabled": false,
+             *       "token": "",
+             *       "user_key": "",
+             *       "device": "",
+             *       "categories": [
+             *         "*"
+             *       ],
+             *       "events": {
+             *         "download": -2,
+             *         "pause_resume": -2,
+             *         "complete": -1,
+             *         "failed": -1,
+             *         "disk_full": 1,
+             *         "quota": -1,
+             *         "warning": 1,
+             *         "error": 1,
+             *         "other": -1
+             *       },
+             *       "emergency_expire_secs": 3600,
+             *       "emergency_retry_secs": 60
+             *     }
+             */
+            pushover: components["schemas"]["Pushover"];
+            /**
+             * @description Pushbullet
+             * @default {
+             *       "enabled": false,
+             *       "api_key": "",
+             *       "device": "",
+             *       "categories": [
+             *         "*"
+             *       ],
+             *       "events": [
+             *         "complete",
+             *         "failed",
+             *         "disk_full",
+             *         "quota",
+             *         "other"
+             *       ]
+             *     }
+             */
+            pushbullet: components["schemas"]["Pushbullet"];
+            /**
+             * @description Webhooks
+             *
+             *     Apprise API servers and JSON webhooks.
+             * @default {
+             *       "enabled": false,
+             *       "urls": [],
+             *       "categories": [
+             *         "*"
+             *       ],
+             *       "events": [
+             *         "complete",
+             *         "failed",
+             *         "quota",
+             *         "new_login",
+             *         "other"
+             *       ],
+             *       "event_urls": {}
+             *     }
+             */
+            webhook: components["schemas"]["Webhook"];
+            /**
+             * @description Script
+             *
+             *     A script run for each notification.
+             * @default {
+             *       "enabled": false,
+             *       "script": "",
+             *       "arguments": "",
+             *       "categories": [
+             *         "*"
+             *       ],
+             *       "events": [
+             *         "complete",
+             *         "failed",
+             *         "disk_full",
+             *         "quota",
+             *         "other"
+             *       ]
+             *     }
+             */
+            script: components["schemas"]["NotifyScript"];
+        };
+        /**
+         * @description A notification event.
+         * @enum {string}
+         */
+        NotifyEvent: "startup" | "download" | "pause_resume" | "post_processing" | "complete" | "failed" | "disk_full" | "quota" | "new_login" | "warning" | "error" | "queue_done" | "other";
+        /** @description A notification script. */
+        NotifyScript: {
+            /**
+             * @description Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * @description Script
+             *
+             *     In the scripts folder.
+             * @default
+             */
+            script: string;
+            /**
+             * @description Arguments
+             * @default
+             */
+            arguments: string;
+            /**
+             * @description Categories
+             *
+             *     Categories notified about. `*`: all.
+             * @default [
+             *       "*"
+             *     ]
+             */
+            categories: string[];
+            /**
+             * @description Events
+             * @default [
+             *       "complete",
+             *       "failed",
+             *       "disk_full",
+             *       "quota",
+             *       "other"
+             *     ]
+             */
+            events: components["schemas"]["NotifyEvent"][];
         };
         /** @description `GET /api/v1/overview`. */
         Overview: {
@@ -899,6 +1610,84 @@ export interface components {
             /** @description The last five finished jobs, newest first. */
             recent: components["schemas"]["HistoryItem"][];
         };
+        /** @description Folders. Relative paths are relative to the settings file. */
+        Paths: {
+            /**
+             * @description Incomplete
+             *
+             *     Downloads in progress.
+             * @default Downloads/incomplete
+             */
+            incomplete: string;
+            /**
+             * @description Complete
+             *
+             *     Finished jobs, in their category's folder.
+             * @default Downloads/complete
+             */
+            complete: string;
+            /**
+             * @description Watched folder
+             *
+             *     NZBs dropped here are added. Empty: off.
+             * @default
+             */
+            watch: string;
+            /**
+             * @description Scripts
+             *
+             *     Post-processing and notification scripts.
+             * @default
+             */
+            scripts: string;
+            /**
+             * @description NZB backups
+             *
+             *     Copies of added NZBs. Empty: off.
+             * @default
+             */
+            nzb_backups: string;
+            /**
+             * @description Data
+             *
+             *     Internal state (database, queue).
+             * @default admin
+             */
+            data: string;
+            /**
+             * @description Logs
+             * @default logs
+             */
+            logs: string;
+            /**
+             * @description Email templates
+             *
+             *     Custom email templates.
+             * @default
+             */
+            email_templates: string;
+            /**
+             * @description RAR passwords
+             *
+             *     A file with one password per line, tried on encrypted archives.
+             * @default
+             */
+            passwords: string;
+            /**
+             * @description Settings backups
+             *
+             *     Empty: the complete folder.
+             * @default
+             */
+            backups: string;
+            /**
+             * @description Permissions
+             *
+             *     Octal mode for created files and folders, e.g. `775`. Empty: system default.
+             * @default
+             */
+            permissions: string;
+        };
         /** @description How long to pause. */
         Pause: {
             /**
@@ -925,15 +1714,377 @@ export interface components {
             /** @description Moving, Running. */
             finishing: components["schemas"]["JobCard"][];
         };
+        /** @description Repairing, unpacking and cleaning up. */
+        PostProcessing: {
+            /**
+             * @description Unpack RAR
+             * @default true
+             */
+            unrar: boolean;
+            /**
+             * @description Unpack 7z
+             * @default true
+             */
+            sevenzip: boolean;
+            /**
+             * @description Join split files
+             *
+             *     Join `.001`, `.002`… split files.
+             * @default true
+             */
+            join_files: boolean;
+            /**
+             * @description Join TS files
+             *
+             *     Join `.ts` split files.
+             * @default true
+             */
+            join_ts: boolean;
+            /**
+             * @description Unpack nested archives
+             *
+             *     Unpack archives found inside archives.
+             * @default true
+             */
+            recursive_unpack: boolean;
+            /**
+             * @description Flatten folders
+             *
+             *     Unpack into one folder, without the archive's folders.
+             * @default false
+             */
+            flat_unpack: boolean;
+            /**
+             * @description Delete after unpack
+             *
+             *     Extensions deleted after a successful job.
+             * @default []
+             */
+            cleanup_extensions: string[];
+            /**
+             * @description Delete samples
+             *
+             *     Delete sample files.
+             * @default false
+             */
+            ignore_samples: boolean;
+            /**
+             * @description Deobfuscate names
+             *
+             *     Rename obfuscated files to the job name.
+             * @default true
+             */
+            deobfuscate: boolean;
+            /**
+             * @description Rename folder when done
+             *
+             *     Work in `_UNPACK_` folders, renamed when done.
+             * @default true
+             */
+            rename_folder: boolean;
+            /**
+             * @description Overwrite files
+             * @default false
+             */
+            overwrite_files: boolean;
+            /**
+             * @description Only verified jobs
+             *
+             *     Post-process only jobs that verified or repaired.
+             * @default true
+             */
+            safe: boolean;
+            /**
+             * @description SFV check
+             *
+             *     Check SFV files when there is no par2.
+             * @default true
+             */
+            sfv_check: boolean;
+            /**
+             * @description Script failure is fine
+             *
+             *     A failing script doesn't fail the job.
+             * @default false
+             */
+            script_can_fail: boolean;
+            /**
+             * @description All par2 up front
+             *
+             *     Download all par2 files up front instead of as needed.
+             * @default false
+             */
+            all_par2: boolean;
+            /**
+             * @description Delete par2
+             *
+             *     Delete par2 files after a successful repair.
+             * @default true
+             */
+            par2_cleanup: boolean;
+            /**
+             * @description Use unpacked par2
+             *
+             *     Repair with par2 files found after unpacking.
+             * @default true
+             */
+            unpacked_par2: boolean;
+            /**
+             * Format: int32
+             * @description Repair threads
+             *
+             *     Threads for repair. 0: one per core.
+             * @default 0
+             */
+            par2_threads: number;
+            /**
+             * Format: int32
+             * @description Verify threads
+             *
+             *     Files verified at once. 0: automatic.
+             * @default 0
+             */
+            par2_file_threads: number;
+            /**
+             * @description Quick check ignores
+             *
+             *     Extensions skipped by the quick check.
+             * @default [
+             *       "nfo",
+             *       "sfv",
+             *       "srr"
+             *     ]
+             */
+            quick_check_ignore: string[];
+            /**
+             * @description Never rename
+             *
+             *     Extensions never renamed by deobfuscation.
+             * @default []
+             */
+            rename_ignore: string[];
+            /**
+             * @description Marker file
+             *
+             *     Write this file into finished folders, e.g. `.nomedia`. Empty: off.
+             * @default
+             */
+            marker_file: string;
+            /**
+             * @description nice
+             *
+             *     `nice` arguments for repair and unpack, e.g. `-n 10`.
+             * @default
+             */
+            nice: string;
+            /**
+             * @description ionice
+             *
+             *     `ionice` arguments, e.g. `-c2 -n7`.
+             * @default
+             */
+            ionice: string;
+            /**
+             * @description Spaces to underscores
+             * @default false
+             */
+            replace_spaces: boolean;
+            /**
+             * @description Dots to spaces
+             * @default false
+             */
+            replace_dots: boolean;
+            /**
+             * @description Underscores to spaces
+             * @default false
+             */
+            replace_underscores: boolean;
+            /**
+             * @description Windows-safe names
+             *
+             *     Avoid characters Windows doesn't allow, even elsewhere.
+             * @default false
+             */
+            windows_safe_names: boolean;
+            /**
+             * @description Season packs
+             *
+             *     Sort TV season packs as seasons, not single episodes.
+             * @default true
+             */
+            season_sorting: boolean;
+            /**
+             * Format: int32
+             * @description Longest folder name
+             * @default 246
+             */
+            max_folder_length: number;
+        };
+        /**
+         * @description Post-processing level.
+         * @enum {string}
+         */
+        PostProcessingLevel: "default" | "none" | "repair" | "unpack" | "delete";
         /**
          * @description What happens after download.
          * @enum {string}
          */
         PostProcessingValue: "none" | "repair" | "unpack" | "delete";
+        /**
+         * @description Job priority.
+         * @enum {string}
+         */
+        Priority: "default" | "paused" | "low" | "normal" | "high" | "force";
         /** @description Jobs whose download progress changed. */
         Progress: {
             /** @description Only the jobs that changed since the last `progress` event. */
             jobs: components["schemas"]["JobProgress"][];
+        };
+        /** @description Prowl. */
+        Prowl: {
+            /**
+             * @description Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * @description API key
+             * @default
+             */
+            api_key: string;
+            /**
+             * @description Categories
+             *
+             *     Categories notified about. `*`: all.
+             * @default [
+             *       "*"
+             *     ]
+             */
+            categories: string[];
+            /**
+             * @description Events
+             *
+             *     Priority per event. Events left out are off.
+             * @default {
+             *       "complete": 0,
+             *       "failed": 1,
+             *       "disk_full": 1,
+             *       "quota": 0,
+             *       "other": 0
+             *     }
+             */
+            events: {
+                [key: string]: number;
+            };
+        };
+        /** @description Pushbullet. */
+        Pushbullet: {
+            /**
+             * @description Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * @description API key
+             * @default
+             */
+            api_key: string;
+            /**
+             * @description Device
+             *
+             *     Empty: all devices.
+             * @default
+             */
+            device: string;
+            /**
+             * @description Categories
+             *
+             *     Categories notified about. `*`: all.
+             * @default [
+             *       "*"
+             *     ]
+             */
+            categories: string[];
+            /**
+             * @description Events
+             * @default [
+             *       "complete",
+             *       "failed",
+             *       "disk_full",
+             *       "quota",
+             *       "other"
+             *     ]
+             */
+            events: components["schemas"]["NotifyEvent"][];
+        };
+        /** @description Pushover. */
+        Pushover: {
+            /**
+             * @description Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * @description App token
+             * @default
+             */
+            token: string;
+            /**
+             * @description User key
+             * @default
+             */
+            user_key: string;
+            /**
+             * @description Device
+             *
+             *     Empty: all devices.
+             * @default
+             */
+            device: string;
+            /**
+             * @description Categories
+             *
+             *     Categories notified about. `*`: all.
+             * @default [
+             *       "*"
+             *     ]
+             */
+            categories: string[];
+            /**
+             * @description Events
+             *
+             *     Priority per event. Events left out are off.
+             * @default {
+             *       "download": -2,
+             *       "pause_resume": -2,
+             *       "complete": -1,
+             *       "failed": -1,
+             *       "disk_full": 1,
+             *       "quota": -1,
+             *       "warning": 1,
+             *       "error": 1,
+             *       "other": -1
+             *     }
+             */
+            events: {
+                [key: string]: number;
+            };
+            /**
+             * Format: int32
+             * @description Emergency expiry
+             *
+             *     How long emergency (2) notifications repeat.
+             * @default 3600
+             */
+            emergency_expire_secs: number;
+            /**
+             * Format: int32
+             * @description Emergency retry
+             *
+             *     How often emergency notifications repeat.
+             * @default 60
+             */
+            emergency_retry_secs: number;
         };
         /** @description A page of the queue. */
         QueuePage: {
@@ -948,15 +2099,37 @@ export interface components {
         Quota: {
             /**
              * Format: int64
-             * @description Allowed per period.
+             * @description Size
+             *
+             *     Per period. 0: no quota.
+             * @default 0
              */
-            total_bytes: number;
+            size_bytes: number;
             /**
-             * Format: int64
-             * @description Left in this period (negative when overrun).
+             * @description Period
+             * @default month
              */
-            left_bytes: number;
+            period: components["schemas"]["QuotaPeriod"];
+            /**
+             * @description Resets at
+             *
+             *     When the period starts: day of the week (1–7) or month (1–31), and time, e.g. `1 00:00`.
+             * @default
+             */
+            reset: string;
+            /**
+             * @description Resume on reset
+             *
+             *     Resume downloading when a new period starts.
+             * @default false
+             */
+            resume: boolean;
         };
+        /**
+         * @description Quota period.
+         * @enum {string}
+         */
+        QuotaPeriod: "day" | "week" | "month";
         /** @description What repair would take. */
         RepairOutlook: {
             /**
@@ -994,6 +2167,179 @@ export interface components {
         Retry: {
             /** @description Archive password to try this time. */
             password?: string | null;
+        };
+        /** @description RSS. */
+        Rss: {
+            /**
+             * Format: int32
+             * @description Check every
+             * @default 60
+             */
+            interval_mins: number;
+            /**
+             * @description Use NZB file names
+             *
+             *     Name jobs after the NZB file instead of the feed item.
+             * @default false
+             */
+            use_filenames: boolean;
+            /**
+             * @description Odd titles
+             *
+             *     Feeds whose item titles aren't release names.
+             * @default [
+             *       "nzbindex.nl/",
+             *       "nzbindex.com/",
+             *       "nzbclub.com/"
+             *     ]
+             */
+            odd_titles: string[];
+        };
+        /** @description A scheduled action. */
+        Schedule: {
+            /**
+             * @description Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * @description Days
+             *
+             *     Days of the week, 1 (Monday) to 7. Empty: every day.
+             * @default []
+             */
+            days: number[];
+            /**
+             * @description Time
+             *
+             *     `HH:MM`.
+             * @default 00:00
+             */
+            time: string;
+            /**
+             * @description Action
+             *
+             *     E.g. `pause`, `resume`, `speedlimit`, `pause_post`, `rss_scan`.
+             * @default resume
+             */
+            action: string;
+            /**
+             * @description Argument
+             *
+             *     E.g. the limit for `speedlimit`.
+             * @default
+             */
+            argument: string;
+        };
+        /** @description A news server. */
+        Server: {
+            /**
+             * @description Display name
+             *
+             *     Shown instead of the name.
+             * @default
+             */
+            display_name: string;
+            /**
+             * @description Host
+             * @default
+             */
+            host: string;
+            /**
+             * Format: int32
+             * @description Port
+             * @default 119
+             */
+            port: number;
+            /**
+             * @description TLS
+             * @default false
+             */
+            tls: boolean;
+            /**
+             * @description Certificate check
+             * @default strict
+             */
+            tls_verify: components["schemas"]["TlsVerify"];
+            /**
+             * @description Ciphers
+             *
+             *     OpenSSL cipher list. Empty: default.
+             * @default
+             */
+            tls_ciphers: string;
+            /**
+             * @description Username
+             * @default
+             */
+            username: string;
+            /**
+             * @description Password
+             * @default
+             */
+            password: string;
+            /**
+             * Format: int32
+             * @description Connections
+             * @default 1
+             */
+            connections: number;
+            /**
+             * Format: int32
+             * @description Priority
+             *
+             *     0 is tried first. Higher numbers are tried when lower ones lack an article.
+             * @default 0
+             */
+            priority: number;
+            /**
+             * @description Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * @description Required
+             *
+             *     Jobs wait while it is unavailable.
+             * @default false
+             */
+            required: boolean;
+            /**
+             * @description Optional
+             *
+             *     Skipped for a while after errors, instead of retried.
+             * @default false
+             */
+            optional: boolean;
+            /**
+             * Format: int32
+             * @description Timeout
+             * @default 60
+             */
+            timeout_secs: number;
+            /**
+             * Format: int32
+             * @description Pipelining
+             *
+             *     Requests sent ahead on each connection.
+             * @default 2
+             */
+            pipelining: number;
+            /**
+             * Format: int32
+             * @description Retention
+             *
+             *     Articles older than this aren't requested here. 0: unlimited.
+             * @default 0
+             */
+            retention_days: number;
+            /**
+             * @description Notes
+             *
+             *     For your records, e.g. a block account's expiry.
+             * @default
+             */
+            notes: string;
         };
         /** @description One server of the overview. */
         ServerLive: {
@@ -1060,6 +2406,439 @@ export interface components {
         /** @description A new speed limit. */
         SetSpeedLimit: {
             limit?: components["schemas"]["SpeedLimitValue"] | null;
+        };
+        /** @description Everything fenzbd can be configured with. */
+        Settings: {
+            /**
+             * @description Web
+             * @default {
+             *       "host": "127.0.0.1",
+             *       "port": 8080,
+             *       "url_base": "",
+             *       "tls": {
+             *         "enabled": false,
+             *         "port": null,
+             *         "cert": "server.cert",
+             *         "key": "server.key",
+             *         "chain": ""
+             *       },
+             *       "api_key": "",
+             *       "nzb_key": "",
+             *       "username": "",
+             *       "password": "",
+             *       "external_access": "none",
+             *       "local_ranges": [],
+             *       "allowed_hosts": [],
+             *       "trust_forwarded_for": true,
+             *       "block_framing": true,
+             *       "api_warnings": true
+             *     }
+             */
+            web: components["schemas"]["Web"];
+            /**
+             * @description Folders
+             * @default {
+             *       "incomplete": "Downloads/incomplete",
+             *       "complete": "Downloads/complete",
+             *       "watch": "",
+             *       "scripts": "",
+             *       "nzb_backups": "",
+             *       "data": "admin",
+             *       "logs": "logs",
+             *       "email_templates": "",
+             *       "passwords": "",
+             *       "backups": "",
+             *       "permissions": ""
+             *     }
+             */
+            paths: components["schemas"]["Paths"];
+            /**
+             * @description Downloads
+             * @default {
+             *       "line_speed_bps": 0,
+             *       "speed_limit_percent": 100,
+             *       "min_free_bytes": 524288000,
+             *       "max_job_bytes": 0,
+             *       "propagation_delay_mins": 0,
+             *       "pre_check": false,
+             *       "top_only": false,
+             *       "auto_sort": "",
+             *       "max_article_tries": 3,
+             *       "fail_hopeless": true,
+             *       "required_completion_percent": 100.2,
+             *       "fast_fail": true,
+             *       "disconnect_when_idle": true,
+             *       "keep_paused_on_restart": false,
+             *       "verify_https": true,
+             *       "watch_interval_secs": 5,
+             *       "url_tries": 10,
+             *       "encrypted": "pause",
+             *       "duplicates": {
+             *         "nzb": "off",
+             *         "smart": "off",
+             *         "proper_is_new": true
+             *       },
+             *       "unwanted": {
+             *         "extensions": [],
+             *         "mode": "block",
+             *         "action": "off"
+             *       }
+             *     }
+             */
+            downloads: components["schemas"]["Downloads"];
+            /**
+             * @description Quota
+             * @default {
+             *       "size_bytes": 0,
+             *       "period": "month",
+             *       "reset": "",
+             *       "resume": false
+             *     }
+             */
+            quota: components["schemas"]["Quota"];
+            /**
+             * @description Post-processing
+             * @default {
+             *       "unrar": true,
+             *       "sevenzip": true,
+             *       "join_files": true,
+             *       "join_ts": true,
+             *       "recursive_unpack": true,
+             *       "flat_unpack": false,
+             *       "cleanup_extensions": [],
+             *       "ignore_samples": false,
+             *       "deobfuscate": true,
+             *       "rename_folder": true,
+             *       "overwrite_files": false,
+             *       "safe": true,
+             *       "sfv_check": true,
+             *       "script_can_fail": false,
+             *       "all_par2": false,
+             *       "par2_cleanup": true,
+             *       "unpacked_par2": true,
+             *       "par2_threads": 0,
+             *       "par2_file_threads": 0,
+             *       "quick_check_ignore": [
+             *         "nfo",
+             *         "sfv",
+             *         "srr"
+             *       ],
+             *       "rename_ignore": [],
+             *       "marker_file": "",
+             *       "nice": "",
+             *       "ionice": "",
+             *       "replace_spaces": false,
+             *       "replace_dots": false,
+             *       "replace_underscores": false,
+             *       "windows_safe_names": false,
+             *       "season_sorting": true,
+             *       "max_folder_length": 246
+             *     }
+             */
+            post_processing: components["schemas"]["PostProcessing"];
+            /**
+             * @description History
+             * @default {
+             *       "keep": "all",
+             *       "keep_count": 1,
+             *       "archive": false
+             *     }
+             */
+            history: components["schemas"]["History"];
+            /**
+             * @description RSS
+             * @default {
+             *       "interval_mins": 60,
+             *       "use_filenames": false,
+             *       "odd_titles": [
+             *         "nzbindex.nl/",
+             *         "nzbindex.com/",
+             *         "nzbclub.com/"
+             *       ]
+             *     }
+             */
+            rss: components["schemas"]["Rss"];
+            /**
+             * @description Logging
+             * @default {
+             *       "level": "info",
+             *       "max_bytes": 5242880,
+             *       "backups": 5
+             *     }
+             */
+            logging: components["schemas"]["Logging"];
+            /**
+             * @description Email
+             * @default {
+             *       "server": "",
+             *       "from": "",
+             *       "to": [],
+             *       "username": "",
+             *       "password": "",
+             *       "on_job": "never",
+             *       "on_rss": false,
+             *       "on_problems": false,
+             *       "categories": [
+             *         "*"
+             *       ]
+             *     }
+             */
+            email: components["schemas"]["Email"];
+            /**
+             * @description Notifications
+             * @default {
+             *       "prowl": {
+             *         "enabled": false,
+             *         "api_key": "",
+             *         "categories": [
+             *           "*"
+             *         ],
+             *         "events": {
+             *           "complete": 0,
+             *           "failed": 1,
+             *           "disk_full": 1,
+             *           "quota": 0,
+             *           "other": 0
+             *         }
+             *       },
+             *       "pushover": {
+             *         "enabled": false,
+             *         "token": "",
+             *         "user_key": "",
+             *         "device": "",
+             *         "categories": [
+             *           "*"
+             *         ],
+             *         "events": {
+             *           "download": -2,
+             *           "pause_resume": -2,
+             *           "complete": -1,
+             *           "failed": -1,
+             *           "disk_full": 1,
+             *           "quota": -1,
+             *           "warning": 1,
+             *           "error": 1,
+             *           "other": -1
+             *         },
+             *         "emergency_expire_secs": 3600,
+             *         "emergency_retry_secs": 60
+             *       },
+             *       "pushbullet": {
+             *         "enabled": false,
+             *         "api_key": "",
+             *         "device": "",
+             *         "categories": [
+             *           "*"
+             *         ],
+             *         "events": [
+             *           "complete",
+             *           "failed",
+             *           "disk_full",
+             *           "quota",
+             *           "other"
+             *         ]
+             *       },
+             *       "webhook": {
+             *         "enabled": false,
+             *         "urls": [],
+             *         "categories": [
+             *           "*"
+             *         ],
+             *         "events": [
+             *           "complete",
+             *           "failed",
+             *           "quota",
+             *           "new_login",
+             *           "other"
+             *         ],
+             *         "event_urls": {}
+             *       },
+             *       "script": {
+             *         "enabled": false,
+             *         "script": "",
+             *         "arguments": "",
+             *         "categories": [
+             *           "*"
+             *         ],
+             *         "events": [
+             *           "complete",
+             *           "failed",
+             *           "disk_full",
+             *           "quota",
+             *           "other"
+             *         ]
+             *       }
+             *     }
+             */
+            notifications: components["schemas"]["Notifications"];
+            /**
+             * @description Servers
+             *
+             *     News servers, by name.
+             * @default {}
+             */
+            servers: {
+                [key: string]: components["schemas"]["Server"];
+            };
+            /**
+             * @description Categories
+             *
+             *     Categories, by name. `default` is used when a job has none.
+             * @default {
+             *       "audio": {
+             *         "dir": "",
+             *         "priority": "default",
+             *         "post_processing": "default",
+             *         "script": "",
+             *         "aliases": [],
+             *         "order": 3
+             *       },
+             *       "default": {
+             *         "dir": "",
+             *         "priority": "normal",
+             *         "post_processing": "delete",
+             *         "script": "None",
+             *         "aliases": [],
+             *         "order": 0
+             *       },
+             *       "movies": {
+             *         "dir": "",
+             *         "priority": "default",
+             *         "post_processing": "default",
+             *         "script": "",
+             *         "aliases": [],
+             *         "order": 1
+             *       },
+             *       "software": {
+             *         "dir": "",
+             *         "priority": "default",
+             *         "post_processing": "default",
+             *         "script": "",
+             *         "aliases": [],
+             *         "order": 4
+             *       },
+             *       "tv": {
+             *         "dir": "",
+             *         "priority": "default",
+             *         "post_processing": "default",
+             *         "script": "",
+             *         "aliases": [],
+             *         "order": 2
+             *       }
+             *     }
+             */
+            categories: {
+                [key: string]: components["schemas"]["Category"];
+            };
+            /**
+             * @description Feeds
+             *
+             *     RSS feeds, by name.
+             * @default {}
+             */
+            feeds: {
+                [key: string]: components["schemas"]["Feed"];
+            };
+            /**
+             * @description Schedules
+             *
+             *     Scheduled actions, by name.
+             * @default {}
+             */
+            schedules: {
+                [key: string]: components["schemas"]["Schedule"];
+            };
+            /**
+             * @description Sorting
+             *
+             *     Sorting rules, by name.
+             * @default {}
+             */
+            sorters: {
+                [key: string]: components["schemas"]["Sorter"];
+            };
+            /**
+             * @description Indexers
+             *
+             *     Newznab indexers, by name.
+             * @default {}
+             */
+            indexers: {
+                [key: string]: components["schemas"]["Indexer"];
+            };
+        };
+        /** @description The settings, and which of them the environment sets. */
+        SettingsView: {
+            /**
+             * @description The effective settings. Passwords and keys that are set read `********`, except the
+             *     API and NZB keys, which the UI shows.
+             */
+            values: components["schemas"]["Settings"];
+            /**
+             * @description Settings set by environment variables, by dotted path, with the variable. They can't
+             *     be changed here.
+             */
+            locked: {
+                [key: string]: string;
+            };
+            /** @description The settings file. */
+            file: string;
+        };
+        /**
+         * @description Media a sorting rule applies to.
+         * @enum {string}
+         */
+        SortMedia: "tv" | "date" | "movie" | "unknown";
+        /** @description A sorting rule. */
+        Sorter: {
+            /**
+             * @description Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * @description Pattern
+             *
+             *     Folder and file pattern, e.g. `%sn/Season %s/%sn - %sx%0e - %en.%ext`.
+             * @default
+             */
+            pattern: string;
+            /**
+             * @description Categories
+             *
+             *     Categories it applies to.
+             * @default []
+             */
+            categories: string[];
+            /**
+             * @description Media
+             *
+             *     Media types it applies to. Empty: all.
+             * @default []
+             */
+            media: components["schemas"]["SortMedia"][];
+            /**
+             * @description Minimum size
+             *
+             *     Smaller files are left out. Takes units.
+             * @default 50M
+             */
+            min_size: string;
+            /**
+             * @description Part label
+             *
+             *     Label for multi-part files, e.g. `CD%1`.
+             * @default
+             */
+            part_label: string;
+            /**
+             * Format: int32
+             * @description Order
+             *
+             *     Position; lower runs first.
+             * @default 0
+             */
+            order: number;
         };
         /** @description Ring buffer of per-server speed samples. */
         SpeedHistory: {
@@ -1146,6 +2925,78 @@ export interface components {
             /** @description Action when the queue finishes; null = none. */
             on_queue_finish: string | null;
         };
+        /** @description HTTPS. */
+        Tls: {
+            /**
+             * @description Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Format: int32
+             * @description HTTPS port
+             *
+             *     A second port for HTTPS. Empty: HTTPS on the main port.
+             * @default null
+             */
+            port: number | null;
+            /**
+             * @description Certificate
+             *
+             *     Generated (self-signed) when missing.
+             * @default server.cert
+             */
+            cert: string;
+            /**
+             * @description Key
+             * @default server.key
+             */
+            key: string;
+            /**
+             * @description Chain
+             *
+             *     Intermediate certificates, when the certificate file lacks them.
+             * @default
+             */
+            chain: string;
+        };
+        /**
+         * @description How strictly a server's certificate is checked.
+         * @enum {string}
+         */
+        TlsVerify: "none" | "minimal" | "medium" | "strict";
+        /** @description Unwanted file types. */
+        Unwanted: {
+            /**
+             * @description Extensions
+             *
+             *     Extensions, without the dot.
+             * @default []
+             */
+            extensions: string[];
+            /**
+             * @description List is
+             *
+             *     Whether the list names unwanted types or the only wanted ones.
+             * @default block
+             */
+            mode: components["schemas"]["UnwantedMode"];
+            /**
+             * @description Action
+             * @default off
+             */
+            action: components["schemas"]["UnwantedAction"];
+        };
+        /**
+         * @description What to do with a job containing unwanted files.
+         * @enum {string}
+         */
+        UnwantedAction: "off" | "pause" | "abort";
+        /**
+         * @description How the unwanted list is read.
+         * @enum {string}
+         */
+        UnwantedMode: "block" | "allow";
         /**
          * @description Multipart upload: one or more `file` parts, plus an optional `options` part holding
          *     [`AddOptions`] as JSON.
@@ -1176,6 +3027,150 @@ export interface components {
              * @description When it happened (Unix ms).
              */
             at: number;
+        };
+        /** @description The listener, credentials and who may connect. */
+        Web: {
+            /**
+             * @description Host
+             * @default 127.0.0.1
+             */
+            host: string;
+            /**
+             * Format: int32
+             * @description Port
+             * @default 8080
+             */
+            port: number;
+            /**
+             * @description URL base
+             *
+             *     Path prefix when served behind a reverse proxy, e.g. `/fenzbd`.
+             * @default
+             */
+            url_base: string;
+            /**
+             * @description HTTPS
+             * @default {
+             *       "enabled": false,
+             *       "port": null,
+             *       "cert": "server.cert",
+             *       "key": "server.key",
+             *       "chain": ""
+             *     }
+             */
+            tls: components["schemas"]["Tls"];
+            /**
+             * @description API key
+             *
+             *     Full access to the API. Sonarr, Radarr and others need it.
+             * @default
+             */
+            api_key: string;
+            /**
+             * @description NZB key
+             *
+             *     Only allows adding NZBs.
+             * @default
+             */
+            nzb_key: string;
+            /**
+             * @description Username
+             *
+             *     Empty disables login.
+             * @default
+             */
+            username: string;
+            /**
+             * @description Password
+             * @default
+             */
+            password: string;
+            /**
+             * @description External access
+             *
+             *     What clients outside the local ranges may do.
+             * @default none
+             */
+            external_access: components["schemas"]["ExternalAccess"];
+            /**
+             * @description Local ranges
+             *
+             *     Networks counted as local. Empty: private and loopback ranges.
+             * @default []
+             */
+            local_ranges: string[];
+            /**
+             * @description Allowed host names
+             *
+             *     Host names the UI answers to besides IP addresses. Guards against DNS rebinding.
+             * @default []
+             */
+            allowed_hosts: string[];
+            /**
+             * @description Trust X-Forwarded-For
+             *
+             *     Use `X-Forwarded-For` from local proxies to find the client.
+             * @default true
+             */
+            trust_forwarded_for: boolean;
+            /**
+             * @description Block framing
+             *
+             *     Send `X-Frame-Options`, so other sites can't embed the UI.
+             * @default true
+             */
+            block_framing: boolean;
+            /**
+             * @description Warn on API errors
+             *
+             *     Show a warning for rejected API calls.
+             * @default true
+             */
+            api_warnings: boolean;
+        };
+        /** @description Apprise API servers and JSON webhooks. */
+        Webhook: {
+            /**
+             * @description Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * @description URLs
+             *
+             *     `apprise(s)://host/token`, `json(s)://host/path` or `http(s)://…`.
+             * @default []
+             */
+            urls: string[];
+            /**
+             * @description Categories
+             *
+             *     Categories notified about. `*`: all.
+             * @default [
+             *       "*"
+             *     ]
+             */
+            categories: string[];
+            /**
+             * @description Events
+             * @default [
+             *       "complete",
+             *       "failed",
+             *       "quota",
+             *       "new_login",
+             *       "other"
+             *     ]
+             */
+            events: components["schemas"]["NotifyEvent"][];
+            /**
+             * @description Per-event URLs
+             *
+             *     Other URLs for some events, instead of the ones above.
+             * @default {}
+             */
+            event_urls: {
+                [key: string]: string[];
+            };
         };
     };
     responses: never;
@@ -2023,6 +4018,143 @@ export interface operations {
             };
             /** @description Not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    settings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Part of `Settings`, as a JSON merge patch (RFC 7386). */
+        requestBody: {
+            content: {
+                "application/merge-patch+json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An environment variable sets one of the settings (`set_by_environment`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A value doesn't fit (`invalid`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    settings_fields: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"][];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -312,9 +312,13 @@ impl ConfigStore {
     /// [`Error::SetByEnvironment`], an invalid result, write errors, or `f`'s error.
     pub fn update_settings<R>(&self, f: impl FnOnce(&mut Settings) -> Result<R>) -> Result<R> {
         let mut layers_guard = lock(&self.layers);
+        if self.get().is_locked() {
+            return Err(Error::Locked);
+        }
         let old = self.settings();
         let mut new = (*old).clone();
         let r = f(&mut new)?;
+        validate_settings(&new, &self.get())?;
         self.apply(&mut layers_guard, &old, &new, None)?;
         Ok(r)
     }
@@ -525,6 +529,35 @@ fn effective(file: &Json, env: &Json) -> Result<Settings> {
         };
         Error::Settings(format!("{at}: {e}"))
     })
+}
+
+/// The checks SABnzbd edits get: item names, the default category, and each item's own
+/// rules (a feed needs a URL…).
+fn validate_settings(s: &Settings, base: &Config) -> Result<()> {
+    let mut problems = Vec::new();
+    if !s.categories.contains_key(crate::settings::DEFAULT_CATEGORY) {
+        problems.push("the default category can't be removed".to_owned());
+    }
+    let names = s
+        .servers
+        .keys()
+        .chain(s.categories.keys())
+        .chain(s.feeds.keys())
+        .chain(s.schedules.keys())
+        .chain(s.sorters.keys())
+        .chain(s.indexers.keys());
+    for name in names {
+        if name.trim().is_empty() || name == "*" || name.contains(['[', ']']) || name != name.trim()
+        {
+            problems.push(format!("{name:?} isn't a valid name"));
+        }
+    }
+    if !problems.is_empty() {
+        return Err(Error::Invalid(problems));
+    }
+    let mut legacy = to_legacy(s, base);
+    legacy.normalize();
+    legacy.validate()
 }
 
 /// `after` (schedules from a SABnzbd edit, named by position) with the names of `current`

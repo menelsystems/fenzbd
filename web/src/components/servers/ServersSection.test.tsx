@@ -10,7 +10,7 @@ describe(ServersSection, () => {
     renderWithProviders(<ServersSection />, "/servers");
 
     await expect(
-      screen.findByText("news.provider-a.example:563 · 50 conns · SSL · priority 0"),
+      screen.findByText("news.provider-a.example:563 · 50 conns · TLS · priority 0"),
     ).resolves.toBeInTheDocument();
     await expect(screen.findByText(/^481 too many connections — retry in/u)).resolves.toBeInTheDocument();
 
