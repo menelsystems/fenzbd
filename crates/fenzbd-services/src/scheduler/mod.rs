@@ -331,6 +331,11 @@ impl Scheduler {
         self.set_pause_end(None);
     }
 
+    /// When the timed pause ends (Unix seconds), `None` when there is none.
+    pub fn pause_until(&self) -> Option<i64> {
+        self.pause_end()
+    }
+
     /// Seconds left of the timed pause (negative once overdue), `None` when there is none.
     pub fn pause_remaining(&self) -> Option<i64> {
         self.pause_end().map(|end| end - self.inner.clock.unix())

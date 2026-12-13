@@ -414,7 +414,7 @@ async fn events_stream_the_overview_and_need_credentials() {
     let h = Harness::new();
     let (status, headers, text) = h
         .stream_until(send_as(&h, Req::get("/api/v1/events")), |t| {
-            t.contains("event: overview") && t.contains("\n\n")
+            t.contains("event: speed") && t.ends_with("\n\n")
         })
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -431,7 +431,8 @@ async fn events_stream_the_overview_and_need_credentials() {
         .find_map(|l| l.strip_prefix("data: "))
         .expect("overview data");
     let overview: Value = serde_json::from_str(data).unwrap();
-    assert!(overview["speed_history"].is_object());
+    assert!(overview["servers"].is_array());
+    assert!(text.contains("event: speed"), "{text}");
 
     let r = h.send(Req::get("/api/v1/events")).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
@@ -464,5 +465,5 @@ async fn events_report_queue_changes() {
             t.contains("event: queue")
         })
         .await;
-    assert!(text.contains(r#"data: {"structural":true}"#), "{text}");
+    assert!(text.contains("event: queue\ndata: {}"), "{text}");
 }

@@ -183,7 +183,7 @@ async fn pause_resume_and_force() {
         .pause_for(Duration::from_millis(800))
         .await
         .unwrap();
-    let s = h.snapshot_where(|s| s.pause_remaining.is_some()).await;
+    let s = h.snapshot_where(|s| s.paused_until.is_some()).await;
     assert!(s.paused);
     h.snapshot_where(|s| !s.paused).await;
 }
@@ -748,4 +748,19 @@ async fn article_map_shows_delivering_server_and_missing() {
         .snapshot_where(|s| s.slots.first().is_some_and(|j| j.articles_done == 5))
         .await;
     assert_eq!(snap.slots[0].article_count, 7);
+}
+
+/// Live updates are driven by snapshot changes, so an engine that isn't doing anything must
+/// not publish: not idle, and not during a timed pause (a deadline, not a countdown).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn idle_engine_publishes_nothing() {
+    let h = Harness::start(|_| {}, vec![spec(0, 0)]).await;
+    h.engine.pause_for(Duration::from_secs(600)).await.unwrap();
+    let mut rx = h.engine.snapshot();
+    h.snapshot_where(|s| s.paused_until.is_some()).await;
+    // Let the tick settle anything pending, then watch a few more ticks.
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    rx.mark_unchanged();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(!rx.has_changed().unwrap(), "snapshot changed while idle");
 }

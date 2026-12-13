@@ -11,6 +11,7 @@ export const keys = {
   all: ["fenzbd"] as const,
   version: () => [...keys.all, "version"] as const,
   overview: () => [...keys.all, "overview"] as const,
+  speed: () => [...keys.all, "speed"] as const,
   queue: () => [...keys.all, "queue"] as const,
   history: () => [...keys.all, "history"] as const,
   articles: (nzoId: string) => [...keys.all, "articles", nzoId] as const,
@@ -32,6 +33,12 @@ export const versionQuery = queryOptions({
 export const overviewQuery = queryOptions({
   queryKey: keys.overview(),
   queryFn: async ({ signal }) => unwrap(await api().GET("/api/v1/overview", { signal })),
+  refetchInterval: pollWhenOffline(OFFLINE_POLL_MS),
+});
+
+export const speedQuery = queryOptions({
+  queryKey: keys.speed(),
+  queryFn: async ({ signal }) => unwrap(await api().GET("/api/v1/speed", { signal })),
   refetchInterval: pollWhenOffline(OFFLINE_POLL_MS),
 });
 

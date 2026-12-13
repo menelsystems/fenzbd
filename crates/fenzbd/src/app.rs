@@ -71,8 +71,12 @@ pub(crate) struct Core {
     pub(crate) complete_action: Mutex<Option<String>>,
     pub(crate) log_file: Option<PathBuf>,
     pub(crate) exit: watch::Sender<Option<ExitReason>>,
-    /// Per-server speed samples for `/api/v1/overview`.
+    /// Per-server speed samples for `/api/v1/speed`.
     pub(crate) speed: Mutex<crate::dashboard::SpeedRing>,
+    /// Change notifications for live updates (see `live.rs`).
+    pub(crate) changes: tokio::sync::broadcast::Sender<fenzbd_api::backend::Change>,
+    /// Woken on every configuration save.
+    pub(crate) config_saved: Arc<tokio::sync::Notify>,
 }
 
 impl Core {
@@ -97,6 +101,13 @@ impl Core {
 
     pub(crate) fn bump_history(&self) {
         self.history_rev.fetch_add(1, Ordering::Relaxed);
+        self.changed(fenzbd_api::backend::Change::HISTORY);
+    }
+
+    /// Tells live updates that something changed.
+    pub(crate) fn changed(&self, change: fenzbd_api::backend::Change) {
+        // No receivers until the first client connects.
+        let _ = self.changes.send(change);
     }
 }
 
@@ -429,7 +440,17 @@ impl App {
             log_file,
             exit: exit_tx,
             speed: Mutex::default(),
+            changes: tokio::sync::broadcast::channel(crate::live::CAPACITY).0,
+            config_saved: Arc::new(tokio::sync::Notify::new()),
         });
+        {
+            let saved = Arc::clone(&core.config_saved);
+            let changes = core.changes.clone();
+            config.on_change(move || {
+                saved.notify_one();
+                let _ = changes.send(fenzbd_api::backend::Change::STATUS);
+            });
+        }
 
         // ---- services ------------------------------------------------------------------
         let control: Arc<dyn QueueControl> = Arc::new(ServicesControl::new(&core));
@@ -481,6 +502,8 @@ impl App {
         let background = vec![
             tokio::spawn(event_loop(Arc::clone(&core))),
             tokio::spawn(crate::dashboard::sample_speed(Arc::clone(&core))),
+            tokio::spawn(crate::live::follow_engine(Arc::clone(&core))),
+            tokio::spawn(crate::live::midnight(Arc::clone(&core))),
             tokio::spawn(config_watcher(
                 Arc::clone(&core),
                 Arc::clone(&cfg),
@@ -629,9 +652,9 @@ async fn event_loop(core: Arc<Core>) {
 /// components were started with; a change that fails to apply is retried on the next tick.
 async fn config_watcher(core: Arc<Core>, initial: Arc<fenzbd_config::Config>, start_paused: bool) {
     let mut last = initial;
-    let mut tick = tokio::time::interval(Duration::from_millis(250));
     loop {
-        tick.tick().await;
+        // `notify_one` keeps a permit, so a save between two checks isn't lost.
+        core.config_saved.notified().await;
         let cur = core.config.get();
         if Arc::ptr_eq(&cur, &last) {
             continue;

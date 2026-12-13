@@ -4,14 +4,18 @@ import { keys } from "./queries";
 import { runtime } from "./runtime";
 import { isLive, setLiveFlag } from "./live-state";
 import { parseSse } from "./sse";
+import { WINDOW_SAMPLES } from "~/components/overview/speed-chart-geometry";
 import type { SseEvent } from "./sse";
-import type { ArticleMap, Overview } from "./types";
+import type { ArticleMap, Overview, Progress, QueuePage, SpeedHistory } from "./types";
 
 /*
- * Live updates from `GET /api/v1/events`. While the stream is up, queries stop polling: the
- * overview and the current job's article map arrive in the stream, and `queue` / `history`
- * events invalidate the queries for those. When
- * it is down, queries fall back to slow polling (`pollWhenOffline` in `live-state.ts`).
+ * Live updates from `GET /api/v1/events`. The server sends an event only when something
+ * changed. While the stream is up, queries stop polling:
+ * - `overview`, `speed` and the current job's `articles` arrive as data;
+ * - `progress` patches the cached queue rows in place;
+ * - `queue` and `history` mean something structural changed, so those queries refetch.
+ * When the stream is down, queries fall back to slow polling (`pollWhenOffline` in
+ * `live-state.ts`).
  *
  * `fetch` streaming rather than `EventSource`, so the stream sends the same auth headers as
  * every other call (EventSource cannot set headers).
@@ -22,25 +26,55 @@ const RETRY_MAX_MS = 30_000;
 /** The server sends a keep-alive every 15 s; silence this long means the stream stalled. */
 const STALL_MS = 35_000;
 
+/** Appends new speed samples, or takes the history whole (on connect, or new servers). */
+function mergeSpeed(old: SpeedHistory | undefined, update: SpeedHistory): SpeedHistory {
+  const last = old?.samples.at(-1)?.t;
+  const first = update.samples[0]?.t;
+  const sameServers = old !== undefined && JSON.stringify(old.servers) === JSON.stringify(update.servers);
+  if (!sameServers || last === undefined || first === undefined || first <= last) {
+    return update;
+  }
+  const samples = [...old.samples, ...update.samples].slice(-WINDOW_SAMPLES);
+  return { ...update, samples };
+}
+
+function applyProgress(client: QueryClient, progress: Progress): void {
+  const byId = new Map(progress.jobs.map((job) => [job.id, job]));
+  client.setQueriesData<QueuePage>({ queryKey: keys.queue() }, (page) =>
+    page === undefined
+      ? page
+      : {
+          ...page,
+          items: page.items.map((job) => {
+            const update = byId.get(job.id);
+            return update ? { ...job, ...update } : job;
+          }),
+        },
+  );
+}
+
 function handle(client: QueryClient, event: SseEvent): void {
   if (event.event === "overview") {
     client.setQueryData<Overview>(keys.overview(), JSON.parse(event.data) as Overview);
+  } else if (event.event === "speed") {
+    const update = JSON.parse(event.data) as SpeedHistory;
+    client.setQueryData<SpeedHistory>(keys.speed(), (old) => mergeSpeed(old, update));
   } else if (event.event === "articles") {
     const map = JSON.parse(event.data) as ArticleMap;
     client.setQueryData<ArticleMap>(keys.articles(map.id), map);
+  } else if (event.event === "progress") {
+    applyProgress(client, JSON.parse(event.data) as Progress);
   } else if (event.event === "queue") {
     void client.invalidateQueries({ queryKey: keys.queue() });
-    if (event.data.includes('"structural":true')) {
-      // Other jobs' maps and files change with the queue. The current job's map comes in
-      // the stream, so it is left alone.
-      const current = client.getQueryData<Overview>(keys.overview())?.current_job?.id;
-      const skip = current === undefined ? undefined : keys.articles(current);
-      void client.invalidateQueries({
-        queryKey: [...keys.all, "articles"],
-        predicate: (query) => skip === undefined || JSON.stringify(query.queryKey) !== JSON.stringify(skip),
-      });
-      void client.invalidateQueries({ queryKey: [...keys.all, "files"] });
-    }
+    // Other jobs' maps and files change with the queue. The current job's map comes in the
+    // stream, so it is left alone.
+    const current = client.getQueryData<Overview>(keys.overview())?.current_job?.id;
+    const skip = current === undefined ? undefined : JSON.stringify(keys.articles(current));
+    void client.invalidateQueries({
+      queryKey: [...keys.all, "articles"],
+      predicate: (query) => JSON.stringify(query.queryKey) !== skip,
+    });
+    void client.invalidateQueries({ queryKey: [...keys.all, "files"] });
   } else if (event.event === "history") {
     void client.invalidateQueries({ queryKey: keys.history() });
   }

@@ -27,6 +27,7 @@ pub mod daemon;
 mod dashboard;
 pub mod glue;
 pub mod healthcheck;
+mod live;
 pub mod logging;
 pub mod tls;
 

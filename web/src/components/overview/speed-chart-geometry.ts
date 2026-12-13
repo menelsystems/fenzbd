@@ -11,6 +11,25 @@ export const TICKS = 4;
 /** The window the chart spans, in samples (10 minutes at 5 s). */
 export const WINDOW_SAMPLES = 120;
 
+/**
+ * `history` extended with zero samples up to `now`. The server only sends samples while
+ * something downloads, so an idle chart would otherwise stop at the last transfer.
+ */
+export function padSpeed(history: SpeedHistory, now: number): SpeedHistory {
+  const step = history.interval_ms;
+  const last = history.samples.at(-1);
+  if (!last || step <= 0 || now - last.t < step) {
+    return history;
+  }
+  const window = step * (WINDOW_SAMPLES - 1);
+  const zeros = history.servers.map(() => 0);
+  const padded = history.samples.filter((sample) => sample.t >= now - window);
+  for (let time = Math.max(last.t + step, now - window); time <= now; time += step) {
+    padded.push({ t: time, bps: zeros });
+  }
+  return { ...history, samples: padded };
+}
+
 /** Rounds `value` (MB/s) up to a value divisible into `TICKS` round steps. */
 export function niceMax(value: number): number {
   if (value <= 0) {

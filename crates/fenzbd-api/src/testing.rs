@@ -50,6 +50,8 @@ pub struct FakeBackend {
     config: std::sync::Arc<ConfigStore>,
     _dir: tempfile::TempDir,
     state: Mutex<FakeState>,
+    /// Every recorded call counts as a change of everything.
+    changes: tokio::sync::broadcast::Sender<crate::backend::Change>,
 }
 
 fn job(id: &str, name: &str, status: JobStatus, bytes: u64, left: u64) -> QueueJob {
@@ -191,6 +193,7 @@ impl FakeBackend {
             store,
             config,
             _dir: dir,
+            changes: tokio::sync::broadcast::channel(64).0,
             state: Mutex::new(state),
         }
     }
@@ -233,6 +236,7 @@ impl FakeBackend {
 
     fn rec(&self, call: impl Into<String>) {
         self.lock().calls.push(call.into());
+        let _ = self.changes.send(crate::backend::Change::ALL);
     }
 
     fn known(&self, id: &NzoId) -> bool {
@@ -246,6 +250,10 @@ fn join(ids: &[NzoId]) -> String {
 
 #[async_trait]
 impl Backend for FakeBackend {
+    fn changes(&self) -> tokio::sync::broadcast::Receiver<crate::backend::Change> {
+        self.changes.subscribe()
+    }
+
     fn store(&self) -> &Store {
         &self.store
     }
@@ -291,29 +299,6 @@ impl Backend for FakeBackend {
             paused: false,
             paused_until: None,
             speed_limit_bps: Some(1_048_576),
-            speed_history: v1::SpeedHistory {
-                interval_ms: 5000,
-                servers: vec![
-                    v1::SpeedServer {
-                        id: "main".to_owned(),
-                        display_name: "Main".to_owned(),
-                    },
-                    v1::SpeedServer {
-                        id: "backup".to_owned(),
-                        display_name: "Backup".to_owned(),
-                    },
-                ],
-                samples: vec![
-                    v1::SpeedSample {
-                        t: (NOW - 5) * 1000,
-                        bps: vec![1_000_000, 0],
-                    },
-                    v1::SpeedSample {
-                        t: NOW * 1000,
-                        bps: vec![1_200_000, 300_000],
-                    },
-                ],
-            },
             servers: vec![v1::ServerLive {
                 id: "main".to_owned(),
                 display_name: "Main".to_owned(),
@@ -365,6 +350,32 @@ impl Backend for FakeBackend {
                 storage: "Finished.Release".to_owned(),
                 completed_at: (NOW - 100) * 1000,
             }],
+        }
+    }
+
+    async fn dashboard_speed(&self) -> v1::SpeedHistory {
+        v1::SpeedHistory {
+            interval_ms: 5000,
+            servers: vec![
+                v1::SpeedServer {
+                    id: "main".to_owned(),
+                    display_name: "Main".to_owned(),
+                },
+                v1::SpeedServer {
+                    id: "backup".to_owned(),
+                    display_name: "Backup".to_owned(),
+                },
+            ],
+            samples: vec![
+                v1::SpeedSample {
+                    t: (NOW - 5) * 1000,
+                    bps: vec![1_000_000, 0],
+                },
+                v1::SpeedSample {
+                    t: NOW * 1000,
+                    bps: vec![1_200_000, 300_000],
+                },
+            ],
         }
     }
 
@@ -505,6 +516,8 @@ impl Backend for FakeBackend {
         };
         st.calls
             .push(format!("queue_delete({tag},files={delete_files})"));
+        drop(st);
+        let _ = self.changes.send(crate::backend::Change::ALL);
         removed
     }
     async fn queue_delete_files(&self, id: &NzoId, nzf_ids: &[String]) -> Vec<String> {

@@ -55,10 +55,7 @@ impl ApiBackend {
             .core
             .services()
             .and_then(|s| s.scheduler.pause_remaining())
-            .or_else(|| {
-                snap.pause_remaining
-                    .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-            });
+            .or_else(|| snap.paused_until.map(|t| (t - self.now()).max(0)));
         Header {
             paused: snap.paused,
             pause_remaining_secs,
@@ -210,6 +207,10 @@ impl Backend for ApiBackend {
         Arc::clone(&self.core.config)
     }
 
+    fn changes(&self) -> tokio::sync::broadcast::Receiver<fenzbd_api::backend::Change> {
+        self.core.changes.subscribe()
+    }
+
     fn now(&self) -> i64 {
         chrono::Utc::now().timestamp()
     }
@@ -224,6 +225,20 @@ impl Backend for ApiBackend {
             week_start: week_start.format("%Y-%m-%d").to_string(),
             month_start: month_start.format("%Y-%m-%d").to_string(),
         }
+    }
+
+    async fn dashboard_speed(&self) -> fenzbd_api::v1::SpeedHistory {
+        let cfg = self.core.config.get();
+        let columns: Vec<(String, String)> = cfg
+            .servers
+            .iter()
+            .map(|s| (s.name.clone(), s.display_name().to_owned()))
+            .collect();
+        self.core
+            .speed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .history(&columns)
     }
 
     async fn dashboard_overview(&self) -> fenzbd_api::v1::Overview {
@@ -290,16 +305,6 @@ impl Backend for ApiBackend {
             .iter()
             .map(|s| (s.name.clone(), s.bps))
             .collect();
-        let columns: Vec<(String, String)> = servers_cfg
-            .iter()
-            .map(|s| (s.id.clone(), s.display_name.clone()))
-            .collect();
-        let speed_history = self
-            .core
-            .speed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .history(&columns);
         let servers = dashboard::servers_live(
             &servers_cfg,
             &bps,
@@ -310,15 +315,14 @@ impl Backend for ApiBackend {
             std::time::Instant::now(),
         );
         let (pipeline, current_job) = dashboard::pipeline(&snap);
-        let pause_secs = self
+        // A deadline, not a countdown: the overview only changes when the pause does.
+        let paused_until = self
             .core
             .services()
-            .and_then(|s| s.scheduler.pause_remaining())
-            .or_else(|| {
-                snap.pause_remaining
-                    .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-            })
-            .filter(|s| *s > 0);
+            .and_then(|s| s.scheduler.pause_until())
+            .or(snap.paused_until)
+            .filter(|_| snap.paused)
+            .map(|t| t.saturating_mul(1000));
         Overview {
             speed_bps: snap.speed_bps,
             remaining_bytes: snap.bytes_left,
@@ -327,11 +331,8 @@ impl Backend for ApiBackend {
             today_bytes: stats.day,
             free_bytes: free,
             paused: snap.paused,
-            paused_until: pause_secs
-                .filter(|_| snap.paused)
-                .map(|s| now_ms + s * 1000),
+            paused_until,
             speed_limit_bps: Some(snap.speed_limit_abs).filter(|l| *l > 0),
-            speed_history,
             servers,
             current_job,
             pipeline,

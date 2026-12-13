@@ -1,7 +1,6 @@
 //! Public value types exchanged through [`EngineHandle`](crate::EngineHandle).
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use fenzbd_core::{JobStatus, NzoId, PostProcessing, Priority, ServerIdx};
 
@@ -293,8 +292,9 @@ pub struct QueueSnapshot {
     pub paused: bool,
     /// Post-processing paused.
     pub pp_paused: bool,
-    /// Remaining timed pause (`pause_int`), if any.
-    pub pause_remaining: Option<Duration>,
+    /// When a timed pause ends (Unix seconds), if any. A deadline rather than a countdown, so
+    /// the snapshot doesn't change while time passes.
+    pub paused_until: Option<i64>,
     /// Current speed (bytes/s).
     pub speed_bps: u64,
     /// Effective speed limit in bytes/s (`speedlimit_abs`), 0 = none.

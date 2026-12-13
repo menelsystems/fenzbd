@@ -26,9 +26,11 @@ mod queue;
 mod status;
 
 use super::{COOKIE, CSRF_HEADER, Ctx, Shared, cookie, csrf_token, ct_eq, peer_ip, session_ok};
-use crate::v1::{API_VERSION, ArticleMap, Overview, VersionInfo};
+use crate::v1::{API_VERSION, ArticleMap, Overview, SpeedHistory, VersionInfo};
 
 /// Where the native API is mounted, below `url_base`.
+pub(crate) use events::LiveHub;
+
 pub(crate) const PREFIX: &str = "/api/v1";
 
 // ---- errors -------------------------------------------------------------------------------
@@ -145,7 +147,9 @@ fn credentials(st: &super::ApiState, ctx: &Ctx, headers: &HeaderMap) -> Result<(
         description = "The native fenzbd API. See docs/design/api.md for conventions."
     ),
     modifiers(&Security),
-    security(("api_key" = []))
+    security(("api_key" = [])),
+    // Event payloads of `GET /events`, which no operation references directly.
+    components(schemas(events::Progress, events::JobProgress))
 )]
 struct ApiDoc;
 
@@ -170,6 +174,7 @@ fn open_routes() -> OpenApiRouter<Shared> {
 fn authed_routes() -> OpenApiRouter<Shared> {
     OpenApiRouter::new()
         .routes(routes!(overview))
+        .routes(routes!(speed))
         .routes(routes!(events::events))
         .nest(
             "/status",
@@ -302,11 +307,18 @@ async fn version(State(st): State<Shared>) -> Json<VersionInfo> {
     })
 }
 
-/// Everything the dashboard shows.
+/// Everything the dashboard shows, except the speed history.
 #[utoipa::path(get, path = "/overview", tag = "dashboard",
     responses((status = 200, body = Overview)))]
 async fn overview(State(st): State<Shared>) -> Json<Overview> {
     Json(st.backend.dashboard_overview().await)
+}
+
+/// Per-server throughput of the last ten minutes.
+#[utoipa::path(get, path = "/speed", tag = "dashboard",
+    responses((status = 200, body = SpeedHistory)))]
+async fn speed(State(st): State<Shared>) -> Json<SpeedHistory> {
+    Json(st.backend.dashboard_speed().await)
 }
 
 /// Article map of a queued job.
