@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import type { ComponentType, FormEvent, ReactNode } from "react";
 import { FieldInput } from "./FieldInput";
-import { NAME, buildPatch, displayParts, forItem, groupAt, lockedBy, toPatchValue } from "./settings-model";
+import { NAME, displayParts, forItem, groupAt, lockedBy, toPatchValue } from "./settings-model";
 import type { Collection, Tree } from "./settings-model";
 import { useUpdateSettings } from "~/api/mutations";
 import type { SettingsField, SettingsGroup, SettingsView } from "~/api/types";
@@ -90,18 +90,15 @@ function ItemDialog({ collection, title, fields, view, name, existing, onClose, 
     if (itemName === "" || taken) {
       return;
     }
-    const values: Record<string, unknown> = {};
+    // Nested by hand: item names may contain dots (`news.example.com`).
+    const item: Tree = {};
     for (const field of fields) {
       const key = field.path.split(".").at(-1) ?? "";
       if (key in edits) {
-        values[`${collection}.${itemName}.${key}`] = toPatchValue(field, edits[key]);
+        item[key] = toPatchValue(field, edits[key]);
       }
     }
-    const patch = buildPatch(values);
-    if (name === null && Object.keys(values).length === 0) {
-      patch[collection] = { [itemName]: {} };
-    }
-    update.mutate(patch, { onSuccess: onClose });
+    update.mutate({ [collection]: { [itemName]: item } }, { onSuccess: onClose });
   };
   const shownValues: Tree = { ...current, ...edits };
   return (
