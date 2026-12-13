@@ -11,7 +11,7 @@
 //! use fenzbd_unrar::{Archive, OpenOptions};
 //! let mut arc = Archive::open("movie.part01.rar".as_ref(), OpenOptions::default())?;
 //! while let Some(entry) = arc.next_entry()? {
-//!     if entry.is_dir || entry.is_link {
+//!     if entry.is_dir || entry.link.is_some() {
 //!         arc.skip()?;
 //!     } else {
 //!         let mut out = Vec::new();
@@ -36,7 +36,7 @@ use std::ffi::{c_int, c_uint};
 use std::io::{self, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::ptr::{self, addr_of};
+use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
@@ -116,6 +116,32 @@ pub struct ArchiveFlags {
     pub encrypted_headers: bool,
 }
 
+/// What a link entry refers to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LinkKind {
+    /// Unix or Windows symbolic link.
+    Symlink,
+    /// Windows junction.
+    Junction,
+    /// Hard link to an earlier entry.
+    HardLink,
+    /// Copy of an earlier entry, stored once (`rar -oi`): a real file for the user.
+    FileCopy,
+    /// A redirection type this wrapper does not know.
+    Other(u32),
+}
+
+/// A link entry: its kind and target as stored (for hard links and file copies, the name of an
+/// earlier entry in the archive).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// Kind of link.
+    pub kind: LinkKind,
+    /// Target as stored in the archive.
+    pub target: String,
+}
+
 /// One archive entry, as returned by [`Archive::next_entry`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -125,8 +151,8 @@ pub struct Entry {
     pub size: u64,
     /// A directory entry.
     pub is_dir: bool,
-    /// A symbolic link, hard link, junction or file copy reference.
-    pub is_link: bool,
+    /// Set for symbolic links, junctions, hard links and file copies (no data of their own).
+    pub link: Option<Link>,
     /// The entry's data is encrypted.
     pub is_encrypted: bool,
     /// Modification time, when stored.
@@ -135,8 +161,15 @@ pub struct Entry {
     pub volume: PathBuf,
 }
 
-/// State shared with the C callback. Boxed so its address is stable.
+/// State shared with the C callback. Heap-allocated and reached only through the raw pointer
+/// held by [`Archive`], so the callback's pointer is never invalidated by a Rust borrow.
 struct State<'a> {
+    /// Bytes still expected for the entry being read. On Windows unrar also tests the NTFS
+    /// streams that follow a file within the same call and reports their data too; anything
+    /// beyond the entry's own size is dropped.
+    remaining: u64,
+    /// A panic caught in the callback, resumed once control is back in Rust.
+    panic: Option<Box<dyn std::any::Any + Send>>,
     password: Option<Vec<WChar>>,
     password_asks: u32,
     on_volume: Option<&'a mut dyn FnMut(&Path)>,
@@ -183,8 +216,15 @@ static LIBRARY: Mutex<()> = Mutex::new(());
 /// An open archive (or volume set), read entry by entry.
 pub struct Archive<'a> {
     handle: ffi::Handle,
-    state: Box<State<'a>>,
+    /// From `Box::into_raw`; freed in Drop after the handle is closed.
+    state: NonNull<State<'a>>,
     flags: ArchiveFlags,
+    /// Uncompressed size of the entry returned by the last `next_entry`.
+    current_size: u64,
+    /// Wide-char buffers for long entry names, archive names and link targets.
+    file_name: Vec<WChar>,
+    arc_name: Vec<WChar>,
+    redir_name: Vec<WChar>,
     // Declared last: released only after Drop has closed the handle.
     _lock: MutexGuard<'static, ()>,
 }
@@ -208,7 +248,9 @@ impl<'a> Archive<'a> {
         let lock = LIBRARY
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut state = Box::new(State {
+        let state = NonNull::from(Box::leak(Box::new(State {
+            remaining: 0,
+            panic: None,
             password: opts.password.map(to_wide_str),
             password_asks: 0,
             on_volume: opts.on_volume,
@@ -217,14 +259,14 @@ impl<'a> Archive<'a> {
             write_error: None,
             missing_volume: None,
             cancelled: false,
-        });
+        })));
         let mut name = to_wide_path(path);
         // SAFETY: an all-zero RAROpenArchiveDataEx is valid (null pointers, zero counts).
         let mut data: ffi::RAROpenArchiveDataEx = unsafe { std::mem::zeroed() };
         data.ArcNameW = name.as_mut_ptr();
         data.OpenMode = ffi::RAR_OM_EXTRACT;
         data.Callback = Some(callback);
-        data.UserData = ptr::from_mut::<State<'a>>(&mut state).cast::<()>() as LParam;
+        data.UserData = state.as_ptr().cast::<()>() as LParam;
         // SAFETY: `data` and `name` outlive the call; UserData points at the boxed state,
         // which outlives the handle (closed in Drop before the box is freed).
         let handle = unsafe { ffi::RAROpenArchiveEx(&raw mut data) };
@@ -234,6 +276,11 @@ impl<'a> Archive<'a> {
                 // SAFETY: a non-null handle from RAROpenArchiveEx, closed once.
                 unsafe { ffi::RARCloseArchive(handle) };
             }
+            // SAFETY: from Box::leak above; unrar no longer holds the pointer.
+            let mut state = unsafe { Box::from_raw(state.as_ptr()) };
+            if let Some(p) = state.panic.take() {
+                std::panic::resume_unwind(p);
+            }
             let code = c_int::try_from(result).unwrap_or(ffi::ERAR_UNKNOWN);
             return Err(state.take_error(if code == 0 { ffi::ERAR_EOPEN } else { code }));
         }
@@ -242,6 +289,10 @@ impl<'a> Archive<'a> {
             _lock: lock,
             handle,
             state,
+            current_size: 0,
+            file_name: vec![0; ffi::MAXPATHSIZE],
+            arc_name: vec![0; ffi::MAXPATHSIZE],
+            redir_name: vec![0; ffi::MAXPATHSIZE],
             flags: ArchiveFlags {
                 volume: f & ffi::ROADF_VOLUME != 0,
                 first_volume: f & ffi::ROADF_FIRSTVOLUME != 0,
@@ -256,6 +307,19 @@ impl<'a> Archive<'a> {
         self.flags
     }
 
+    fn state(&mut self) -> &mut State<'a> {
+        // SAFETY: valid until Drop; unrar only uses it during calls made through `&mut self`,
+        // and this borrow never spans one of those calls.
+        unsafe { self.state.as_mut() }
+    }
+
+    /// Re-raise a panic caught in the callback during the last FFI call.
+    fn resume_panic(&mut self) {
+        if let Some(p) = self.state().panic.take() {
+            std::panic::resume_unwind(p);
+        }
+    }
+
     /// Read the next entry header; `None` at the end of the archive (or set).
     ///
     /// After `Some`, call exactly one of [`read_to`](Self::read_to) or [`skip`](Self::skip).
@@ -264,31 +328,55 @@ impl<'a> Archive<'a> {
     /// Damage, a missing volume, or a wrong password for encrypted headers.
     pub fn next_entry(&mut self) -> Result<Option<Entry>, Error> {
         let mut h: Box<ffi::RARHeaderDataEx> = boxed_zeroed();
-        // SAFETY: valid handle; `h` is a writable header struct.
+        // The fixed 1024-char fields truncate; these buffers take names up to MAXPATHSIZE.
+        let cap = c_uint::try_from(ffi::MAXPATHSIZE).unwrap_or(c_uint::MAX);
+        for b in [
+            &mut self.file_name,
+            &mut self.arc_name,
+            &mut self.redir_name,
+        ] {
+            b[0] = 0;
+        }
+        h.FileNameEx = self.file_name.as_mut_ptr();
+        h.FileNameExSize = cap;
+        h.ArcNameEx = self.arc_name.as_mut_ptr();
+        h.ArcNameExSize = cap;
+        h.RedirName = self.redir_name.as_mut_ptr();
+        h.RedirNameSize = cap;
+        // SAFETY: valid handle; `h` is a writable header struct whose name pointers reference
+        // buffers of `cap` wide chars owned by `self`.
         let code = unsafe { ffi::RARReadHeaderEx(self.handle, &raw mut *h) };
+        self.resume_panic();
         match code {
             ffi::ERAR_SUCCESS => {}
             ffi::ERAR_END_ARCHIVE => return Ok(None),
-            c => return Err(self.state.take_error(c)),
+            c => return Err(self.state().take_error(c)),
         }
-        // SAFETY: fields are copied out of the packed struct by value (read_unaligned).
-        let (name_w, arc_w) = unsafe {
-            (
-                ptr::read_unaligned(addr_of!(h.FileNameW)),
-                ptr::read_unaligned(addr_of!(h.ArcNameW)),
-            )
-        };
         let flags = h.Flags;
         let size = (u64::from(h.UnpSizeHigh) << 32) | u64::from(h.UnpSize);
         let mtime = (u64::from(h.MtimeHigh) << 32) | u64::from(h.MtimeLow);
+        let link = match h.RedirType {
+            0 => None,
+            t => Some(Link {
+                kind: match t {
+                    ffi::FSREDIR_UNIXSYMLINK | ffi::FSREDIR_WINSYMLINK => LinkKind::Symlink,
+                    ffi::FSREDIR_JUNCTION => LinkKind::Junction,
+                    ffi::FSREDIR_HARDLINK => LinkKind::HardLink,
+                    ffi::FSREDIR_FILECOPY => LinkKind::FileCopy,
+                    other => LinkKind::Other(other),
+                },
+                target: from_wide(&self.redir_name),
+            }),
+        };
+        self.current_size = size;
         Ok(Some(Entry {
-            name: from_wide(&name_w),
+            name: from_wide(&self.file_name),
             size,
             is_dir: flags & ffi::RHDF_DIRECTORY != 0,
-            is_link: h.RedirType != 0,
+            link,
             is_encrypted: flags & ffi::RHDF_ENCRYPTED != 0,
             modified: filetime(mtime),
-            volume: PathBuf::from(from_wide(&arc_w)),
+            volume: PathBuf::from(from_wide(&self.arc_name)),
         }))
     }
 
@@ -301,20 +389,25 @@ impl<'a> Archive<'a> {
         // Erase the borrow's lifetime: the pointer is only used during the call below and
         // cleared before returning.
         let sink: *mut (dyn Write + '_) = out;
+        let size = self.current_size;
+        let st = self.state();
         // SAFETY: only the trait-object lifetime changes; see above.
-        self.state.sink = Some(unsafe {
+        st.sink = Some(unsafe {
             std::mem::transmute::<*mut (dyn Write + '_), *mut (dyn Write + 'static)>(sink)
         });
-        self.state.password_asks = 0;
+        st.remaining = size;
+        st.password_asks = 0;
         // SAFETY: valid handle; null destinations are allowed in test mode.
         let code = unsafe {
             ffi::RARProcessFileW(self.handle, ffi::RAR_TEST, ptr::null_mut(), ptr::null_mut())
         };
-        self.state.sink = None;
-        if code == ffi::ERAR_SUCCESS && self.state.write_error.is_none() && !self.state.cancelled {
+        self.state().sink = None;
+        self.resume_panic();
+        let st = self.state();
+        if code == ffi::ERAR_SUCCESS && st.write_error.is_none() && !st.cancelled {
             return Ok(());
         }
-        Err(self.state.take_error(code))
+        Err(st.take_error(code))
     }
 
     /// Skip the current entry.
@@ -326,18 +419,24 @@ impl<'a> Archive<'a> {
         let code = unsafe {
             ffi::RARProcessFileW(self.handle, ffi::RAR_SKIP, ptr::null_mut(), ptr::null_mut())
         };
-        if code == ffi::ERAR_SUCCESS && !self.state.cancelled {
+        self.resume_panic();
+        let st = self.state();
+        if code == ffi::ERAR_SUCCESS && !st.cancelled {
             Ok(())
         } else {
-            Err(self.state.take_error(code))
+            Err(st.take_error(code))
         }
     }
 }
 
 impl Drop for Archive<'_> {
     fn drop(&mut self) {
-        // SAFETY: the handle came from RAROpenArchiveEx and is closed exactly once.
-        unsafe { ffi::RARCloseArchive(self.handle) };
+        // SAFETY: the handle came from RAROpenArchiveEx and is closed exactly once; after that
+        // unrar no longer holds the state pointer, which came from Box::leak.
+        unsafe {
+            ffi::RARCloseArchive(self.handle);
+            drop(Box::from_raw(self.state.as_ptr()));
+        }
     }
 }
 
@@ -348,13 +447,20 @@ pub fn dll_version() -> i32 {
 }
 
 extern "system" fn callback(msg: c_uint, user: LParam, p1: LParam, p2: LParam) -> c_int {
-    // A panic must not unwind into C++.
-    catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: `user` is the boxed State registered in `open`, alive while the handle is.
-        let state = unsafe { &mut *(user as *mut State<'_>) };
-        handle(state, msg, p1, p2)
-    }))
-    .unwrap_or(-1)
+    // SAFETY: `user` is the State registered in `open`, alive while the handle is, and no Rust
+    // reference to it is live while unrar runs.
+    let state = unsafe { &mut *(user as *mut State<'_>) };
+    if state.panic.is_some() {
+        return -1;
+    }
+    // A panic must not unwind into C++: keep it and re-raise it once back in Rust.
+    match catch_unwind(AssertUnwindSafe(|| handle(state, msg, p1, p2))) {
+        Ok(v) => v,
+        Err(p) => {
+            state.panic = Some(p);
+            -1
+        }
+    }
 }
 
 fn handle(state: &mut State<'_>, msg: c_uint, p1: LParam, p2: LParam) -> c_int {
@@ -366,8 +472,14 @@ fn handle(state: &mut State<'_>, msg: c_uint, p1: LParam, p2: LParam) -> c_int {
             }
             let Some(sink) = state.sink else { return 1 };
             let len = usize::try_from(p2).unwrap_or(0);
-            // SAFETY: unrar passes `len` readable bytes at `p1` for the duration of the call.
-            let data = unsafe { std::slice::from_raw_parts(p1 as *const u8, len) };
+            // Data past the entry's size belongs to NTFS streams tested in the same call.
+            let take = len.min(usize::try_from(state.remaining).unwrap_or(usize::MAX));
+            state.remaining -= take as u64;
+            if take == 0 {
+                return 1;
+            }
+            // SAFETY: unrar passes `len` (>= take) readable bytes at `p1` during the call.
+            let data = unsafe { std::slice::from_raw_parts(p1 as *const u8, take) };
             // SAFETY: `sink` is set only while `read_to` holds the `&mut dyn Write`.
             match unsafe { (*sink).write_all(data) } {
                 Ok(()) => 1,

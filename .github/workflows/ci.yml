@@ -95,7 +95,7 @@ jobs:
           name: web-dist
           path: web/dist/client
       # RAR goes through the UnRAR library compiled into the binary; nothing is installed.
-      - run: cargo test --workspace
+      - run: cargo test --workspace --no-fail-fast
 
   docs:
     name: docs

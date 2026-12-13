@@ -335,3 +335,42 @@ fn every_file_reports_progress() {
     want.sort();
     assert_eq!(got, want);
 }
+
+// ------------------------------------------------------------------------------- links
+
+#[test]
+fn file_copies_become_real_files() {
+    let t = tempfile::tempdir().unwrap();
+    let data = blob(3_000, 5);
+    let p = rar::write_with_copies(
+        t.path(),
+        "dupes",
+        &[("CD1/sample.mkv", &data)],
+        &[("CD2/sample.mkv", "CD1/sample.mkv")],
+    )
+    .unwrap();
+    let dest = t.path().join("out");
+    let rep = extract(&ArchiveSet::single(ArchiveKind::Rar, &p), &dest, &opts()).unwrap();
+    assert_eq!(fs::read(dest.join("CD1/sample.mkv")).unwrap(), data);
+    assert_eq!(fs::read(dest.join("CD2/sample.mkv")).unwrap(), data);
+    assert_eq!(rep.files.len(), 2);
+}
+
+#[test]
+fn file_copy_cannot_reach_outside_the_stage() {
+    let t = tempfile::tempdir().unwrap();
+    let p = rar::write_with_copies(
+        t.path(),
+        "sneaky",
+        &[("a.txt", b"a")],
+        &[("b.txt", "../../etc/passwd")],
+    )
+    .unwrap();
+    let err = extract(
+        &ArchiveSet::single(ArchiveKind::Rar, &p),
+        &t.path().join("out"),
+        &opts(),
+    )
+    .unwrap_err();
+    assert!(matches!(err, ExtractError::PathTraversal { .. }), "{err:?}");
+}

@@ -48,6 +48,15 @@ pub(crate) const RAR_TEST: c_int = 1;
 pub(crate) const RAR_VOL_ASK: LParam = 0;
 pub(crate) const RAR_VOL_NOTIFY: LParam = 1;
 
+pub(crate) const FSREDIR_UNIXSYMLINK: c_uint = 1;
+pub(crate) const FSREDIR_WINSYMLINK: c_uint = 2;
+pub(crate) const FSREDIR_JUNCTION: c_uint = 3;
+pub(crate) const FSREDIR_HARDLINK: c_uint = 4;
+pub(crate) const FSREDIR_FILECOPY: c_uint = 5;
+
+/// `MAXPATHSIZE` in rardefs.hpp: the longest name unrar handles, in wide chars.
+pub(crate) const MAXPATHSIZE: usize = 0x10000;
+
 pub(crate) const RHDF_SPLITBEFORE: c_uint = 0x01;
 pub(crate) const RHDF_SPLITAFTER: c_uint = 0x02;
 pub(crate) const RHDF_ENCRYPTED: c_uint = 0x04;
@@ -129,7 +138,9 @@ pub(crate) struct RAROpenArchiveDataEx {
     pub Reserved: [c_uint; 20],
 }
 
-unsafe extern "system" {
+// `-unwind`: these entry points catch only unrar's own exception type, so anything else
+// (e.g. std::bad_alloc) may propagate; with this ABI that aborts cleanly instead of being UB.
+unsafe extern "system-unwind" {
     pub(crate) fn RAROpenArchiveEx(data: *mut RAROpenArchiveDataEx) -> Handle;
     pub(crate) fn RARCloseArchive(h: Handle) -> c_int;
     pub(crate) fn RARReadHeaderEx(h: Handle, header: *mut RARHeaderDataEx) -> c_int;

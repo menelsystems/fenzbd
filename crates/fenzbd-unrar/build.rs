@@ -86,7 +86,33 @@ fn main() {
             .define("_LARGEFILE_SOURCE", None)
             .flag_if_supported("-fexceptions");
     }
+    let compiler = b.get_compiler();
     b.compile("unrar");
+
+    // On x86 macOS, unrar's CPU detection (`__builtin_cpu_supports`) needs `___cpu_model` from
+    // clang's compiler-rt, which rustc's `-nodefaultlibs` link leaves out. Link it explicitly
+    // (unbundled, so only the objects that are needed are pulled in).
+    let apple = std::env::var("CARGO_CFG_TARGET_VENDOR").as_deref() == Ok("apple");
+    let x86 = matches!(
+        std::env::var("CARGO_CFG_TARGET_ARCH").as_deref(),
+        Ok("x86_64" | "x86")
+    );
+    if apple && x86 {
+        let out = std::process::Command::new(compiler.path())
+            .arg("-print-resource-dir")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .unwrap_or_default();
+        let dir = Path::new(&out).join("lib").join("darwin");
+        if dir.join("libclang_rt.osx.a").is_file() {
+            println!("cargo:rustc-link-search=native={}", dir.display());
+            println!("cargo:rustc-link-lib=static:-bundle=clang_rt.osx");
+        } else {
+            println!("cargo:warning=libclang_rt.osx.a not found under {out:?}; linking may fail");
+        }
+    }
 
     if windows {
         for lib in [

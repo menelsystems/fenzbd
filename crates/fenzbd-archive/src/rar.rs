@@ -9,7 +9,7 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
-use fenzbd_unrar::{Archive, Error as RarError, OpenOptions};
+use fenzbd_unrar::{Archive, Error as RarError, LinkKind, OpenOptions};
 
 use crate::detect::ArchiveSet;
 use crate::error::ExtractError;
@@ -26,6 +26,15 @@ pub(crate) struct RarRun {
 /// File name of a path (either separator).
 fn base_name(s: &str) -> &str {
     s.rsplit(['/', '\\']).next().unwrap_or(s)
+}
+
+fn emit_file(opts: &ExtractOptions, stage: &Path, target: &Path) {
+    opts.emit(&Progress::File {
+        path: target
+            .strip_prefix(stage)
+            .map(Path::to_path_buf)
+            .unwrap_or_default(),
+    });
 }
 
 /// Map an unrar error for `entry` (empty when no entry was being processed).
@@ -116,9 +125,35 @@ pub(crate) fn extract_rar(
                 arc.skip().map_err(|e| map_err(e, &entry.name))?;
                 continue;
             }
-            if entry.is_link {
-                tracing::warn!(entry = %entry.name, "skipping link in RAR archive");
-                arc.skip().map_err(|e| map_err(e, &entry.name))?;
+            if let Some(link) = &entry.link {
+                match link.kind {
+                    // A real file stored once (`-oi`) or a hard link: materialise it as a copy
+                    // of the earlier entry, which is already in the stage.
+                    LinkKind::FileCopy | LinkKind::HardLink => {
+                        let Some(source) = safe_join(stage, &link.target) else {
+                            return Err(ExtractError::PathTraversal {
+                                entry: link.target.clone(),
+                            });
+                        };
+                        if !source.is_file() {
+                            return Err(ExtractError::Corrupt(format!(
+                                "{} refers to {}, which was not extracted",
+                                entry.name, link.target
+                            )));
+                        }
+                        if let Some(parent) = target.parent() {
+                            fs::create_dir_all(parent)?;
+                        }
+                        fs::copy(&source, &target)?;
+                        arc.skip().map_err(|e| map_err(e, &entry.name))?;
+                        emit_file(opts, stage, &target);
+                    }
+                    // Links could point anywhere; never create them.
+                    _ => {
+                        tracing::warn!(entry = %entry.name, "skipping link in RAR archive");
+                        arc.skip().map_err(|e| map_err(e, &entry.name))?;
+                    }
+                }
                 continue;
             }
             if let Some(parent) = target.parent() {
@@ -134,12 +169,7 @@ pub(crate) fn extract_rar(
                 let _ = file.set_modified(t);
             }
             drop(file);
-            opts.emit(&Progress::File {
-                path: target
-                    .strip_prefix(stage)
-                    .map(Path::to_path_buf)
-                    .unwrap_or_default(),
-            });
+            emit_file(opts, stage, &target);
         }
         Ok(())
     })();

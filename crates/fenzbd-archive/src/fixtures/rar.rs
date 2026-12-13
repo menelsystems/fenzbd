@@ -379,6 +379,58 @@ pub fn write_encrypted(
     Ok(p)
 }
 
+const FHEXTRA_REDIR: u64 = 0x05;
+const REDIR_FILECOPY: u64 = 5;
+
+/// Write a single-volume stored RAR5 archive `name.rar` containing `files`, followed by
+/// file-copy entries (`rar -oi`): each `(name, source)` stores no data and refers to the
+/// earlier entry `source`.
+pub fn write_with_copies(
+    dir: &Path,
+    name: &str,
+    files: &[(&str, &[u8])],
+    copies: &[(&str, &str)],
+) -> io::Result<PathBuf> {
+    let mut out = build_stored(files, &StoredOptions::default())?
+        .pop()
+        .ok_or_else(|| io::Error::other("no volume"))?;
+    let end = end_header(false);
+    out.truncate(out.len() - end.len());
+    for (copy, source) in copies {
+        let size = files
+            .iter()
+            .find(|(n, _)| n == source)
+            .map_or(0, |(_, d)| d.len() as u64);
+        let mut rec = Vec::new();
+        put_vint(&mut rec, FHEXTRA_REDIR);
+        put_vint(&mut rec, REDIR_FILECOPY);
+        put_vint(&mut rec, 0); // flags
+        put_vint(&mut rec, source.len() as u64);
+        rec.extend_from_slice(source.as_bytes());
+        let mut extra = Vec::new();
+        put_vint(&mut extra, rec.len() as u64);
+        extra.extend(rec);
+
+        let mut body = Vec::new();
+        put_vint(&mut body, HEAD_FILE);
+        put_vint(&mut body, HFLAG_EXTRA);
+        put_vint(&mut body, extra.len() as u64);
+        put_vint(&mut body, 0); // file flags: no CRC (no data of its own)
+        put_vint(&mut body, size);
+        put_vint(&mut body, 0o100_644);
+        put_vint(&mut body, 0); // store
+        put_vint(&mut body, 1); // unix
+        put_vint(&mut body, copy.len() as u64);
+        body.extend_from_slice(copy.as_bytes());
+        body.extend(extra);
+        out.extend(block(&body));
+    }
+    out.extend(end);
+    let p = dir.join(format!("{name}.rar"));
+    fs::write(&p, out)?;
+    Ok(p)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
