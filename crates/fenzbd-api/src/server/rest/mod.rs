@@ -223,41 +223,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
         .into_openapi();
     doc.info.version = API_VERSION.to_string();
     document_responses(&mut doc);
-    portable_defaults(doc)
-}
-
-/// Default folders use the platform's separator; the document shows one form everywhere.
-fn portable_defaults(doc: utoipa::openapi::OpenApi) -> utoipa::openapi::OpenApi {
-    /// Every string in a default value, also inside objects (a section's default).
-    fn slashes(v: &mut serde_json::Value) {
-        match v {
-            serde_json::Value::String(s) => *s = s.replace('\\', "/"),
-            serde_json::Value::Object(m) => m.values_mut().for_each(slashes),
-            serde_json::Value::Array(a) => a.iter_mut().for_each(slashes),
-            _ => {}
-        }
-    }
-    fn walk(v: &mut serde_json::Value) {
-        match v {
-            serde_json::Value::Object(m) => {
-                for (k, child) in m.iter_mut() {
-                    if k == "default" {
-                        slashes(child);
-                    } else {
-                        walk(child);
-                    }
-                }
-            }
-            serde_json::Value::Array(a) => a.iter_mut().for_each(walk),
-            _ => {}
-        }
-    }
-    // Through JSON on every platform, so the document is built the same way everywhere.
-    let Ok(mut v) = serde_json::to_value(&doc) else {
-        return doc;
-    };
-    walk(&mut v);
-    serde_json::from_value(v).unwrap_or(doc)
+    doc
 }
 
 /// Adds the 401/403 every authenticated operation can return, and a description to every
