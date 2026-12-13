@@ -2531,7 +2531,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Allowed values for `choice` and `multi_choice`."
+            "description": "Allowed values for `choice` and `multi_choice`; the keys of a `map`."
           },
           "minimum": {
             "type": [
@@ -4066,7 +4066,7 @@
           },
           "events": {
             "type": "object",
-            "description": "Events\n\nPriority per event, -2 to 2. Events left out aren't sent.",
+            "description": "Events\n\nPriority per event. Events left out are off.",
             "default": {
               "complete": 0,
               "failed": 1,
@@ -4183,7 +4183,7 @@
           },
           "events": {
             "type": "object",
-            "description": "Events\n\nPriority per event, -2 to 2. Events left out aren't sent.",
+            "description": "Events\n\nPriority per event. Events left out are off.",
             "default": {
               "download": -2,
               "pause_resume": -2,

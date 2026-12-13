@@ -49,7 +49,7 @@ pub struct Field {
     /// `bytes`, `bps`, `secs`, `mins`, `days` or `percent`, from the name.
     #[schema(required = true)]
     pub unit: Option<String>,
-    /// Allowed values for `choice` and `multi_choice`.
+    /// Allowed values for `choice` and `multi_choice`; the keys of a `map`.
     pub choices: Vec<String>,
     #[schema(required = true)]
     pub minimum: Option<f64>,
@@ -241,6 +241,12 @@ fn field(
             FieldKind::MultiChoice
         }
     } else if t.contains(&"object") {
+        // Per-event maps: the events are the keys.
+        choices = super::model::NotifyEvent::ALL
+            .iter()
+            .filter_map(|e| serde_json::to_value(e).ok())
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
         FieldKind::Map
     } else {
         FieldKind::Text

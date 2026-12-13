@@ -1,7 +1,5 @@
 import { Link, Outlet } from "@tanstack/react-router";
-import { CONFIG_SECTIONS, CONFIG_SECTION_IDS } from "./registry";
-
-const SECTIONS = CONFIG_SECTION_IDS.map((id) => ({ id, label: CONFIG_SECTIONS[id].label }));
+import { PAGES } from "~/components/settings/settings-model";
 
 export function ConfigLayout() {
   return (
@@ -11,16 +9,16 @@ export function ConfigLayout() {
         className="flex shrink-0 flex-row flex-wrap gap-1 text-body md:sticky md:top-4 md:w-44 md:flex-col"
       >
         <h1 className="heading m-0 mb-2 w-full px-3">Config</h1>
-        {SECTIONS.map((section) => (
+        {PAGES.map((page) => (
           <Link
-            key={section.id}
+            key={page.id}
             to="/config/$section"
-            params={{ section: section.id }}
+            params={{ section: page.id }}
             data-cuelume-tap=""
             className="rounded-md px-3 py-2 text-muted hover:text-fg"
             activeProps={{ className: "bg-raised text-fg", "aria-current": "page" }}
           >
-            {section.label}
+            {page.label}
           </Link>
         ))}
       </nav>

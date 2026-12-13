@@ -397,3 +397,21 @@ export function useRegenerateApiKey() {
     },
   });
 }
+
+/**
+ * Changes settings with a JSON merge patch: only what is in `patch` changes; `null` removes an
+ * item or resets a field. The response is the new settings.
+ */
+export function useUpdateSettings() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (patch: Record<string, unknown>) =>
+      unwrap(await api().PATCH("/api/v1/settings", { body: patch as never })),
+    onSuccess: (view) => {
+      client.setQueryData(keys.settings(), view);
+      // Servers and categories feed other screens.
+      void client.invalidateQueries({ queryKey: keys.overview() });
+      void client.invalidateQueries({ queryKey: keys.cats() });
+    },
+  });
+}

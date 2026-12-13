@@ -1,16 +1,24 @@
 import { HttpResponse, http } from "msw";
 import { CONFIG, articleMap, historyEntries, jobFiles, overview, queueJobs, queuePage, speedHistory } from "./fixtures";
-import type { HistoryEntry, QueueJob } from "~/api/types";
+import { SETTINGS_FIELDS, mergePatch, settingsValues, settingsView } from "./fixtures/settings";
+import type { HistoryEntry, QueueJob, Settings } from "~/api/types";
 
-type MockState = { paused: boolean; jobs: QueueJob[]; history: HistoryEntry[]; calls: string[] };
+type MockState = {
+  paused: boolean;
+  jobs: QueueJob[];
+  history: HistoryEntry[];
+  calls: string[];
+  settings: Settings;
+};
 
-export const state: MockState = { paused: false, jobs: [], history: [], calls: [] };
+export const state: MockState = { paused: false, jobs: [], history: [], calls: [], settings: settingsValues() };
 
 export function resetMockState(): void {
   state.paused = false;
   state.jobs = queueJobs();
   state.history = historyEntries(Date.now());
   state.calls = [];
+  state.settings = settingsValues();
 }
 
 resetMockState();
@@ -127,6 +135,14 @@ export const handlers = [
   http.get("*/api/v1/version", () => HttpResponse.json({ version: "0.1.0", api_version: 1 })),
   http.get("*/api/v1/overview", () => HttpResponse.json(overview(Date.now(), state.paused))),
   http.get("*/api/v1/speed", () => HttpResponse.json(speedHistory(Date.now()))),
+  http.get("*/api/v1/settings", () => HttpResponse.json(settingsView(state.settings))),
+  http.get("*/api/v1/settings/fields", () => HttpResponse.json(SETTINGS_FIELDS)),
+  http.patch("*/api/v1/settings", async ({ request }) => {
+    const patch: unknown = await request.json();
+    state.calls.push(`settings ${JSON.stringify(patch)}`);
+    state.settings = mergePatch(state.settings, patch) as Settings;
+    return HttpResponse.json(settingsView(state.settings));
+  }),
   http.post("*/api/v1/status/pause", () => {
     state.paused = true;
     state.calls.push("pause");

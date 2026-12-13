@@ -738,7 +738,7 @@ pub struct Prowl {
     pub categories: Vec<String>,
     /// Events
     ///
-    /// Priority per event, -2 to 2. Events left out aren't sent.
+    /// Priority per event. Events left out are off.
     pub events: BTreeMap<NotifyEvent, i8>,
 }
 
@@ -762,7 +762,7 @@ pub struct Pushover {
     pub categories: Vec<String>,
     /// Events
     ///
-    /// Priority per event, -2 to 2. Events left out aren't sent.
+    /// Priority per event. Events left out are off.
     pub events: BTreeMap<NotifyEvent, i8>,
     /// Emergency expiry
     ///

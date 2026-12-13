@@ -1000,7 +1000,7 @@ export interface components {
             kind: components["schemas"]["FieldKind"];
             /** @description `bytes`, `bps`, `secs`, `mins`, `days` or `percent`, from the name. */
             unit: string | null;
-            /** @description Allowed values for `choice` and `multi_choice`. */
+            /** @description Allowed values for `choice` and `multi_choice`; the keys of a `map`. */
             choices: string[];
             /** Format: double */
             minimum: number | null;
@@ -1964,7 +1964,7 @@ export interface components {
             /**
              * @description Events
              *
-             *     Priority per event, -2 to 2. Events left out aren't sent.
+             *     Priority per event. Events left out are off.
              * @default {
              *       "complete": 0,
              *       "failed": 1,
@@ -2053,7 +2053,7 @@ export interface components {
             /**
              * @description Events
              *
-             *     Priority per event, -2 to 2. Events left out aren't sent.
+             *     Priority per event. Events left out are off.
              * @default {
              *       "download": -2,
              *       "pause_resume": -2,

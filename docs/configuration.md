@@ -176,7 +176,7 @@ Each setting can be in `fenzbd.toml` under its path, or in the environment under
 | `enabled` | `FENZBD_NOTIFICATIONS__PROWL__ENABLED` | `false` | Enabled. |
 | `api_key` | `FENZBD_NOTIFICATIONS__PROWL__API_KEY` |  | API key. |
 | `categories` | `FENZBD_NOTIFICATIONS__PROWL__CATEGORIES` | `["*"]` | Categories. Categories notified about. `*`: all. |
-| `events` | `FENZBD_NOTIFICATIONS__PROWL__EVENTS` | `{"complete":0,"failed":1,"disk_full":1,"quota":0,"other":0}` | Events. Priority per event, -2 to 2. Events left out aren't sent. |
+| `events` | `FENZBD_NOTIFICATIONS__PROWL__EVENTS` | `{"complete":0,"failed":1,"disk_full":1,"quota":0,"other":0}` | Events. Priority per event. Events left out are off. One of `startup`, `download`, `pause_resume`, `post_processing`, `complete`, `failed`, `disk_full`, `quota`, `new_login`, `warning`, `error`, `queue_done`, `other`. |
 
 ## Pushover (`notifications.pushover`)
 
@@ -187,7 +187,7 @@ Each setting can be in `fenzbd.toml` under its path, or in the environment under
 | `user_key` | `FENZBD_NOTIFICATIONS__PUSHOVER__USER_KEY` |  | User key. |
 | `device` | `FENZBD_NOTIFICATIONS__PUSHOVER__DEVICE` |  | Device. Empty: all devices. |
 | `categories` | `FENZBD_NOTIFICATIONS__PUSHOVER__CATEGORIES` | `["*"]` | Categories. Categories notified about. `*`: all. |
-| `events` | `FENZBD_NOTIFICATIONS__PUSHOVER__EVENTS` | `{"download":-2,"pause_resume":-2,"complete":-1,"failed":-1,"disk_full":1,"quota":-1,"warning":1,"error":1,"other":-1}` | Events. Priority per event, -2 to 2. Events left out aren't sent. |
+| `events` | `FENZBD_NOTIFICATIONS__PUSHOVER__EVENTS` | `{"download":-2,"pause_resume":-2,"complete":-1,"failed":-1,"disk_full":1,"quota":-1,"warning":1,"error":1,"other":-1}` | Events. Priority per event. Events left out are off. One of `startup`, `download`, `pause_resume`, `post_processing`, `complete`, `failed`, `disk_full`, `quota`, `new_login`, `warning`, `error`, `queue_done`, `other`. |
 | `emergency_expire_secs` | `FENZBD_NOTIFICATIONS__PUSHOVER__EMERGENCY_EXPIRE_SECS` | `3600` | Emergency expiry. How long emergency (2) notifications repeat. |
 | `emergency_retry_secs` | `FENZBD_NOTIFICATIONS__PUSHOVER__EMERGENCY_RETRY_SECS` | `60` | Emergency retry. How often emergency notifications repeat. |
 
@@ -211,7 +211,7 @@ Apprise API servers and JSON webhooks.
 | `urls` | `FENZBD_NOTIFICATIONS__WEBHOOK__URLS` |  | URLs. `apprise(s)://host/token`, `json(s)://host/path` or `http(s)://…`. |
 | `categories` | `FENZBD_NOTIFICATIONS__WEBHOOK__CATEGORIES` | `["*"]` | Categories. Categories notified about. `*`: all. |
 | `events` | `FENZBD_NOTIFICATIONS__WEBHOOK__EVENTS` | `["complete","failed","quota","new_login","other"]` | Events. One of `startup`, `download`, `pause_resume`, `post_processing`, `complete`, `failed`, `disk_full`, `quota`, `new_login`, `warning`, `error`, `queue_done`, `other`. |
-| `event_urls` | `FENZBD_NOTIFICATIONS__WEBHOOK__EVENT_URLS` |  | Per-event URLs. Other URLs for some events, instead of the ones above. |
+| `event_urls` | `FENZBD_NOTIFICATIONS__WEBHOOK__EVENT_URLS` |  | Per-event URLs. Other URLs for some events, instead of the ones above. One of `startup`, `download`, `pause_resume`, `post_processing`, `complete`, `failed`, `disk_full`, `quota`, `new_login`, `warning`, `error`, `queue_done`, `other`. |
 
 ## Script (`notifications.script`)
 
