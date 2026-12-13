@@ -228,14 +228,21 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
 /// Default folders use the platform's separator; the document shows one form everywhere.
 fn portable_defaults(doc: utoipa::openapi::OpenApi) -> utoipa::openapi::OpenApi {
+    /// Every string in a default value, also inside objects (a section's default).
+    fn slashes(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::String(s) => *s = s.replace('\\', "/"),
+            serde_json::Value::Object(m) => m.values_mut().for_each(slashes),
+            serde_json::Value::Array(a) => a.iter_mut().for_each(slashes),
+            _ => {}
+        }
+    }
     fn walk(v: &mut serde_json::Value) {
         match v {
             serde_json::Value::Object(m) => {
                 for (k, child) in m.iter_mut() {
-                    if k == "default"
-                        && let serde_json::Value::String(s) = child
-                    {
-                        *s = s.replace('\\', "/");
+                    if k == "default" {
+                        slashes(child);
                     } else {
                         walk(child);
                     }
@@ -245,9 +252,7 @@ fn portable_defaults(doc: utoipa::openapi::OpenApi) -> utoipa::openapi::OpenApi 
             _ => {}
         }
     }
-    if !cfg!(windows) {
-        return doc;
-    }
+    // Through JSON on every platform, so the document is built the same way everywhere.
     let Ok(mut v) = serde_json::to_value(&doc) else {
         return doc;
     };
