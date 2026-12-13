@@ -408,3 +408,61 @@ async fn warnings_list_and_clear() {
     let r = call(&h, Req::method("DELETE", "/api/v1/warnings")).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT);
 }
+
+#[tokio::test]
+async fn events_stream_the_overview_and_need_credentials() {
+    let h = Harness::new();
+    let (status, headers, text) = h
+        .stream_until(send_as(&h, Req::get("/api/v1/events")), |t| {
+            t.contains("event: overview") && t.contains("\n\n")
+        })
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        headers["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
+    assert_eq!(headers["x-accel-buffering"], "no");
+    let data = text
+        .lines()
+        .skip_while(|l| *l != "event: overview")
+        .find_map(|l| l.strip_prefix("data: "))
+        .expect("overview data");
+    let overview: Value = serde_json::from_str(data).unwrap();
+    assert!(overview["speed_history"].is_object());
+
+    let r = h.send(Req::get("/api/v1/events")).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn events_report_queue_changes() {
+    let h = Harness::new();
+    let app = h.app.clone();
+    let key = h.fake.api_key();
+    let fired = std::sync::atomic::AtomicBool::new(false);
+    // Change the queue once the stream has sent its first overview.
+    let (_, _, text) = h
+        .stream_until(send_as(&h, Req::get("/api/v1/events")), |t| {
+            if t.contains("event: overview")
+                && !fired.swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                let mut req = axum::http::Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/api/v1/queue/{A}"))
+                    .header("host", "localhost")
+                    .header("x-api-key", key.clone())
+                    .body(axum::body::Body::empty())
+                    .unwrap();
+                req.extensions_mut().insert(axum::extract::ConnectInfo(
+                    "127.0.0.1:50000".parse::<std::net::SocketAddr>().unwrap(),
+                ));
+                tokio::spawn(tower::ServiceExt::oneshot(app.clone(), req));
+            }
+            t.contains("event: queue")
+        })
+        .await;
+    assert!(text.contains(r#"data: {"structural":true}"#), "{text}");
+}

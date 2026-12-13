@@ -10,6 +10,47 @@
     "version": "1"
   },
   "paths": {
+    "/api/v1/events": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Live updates as server-sent events (`overview`, `articles`, `queue`, `history`).",
+        "operationId": "events",
+        "responses": {
+          "200": {
+            "description": "`event: overview` with an `Overview` as data, sent on connect and on every change; `event: articles` with the `ArticleMap` of the job downloading now, when it changed; `event: queue` with `{\"structural\": bool}` when the queue changed; `event: history` with `{}` when history changed.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/history": {
       "get": {
         "tags": [

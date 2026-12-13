@@ -31,10 +31,14 @@ pub(crate) struct ApiState {
     pub(crate) backend: Arc<dyn Backend>,
     pub(crate) sessions: SessionStore,
     pub(crate) limiter: LoginLimiter,
+    /// Cancelled when the server stops, so open event streams end and shutdown isn't held up.
+    pub(crate) stop: CancellationToken,
     csrf_key: [u8; 32],
 }
 
 type Shared = Arc<ApiState>;
+
+use tokio_util::sync::CancellationToken;
 
 mod rest;
 mod ui;
@@ -45,10 +49,17 @@ pub use rest::{ErrorBody, ErrorDetail, openapi};
 /// `into_make_service_with_connect_info::<SocketAddr>()` (see [`serve`]) so the peer address
 /// is known; without it every request counts as coming from loopback.
 pub fn router(backend: Arc<dyn Backend>) -> Router {
+    router_with_stop(backend, CancellationToken::new())
+}
+
+/// Like [`router`]; cancelling `stop` ends long-lived responses (the event stream) so a
+/// graceful shutdown doesn't wait on them.
+pub fn router_with_stop(backend: Arc<dyn Backend>, stop: CancellationToken) -> Router {
     let state: Shared = Arc::new(ApiState {
         backend,
         sessions: SessionStore::default(),
         limiter: LoginLimiter::default(),
+        stop,
         csrf_key: rand::random(),
     });
     let base = normalize_base(&state.backend.config().get().misc.url_base);
@@ -90,11 +101,16 @@ pub async fn serve(
     backend: Arc<dyn Backend>,
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
+    let stop = CancellationToken::new();
+    let app = router_with_stop(backend, stop.clone());
     axum::serve(
         listener,
-        router(backend).into_make_service_with_connect_info::<SocketAddr>(),
+        app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown)
+    .with_graceful_shutdown(async move {
+        shutdown.await;
+        stop.cancel();
+    })
     .await
 }
 

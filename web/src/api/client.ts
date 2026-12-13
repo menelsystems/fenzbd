@@ -54,7 +54,7 @@ function toSearchParams(params: Params): URLSearchParams {
 }
 
 /** The api key travels in `X-Api-Key` (never in a URL); the CSRF token pairs with a session. */
-function authHeaders(): Record<string, string> {
+export function authHeaders(): Record<string, string> {
   const { apikey, csrf } = runtime();
   const headers: Record<string, string> = {};
   if (apikey) {
