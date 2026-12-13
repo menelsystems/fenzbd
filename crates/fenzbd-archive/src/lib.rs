@@ -3,9 +3,9 @@
 //! * [`detect`] groups the files of a download into [`ArchiveSet`]s (RAR, 7z, zip) and
 //!   [`SplitSet`]s (`.001` series, `.ts` series), orders their volumes and reports missing
 //!   ones. Obfuscated names are resolved by magic bytes.
-//! * [`extract`] unpacks one set. Zip and 7z are extracted in-process (including
-//!   passwords and multi-volume 7z); RAR runs the external `unrar` ([`find_unrar`]) and
-//!   parses its output into typed [`ExtractError`]s. Every extraction attempt writes to a
+//! * [`extract`] unpacks one set, all in-process: zip and 7z in Rust (including passwords
+//!   and multi-volume 7z), RAR through RARLAB's UnRAR library compiled into the binary
+//!   ([`fenzbd_unrar`]), with failures as typed [`ExtractError`]s. Every extraction attempt writes to a
 //!   hidden staging directory inside the destination and only a successful attempt is
 //!   moved into place, so failures (wrong password, CRC error, cancel) leave the
 //!   destination clean. Entries that would escape the destination are rejected.
@@ -57,7 +57,6 @@ pub use detect::{
 pub use error::ExtractError;
 pub use join::join_split_files;
 pub use options::{ExtractOptions, ExtractReport, OverwritePolicy, Progress, ProgressCallback};
-pub use rar::{UNRAR_ENV, find_unrar};
 
 /// Extract `set` into `dest` (created if missing).
 ///
@@ -76,13 +75,6 @@ pub fn extract(
     if set.volumes.is_empty() {
         return Err(ExtractError::Corrupt("archive set has no volumes".into()));
     }
-    let unrar = match set.kind {
-        ArchiveKind::Rar => Some(match &opts.unrar {
-            Some(p) => p.clone(),
-            None => find_unrar().ok_or(ExtractError::NotInstalled)?,
-        }),
-        _ => None,
-    };
     fs::create_dir_all(dest)?;
 
     let mut attempts: Vec<Option<&str>> = vec![None];
@@ -99,16 +91,16 @@ pub fn extract(
     for (i, password) in attempts.iter().enumerate() {
         opts.check_cancel()?;
         let stage = stage::new_stage(dest)?;
-        let attempt = match (&unrar, set.kind) {
-            (Some(unrar), _) => {
-                rar::extract_rar(set, stage.path(), *password, unrar, opts, &mut encrypted)
+        let attempt = match set.kind {
+            ArchiveKind::Rar => {
+                rar::extract_rar(set, stage.path(), *password, opts, &mut encrypted)
                     .map(|run| run.volumes)
             }
-            (None, ArchiveKind::Zip) => {
+            ArchiveKind::Zip => {
                 native::extract_zip(set, stage.path(), *password, opts, &mut encrypted)
                     .map(|_| set.volumes.clone())
             }
-            (None, _) => native::extract_sevenz(set, stage.path(), *password, opts, &mut encrypted)
+            _ => native::extract_sevenz(set, stage.path(), *password, opts, &mut encrypted)
                 .map(|_| set.volumes.clone()),
         };
         match attempt {
@@ -125,7 +117,7 @@ pub fn extract(
                 tracing::debug!(set = %set.name, attempt = i, "password rejected");
                 saw_wrong_password = true;
             }
-            // Old unrar versions, ZipCrypto and 7z report a wrong password as a CRC error,
+            // RAR4 (no password check value), ZipCrypto and 7z report a wrong password as a CRC error,
             // so keep trying while candidates remain, but only for archives that are (or
             // look) encrypted. Plain damage fails fast.
             Err(e @ ExtractError::CrcError { .. }) if encrypted && i + 1 < attempts.len() => {

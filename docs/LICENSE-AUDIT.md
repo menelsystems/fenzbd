@@ -182,8 +182,13 @@ for trivial format idioms such as `%dn.%ext`.
   CC0, Unlicense, BSL-1.0, CDLA-Permissive-2.0, and the bzip2-1.0.6 license of
   `libbz2-rs-sys`). Copyleft licenses are not in the allow list, so CI fails if one appears. The
   check runs in CI as the `licenses` job, required by `ci-ok`.
-- `unrar` is run as a separate process (`std::process::Command`) when it is installed. It is not
-  linked, bundled or distributed, so its license has no effect on fenzbd's.
+- Since 2026-12-12, RARLAB's UnRAR source (7.3.2) is vendored in
+  `crates/fenzbd-unrar/vendor/unrar` and statically linked into `fenzbd`. It keeps its own
+  licence (`license.txt` there): free to use, including in closed-source software, for handling
+  RAR archives, but not to re-create the RAR compression algorithm. That is not an OSI licence,
+  but it does not apply to fenzbd's own code, which stays MIT OR Apache-2.0. The crate's manifest
+  says `(MIT OR Apache-2.0) AND LicenseRef-UnRAR`; binaries ship the text as `LICENSE-UNRAR.txt`.
+  (Before that date, `unrar` was run as a separate installed program and nothing was linked.)
 - par2cmdline (GPL) was only used to produce test fixtures; its output files are data, and the
   program is not part of the build.
 

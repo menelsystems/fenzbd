@@ -30,7 +30,7 @@ jobs:
           path: web/dist/client
           retention-days: 1
 
-  # Native macOS and Windows archives: fenzbd plus unrar built from the source the Dockerfile pins.
+  # Native macOS and Windows archives. RAR support is compiled in (crates/fenzbd-unrar).
   native:
     name: build ${{ matrix.name }}
     needs: web
@@ -42,9 +42,9 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { name: macos-aarch64, os: macos-latest, target: aarch64-apple-darwin, unrar: arm64, smoke: true }
-          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin, unrar: x86_64, smoke: false }
-          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, unrar: x64, smoke: true }
+          - { name: macos-aarch64, os: macos-latest, target: aarch64-apple-darwin, smoke: true }
+          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin, smoke: false }
+          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, smoke: true }
     defaults:
       run:
         shell: bash
@@ -62,14 +62,13 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add "${{ matrix.target }}"
-      - name: Build unrar
-        run: scripts/build-unrar.sh out "${{ matrix.unrar }}"
       - name: Build fenzbd
         env:
           # Windows: link the C runtime statically, so no Visual C++ redistributable is needed.
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
         run: |
           cargo build --locked --profile dist --target "${{ matrix.target }}" -p fenzbd
+          mkdir -p out
           ext=""; [[ "$RUNNER_OS" == Windows ]] && ext=.exe
           cp "target/${{ matrix.target }}/dist/fenzbd$ext" out/
       - name: Smoke test
@@ -83,6 +82,7 @@ jobs:
           name="fenzbd-${TAG}-${{ matrix.name }}"
           mkdir -p "stage/$name" dist
           cp out/* README.md LICENSE* "stage/$name/"
+          cp crates/fenzbd-unrar/vendor/unrar/license.txt "stage/$name/LICENSE-UNRAR.txt"
           if [[ "$RUNNER_OS" == Windows ]]; then
             (cd stage && 7z a -tzip -bd "../dist/$name.zip" "$name" > /dev/null)
           else

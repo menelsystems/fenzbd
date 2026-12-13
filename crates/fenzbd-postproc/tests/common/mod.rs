@@ -167,22 +167,3 @@ pub fn ls(dir: &Path) -> Vec<String> {
 pub fn secret(s: &str) -> Secret {
     Secret::new(s)
 }
-
-/// The `unrar` binary, or `None` (test skipped) with `FENZBD_SKIP_UNRAR_TESTS=1`.
-pub fn require_unrar() -> Option<PathBuf> {
-    if let Some(p) = fenzbd_archive::find_unrar() {
-        return Some(p);
-    }
-    if std::env::var("FENZBD_SKIP_UNRAR_TESTS").as_deref() == Ok("1") {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "FENZBD_SKIP_UNRAR_TESTS=1 is not allowed when CI is set"
-        );
-        println!("NOTICE: SKIPPED, unrar not found (FENZBD_SKIP_UNRAR_TESTS=1)");
-        return None;
-    }
-    panic!(
-        "unrar is required for this test but was not found. Install it, point FENZBD_UNRAR at \
-         it, or set FENZBD_SKIP_UNRAR_TESTS=1 to skip the tests that need it."
-    );
-}

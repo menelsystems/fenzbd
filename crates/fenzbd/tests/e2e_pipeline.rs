@@ -5,21 +5,10 @@
 
 mod common;
 
-use fenzbd_testkit::{Packing, skip_unrar_tests};
+use fenzbd_testkit::Packing;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pipeline_rar() {
-    if skip_unrar_tests() {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "FENZBD_SKIP_UNRAR_TESTS must not be set in CI: the RAR pipeline has to run there"
-        );
-        #[allow(clippy::print_stdout)]
-        {
-            println!("SKIPPED pipeline_rar: FENZBD_SKIP_UNRAR_TESTS is set (needs unrar)");
-        }
-        return;
-    }
     common::full_pipeline(
         Packing::Rar {
             volume_size: Some(1_000_000),

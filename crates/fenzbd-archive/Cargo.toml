@@ -7,15 +7,21 @@ rust-version.workspace = true
 
 [dependencies]
 crc32fast.workspace = true
+fenzbd-unrar.workspace = true
 sevenz-rust2 = "0.20.2"
 tempfile.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 zip = "7.3.0"
+# fixtures only (encrypted RAR5 writer)
+aes = { version = "0.8", optional = true }
+cbc = { version = "0.1", optional = true }
+hmac = { version = "0.12", optional = true }
+sha2 = { version = "0.10", optional = true }
 
 [features]
 # Test-fixture writers (RAR5 STORE, zip, 7z). Enabled for this crate's own tests.
-fixtures = []
+fixtures = ["dep:aes", "dep:cbc", "dep:hmac", "dep:sha2"]
 
 [dev-dependencies]
 fenzbd-archive = { path = ".", features = ["fixtures"] }

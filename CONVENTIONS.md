@@ -33,8 +33,8 @@ for deps already listed in the root. The lead consolidates later.
 
 ## Tests
 - Unit tests in-module (`#[cfg(test)] mod tests`), integration tests in `tests/`.
-- No network access, no reliance on external binaries **except** `unrar` (archive crate),
-  which tests may require — fail with a clear message if missing, do not `#[ignore]`.
+- No network access, no reliance on external binaries or anything installed on the host.
+  Native code is vendored and compiled in (UnRAR in `fenzbd-unrar`).
 - Port the relevant sabnzbd test cases (in the reference checkout) where they express behaviour
   we keep. Use `tempfile` for filesystem tests.
 - Tests must be deterministic and fast (< a few seconds per crate).

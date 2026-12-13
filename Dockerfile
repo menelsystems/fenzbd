@@ -3,10 +3,10 @@
 # fenzbd: minimal multi-arch (linux/amd64, linux/arm64) image built FROM scratch.
 #
 # Both architectures are cross-compiled on the build host's native architecture, so there
-# is no QEMU emulation anywhere:
-#   * fenzbd  : cargo-zigbuild  -> <arch>-unknown-linux-musl, fully static, `dist` profile
-#   * unrar   : `zig c++ -target <arch>-linux-musl`, fully static
-# The final stage picks the binaries for $TARGETARCH. BuildKit only builds the stages the
+# is no QEMU emulation anywhere: cargo-zigbuild -> <arch>-unknown-linux-musl, fully static,
+# `dist` profile. RAR support (crates/fenzbd-unrar, vendored UnRAR source) is compiled into
+# that one binary with `zig c++` and its libc++. The final stage picks the binary for
+# $TARGETARCH. BuildKit only builds the stages the
 # requested platform needs, so a single-arch build never compiles the other architecture.
 #
 # Build:  docker build -t fenzbd .
@@ -24,10 +24,6 @@ ARG ZIG_SHA256_AARCH64=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed
 ARG CARGO_ZIGBUILD_VERSION=0.24.1
 ARG CARGO_ZIGBUILD_SHA256_X86_64=32581c8e13f27a807bb244aaaac870522f5b51263c766cf77b1a99771ce9fa5c
 ARG CARGO_ZIGBUILD_SHA256_AARCH64=70bb4c9cc71a6d16211b9079996e3cd588671053312adeff4d043499ed887601
-# RARLAB's freeware unrar source. Its licence permits redistributing the unrar binary
-# (not creating RAR-compatible compressors). See README / docs/RELEASING.md.
-ARG UNRAR_VERSION=7.3.2
-ARG UNRAR_SHA256=f61a1160d6e2ebbda2ad353c8e82f62ab4312f97fde23c6c2c982d25e0014f99
 # pnpm for the web build, fetched from the npm registry and verified against this SHA-512
 # (web/package.json `packageManager` carries no hash, so the hash is pinned here). Keep the
 # version equal to web/package.json `packageManager`.
@@ -88,6 +84,8 @@ RUN --mount=type=cache,id=fenzbd-cargo-registry,target=/usr/local/cargo/registry
     --mount=type=cache,id=fenzbd-zig-amd64,target=/root/.cache/cargo-zigbuild \
     set -eux; \
     rustup target add "$TARGET"; \
+    # The vendored UnRAR is C++: link zig's static libc++ (there is no libstdc++ here).
+    export CXXSTDLIB=c++; \
     cargo zigbuild --locked --profile dist --target "$TARGET" -p fenzbd; \
     install -D "target/$TARGET/dist/fenzbd" /out/fenzbd
 
@@ -98,34 +96,10 @@ RUN --mount=type=cache,id=fenzbd-cargo-registry,target=/usr/local/cargo/registry
     --mount=type=cache,id=fenzbd-zig-arm64,target=/root/.cache/cargo-zigbuild \
     set -eux; \
     rustup target add "$TARGET"; \
+    # The vendored UnRAR is C++: link zig's static libc++ (there is no libstdc++ here).
+    export CXXSTDLIB=c++; \
     cargo zigbuild --locked --profile dist --target "$TARGET" -p fenzbd; \
     install -D "target/$TARGET/dist/fenzbd" /out/fenzbd
-
-# ---- unrar (static, from RARLAB source) --------------------------------------------------
-FROM toolchain AS unrar-src
-ARG UNRAR_VERSION UNRAR_SHA256
-RUN set -eux; \
-    curl -fsSLo /tmp/unrar.tgz "https://www.rarlab.com/rar/unrarsrc-${UNRAR_VERSION}.tar.gz"; \
-    echo "${UNRAR_SHA256}  /tmp/unrar.tgz" | sha256sum -c -; \
-    mkdir /unrar; tar -xzf /tmp/unrar.tgz -C /unrar --strip-components=1
-
-FROM unrar-src AS unrar-amd64
-ARG ZT=x86_64-linux-musl
-RUN set -eux; cd /unrar; \
-    make -f makefile -j"$(nproc)" unrar \
-      CXX="zig c++ -target $ZT" STRIP=true \
-      CXXFLAGS="-Os -fPIC -std=c++14 -DRAR_SMP -DRARDLL_NO -D_FILE_OFFSET_BITS=64 -D_LARGEFILE_SOURCE" \
-      LDFLAGS="-static -pthread -s"; \
-    install -D unrar /out/unrar
-
-FROM unrar-src AS unrar-arm64
-ARG ZT=aarch64-linux-musl
-RUN set -eux; cd /unrar; \
-    make -f makefile -j"$(nproc)" unrar \
-      CXX="zig c++ -target $ZT" STRIP=true \
-      CXXFLAGS="-Os -fPIC -std=c++14 -DRAR_SMP -DRARDLL_NO -D_FILE_OFFSET_BITS=64 -D_LARGEFILE_SOURCE" \
-      LDFLAGS="-static -pthread -s"; \
-    install -D unrar /out/unrar
 
 # ---- arch-independent files: passwd/group, writable dirs, zoneinfo -----------------------
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS meta
@@ -140,16 +114,13 @@ RUN set -eux; \
     zic -b slim -d /rootfs/usr/share/zoneinfo /usr/share/zoneinfo/tzdata.zi; \
     du -sk /rootfs/usr/share/zoneinfo
 
-# Select this platform's binaries (COPY --from cannot expand variables, FROM can).
+# Select this platform's binary (COPY --from cannot expand variables, FROM can).
 FROM fenzbd-${TARGETARCH} AS fenzbd-bin
-FROM unrar-${TARGETARCH} AS unrar-bin
 
 # ---- release tarball inputs: `docker build --target binaries -o out .` -------------------
 FROM scratch AS binaries
 COPY --from=fenzbd-amd64 /out/fenzbd /x86_64/fenzbd
-COPY --from=unrar-amd64 /out/unrar /x86_64/unrar
 COPY --from=fenzbd-arm64 /out/fenzbd /aarch64/fenzbd
-COPY --from=unrar-arm64 /out/unrar /aarch64/unrar
 
 # ---- final image -------------------------------------------------------------------------
 FROM scratch
@@ -170,10 +141,8 @@ COPY --from=meta /rootfs/usr/share/zoneinfo/ /usr/share/zoneinfo/
 COPY --from=meta --chown=65532:65532 /rootfs/config /config
 COPY --from=meta --chown=65532:65532 /rootfs/downloads /downloads
 COPY --from=fenzbd-bin /out/fenzbd /usr/bin/fenzbd
-COPY --from=unrar-bin /out/unrar /usr/bin/unrar
 
-ENV FENZBD_UNRAR=/usr/bin/unrar \
-    HOME=/config
+ENV HOME=/config
 USER 65532:65532
 WORKDIR /config
 EXPOSE 8080

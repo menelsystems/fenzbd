@@ -73,8 +73,6 @@ pub struct ExtractOptions {
     pub cancel: Option<Arc<AtomicBool>>,
     /// Receives progress events.
     pub progress: Option<ProgressCallback>,
-    /// Explicit `unrar` binary; otherwise `FENZBD_UNRAR`, then `PATH`.
-    pub unrar: Option<PathBuf>,
 }
 
 impl Default for ExtractOptions {
@@ -85,7 +83,6 @@ impl Default for ExtractOptions {
             keep_paths: true,
             cancel: None,
             progress: None,
-            unrar: None,
         }
     }
 }

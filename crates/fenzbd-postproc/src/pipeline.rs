@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use fenzbd_archive::find_unrar;
 use fenzbd_core::JobStatus;
 use fenzbd_core::post::{PostJob, PostOutcome, PostProgress, PpStatus, RetryRequest, stage};
 use fenzbd_nzb::{sanitize_filename, sanitize_foldername};
@@ -747,14 +746,8 @@ impl<'a> Pipeline<'a> {
         set("PROGRAM_DIR", cfg.script_env.program_dir.clone());
         set("API_KEY", cfg.script_env.api_key.clone());
         set("API_URL", cfg.script_env.api_url.clone());
-        set(
-            "RAR_COMMAND",
-            cfg.unrar
-                .clone()
-                .or_else(find_unrar)
-                .map(|p| p.display().to_string())
-                .unwrap_or_default(),
-        );
+        // RAR and 7z are built in; there is no program for scripts to call.
+        set("RAR_COMMAND", String::new());
         set("7ZIP_COMMAND", String::new());
         set("VERSION", cfg.script_env.version.clone());
         env

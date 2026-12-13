@@ -239,9 +239,6 @@ async fn direct_unpacked_sets_are_skipped() {
 
 #[tokio::test]
 async fn rar_set_is_unpacked_and_deleted() {
-    let Some(unrar) = require_unrar() else {
-        return;
-    };
     let env = Env::new();
     let mut job = env.job("Rar.Job");
     let data = blob(30_000, 4);
@@ -258,9 +255,7 @@ async fn rar_set_is_unpacked_and_deleted() {
     for v in &vols {
         register_existing(&mut job, &v.file_name().unwrap().to_string_lossy());
     }
-    let mut cfg = env.config();
-    cfg.unrar = Some(unrar);
-    let (out, _) = run(cfg, job).await;
+    let (out, _) = run(env.config(), job).await;
     assert_eq!(out.status, JobStatus::Completed, "{out:?}");
     assert_eq!(out.storage, env.complete.join("Rar.Job/Rar.Content.bin"));
     assert_eq!(fs::read(&out.storage).unwrap(), data);

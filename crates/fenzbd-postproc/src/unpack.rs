@@ -235,7 +235,6 @@ impl Pipeline<'_> {
             keep_paths: !dest.flat,
             cancel: Some(self.rep.cancel_flag()),
             progress: Some(progress),
-            unrar: self.cfg.unrar.clone(),
         };
         match extract(set, &target, &opts) {
             Ok(report) => {

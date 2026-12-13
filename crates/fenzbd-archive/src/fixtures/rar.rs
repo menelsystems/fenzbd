@@ -274,6 +274,111 @@ pub fn write_stored(
     Ok(paths)
 }
 
+// ---------------------------------------------------------------------------------------
+// Encryption (RAR5 file encryption record, AES-256-CBC)
+// ---------------------------------------------------------------------------------------
+
+const HFLAG_EXTRA: u64 = 0x01;
+const FHEXTRA_CRYPT: u64 = 0x01;
+const CRYPT_PSWCHECK: u64 = 0x01;
+/// log2 of the PBKDF2 iteration count. Real archives use 15; fixtures stay fast.
+const KDF_LG2: u8 = 4;
+
+/// The RAR5 KDF: one PBKDF2-HMAC-SHA256 chain whose running value after `2^lg2` rounds is
+/// the AES key, after 16 more the MAC key, and after 16 more the password check value.
+fn rar5_kdf(password: &str, salt: &[u8; 16], lg2: u8) -> ([u8; 32], [u8; 32]) {
+    use hmac::{Hmac, Mac};
+    type H = Hmac<sha2::Sha256>;
+    let prf = |data: &[u8]| -> [u8; 32] {
+        let Ok(mut m) = H::new_from_slice(password.as_bytes()) else {
+            unreachable!("HMAC accepts any key length")
+        };
+        m.update(data);
+        m.finalize().into_bytes().into()
+    };
+    let mut first = salt.to_vec();
+    first.extend_from_slice(&[0, 0, 0, 1]);
+    let mut u = prf(&first);
+    let mut f = u;
+    let mut values = [[0u8; 32]; 3];
+    for (i, rounds) in [(1u32 << lg2) - 1, 16, 16].into_iter().enumerate() {
+        for _ in 0..rounds {
+            u = prf(&u);
+            for (a, b) in f.iter_mut().zip(u) {
+                *a ^= b;
+            }
+        }
+        values[i] = f;
+    }
+    (values[0], values[2])
+}
+
+/// Write a single-volume RAR5 archive `name.rar` whose file data is encrypted with
+/// `password` (AES-256, with password check value, plain CRC32 checksums). File names stay
+/// readable.
+pub fn write_encrypted(
+    dir: &Path,
+    name: &str,
+    files: &[(&str, &[u8])],
+    password: &str,
+) -> io::Result<PathBuf> {
+    use aes::cipher::{BlockEncryptMut, KeyIvInit, block_padding::NoPadding};
+    use sha2::Digest;
+    type Enc = cbc::Encryptor<aes::Aes256>;
+
+    let mut out = SIGNATURE.to_vec();
+    out.extend(main_header(None));
+    for (i, (fname, data)) in files.iter().enumerate() {
+        let salt: [u8; 16] = std::array::from_fn(|k| (k as u8).wrapping_mul(7) ^ i as u8);
+        let iv: [u8; 16] = std::array::from_fn(|k| (k as u8).wrapping_mul(13) ^ 0x5a);
+        let (key, check_value) = rar5_kdf(password, &salt, KDF_LG2);
+        let mut check = [0u8; 8];
+        for (k, b) in check_value.iter().enumerate() {
+            check[k % 8] ^= b;
+        }
+        let mut packed = data.to_vec();
+        packed.resize(data.len().div_ceil(16) * 16, 0);
+        let len = packed.len();
+        Enc::new(&key.into(), &iv.into())
+            .encrypt_padded_mut::<NoPadding>(&mut packed, len)
+            .map_err(|_| io::Error::other("AES padding"))?;
+
+        let mut rec = Vec::new();
+        put_vint(&mut rec, FHEXTRA_CRYPT);
+        put_vint(&mut rec, 0); // encryption version: AES-256
+        put_vint(&mut rec, CRYPT_PSWCHECK);
+        rec.push(KDF_LG2);
+        rec.extend_from_slice(&salt);
+        rec.extend_from_slice(&iv);
+        rec.extend_from_slice(&check);
+        rec.extend_from_slice(&sha2::Sha256::digest(check)[..4]);
+        let mut extra = Vec::new();
+        put_vint(&mut extra, rec.len() as u64);
+        extra.extend(rec);
+
+        let mut body = Vec::new();
+        put_vint(&mut body, HEAD_FILE);
+        put_vint(&mut body, HFLAG_EXTRA | HFLAG_DATA);
+        put_vint(&mut body, extra.len() as u64);
+        put_vint(&mut body, packed.len() as u64);
+        put_vint(&mut body, FILE_CRC32);
+        put_vint(&mut body, data.len() as u64);
+        put_vint(&mut body, 0o100_644);
+        body.extend_from_slice(&crc32fast::hash(data).to_le_bytes());
+        put_vint(&mut body, 0); // store
+        put_vint(&mut body, 1); // unix
+        put_vint(&mut body, fname.len() as u64);
+        body.extend_from_slice(fname.as_bytes());
+        body.extend(extra);
+        out.extend(block(&body));
+        out.extend(packed);
+    }
+    out.extend(end_header(false));
+    let p = dir.join(format!("{name}.rar"));
+    fs::write(&p, out)?;
+    Ok(p)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

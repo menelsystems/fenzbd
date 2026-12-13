@@ -23,7 +23,7 @@ Internally it is a ground-up redesign:
 | yEnc / CRC | C extension | native Rust, zero-copy |
 | par2 verify & repair | external `par2` / C++ extension | native Rust (GF(2¹⁶) Reed-Solomon, multithreaded) |
 | 7z / zip | external `7za` | native Rust |
-| RAR | external `unrar` | external `unrar` (typed output parsing); the only external tool |
+| RAR | external `unrar` | RARLAB's UnRAR library, vendored and compiled in; nothing to install |
 | Assembly | in-memory article cache, in-order writes | positional writes straight to disk |
 
 Every deliberate behavioural difference is listed in [`docs/DECISIONS.md`](docs/DECISIONS.md).
@@ -54,9 +54,9 @@ Each [GitHub Release](https://github.com/menelsystems/fenzbd/releases) has archi
 | macOS Apple silicon / Intel (11+) | `fenzbd-<tag>-macos-{aarch64,x86_64}.tar.gz` |
 | Windows x86_64 | `fenzbd-<tag>-windows-x86_64.zip` |
 
-Each contains `fenzbd`, `unrar` (built from RARLAB's freeware source) and the licences. Keep `unrar` next to `fenzbd`; it is found there automatically. `SHA256SUMS` and build attestations come with every release (`gh attestation verify <archive> --repo menelsystems/fenzbd`).
+Each contains the single `fenzbd` binary, the README and the licences. Nothing else needs to be installed. `SHA256SUMS` and build attestations come with every release (`gh attestation verify <archive> --repo menelsystems/fenzbd`).
 
-The binaries are not code-signed. On macOS, a browser download is quarantined; clear it with `xattr -d com.apple.quarantine fenzbd unrar`. On Windows, SmartScreen may ask for confirmation on first run.
+The binaries are not code-signed. On macOS, a browser download is quarantined; clear it with `xattr -d com.apple.quarantine fenzbd`. On Windows, SmartScreen may ask for confirmation on first run.
 
 ### From source
 
@@ -67,7 +67,7 @@ cargo install --path crates/fenzbd      # installs `fenzbd`
 # or: cargo build --release -p fenzbd   # binary in target/release/fenzbd
 ```
 
-Runtime requirement: `unrar` for RAR archives, found through `FENZBD_UNRAR`, next to the `fenzbd` executable, or on `PATH`. Everything else (par2, 7z, zip) is built in.
+No runtime dependencies: par2, RAR, 7z and zip are all built in. Building needs a C++ compiler for the vendored UnRAR source (Xcode command-line tools, `build-essential`, or Visual Studio's C++ workload).
 
 ## Run
 
@@ -127,7 +127,7 @@ ExecStart=/usr/local/bin/fenzbd -d -f /var/lib/fenzbd/sabnzbd.ini --pidfile /run
 
 ## Docker
 
-Multi-arch (`linux/amd64`, `linux/arm64`) images are published to `ghcr.io/menelsystems/fenzbd` from each GitHub Release. The image is `FROM scratch`: one static `fenzbd`, a static `unrar`, zoneinfo, and nothing else (no shell, no package manager).
+Multi-arch (`linux/amd64`, `linux/arm64`) images are published to `ghcr.io/menelsystems/fenzbd` from each GitHub Release. The image is `FROM scratch`: one static `fenzbd`, zoneinfo, and nothing else (no shell, no package manager).
 
 ```sh
 docker run -d --name fenzbd \
@@ -157,7 +157,6 @@ services:
 - **Port**: 8080 (`-s 0.0.0.0:8080` is part of the entrypoint). Extra flags can be appended to `docker run`, for example `... fenzbd:latest -p` to start paused.
 - **User**: there is no `PUID`/`PGID` handling (no shell or init to apply it). The image runs as uid/gid 65532. To use your own ids, pass `--user UID:GID` (or `user:` in compose) and make sure the mounted directories are writable by that user. The numeric id does not need an `/etc/passwd` entry.
 - **Time zone**: set `TZ` (for example `Europe/Berlin`); the scheduler uses local time. All zones are included (compact TZif format).
-- **RAR**: the bundled `unrar` is built from RARLAB's freeware source and found through `FENZBD_UNRAR=/usr/bin/unrar`. RARLAB's licence allows free redistribution of the `unrar` binary.
 - **Health check**: the image runs `fenzbd healthcheck` (an HTTP GET of `/api?mode=version` on port 8080). If you change the listen port with `-s`, set `FENZBD_HEALTHCHECK_ADDR=127.0.0.1:<port>` or override the healthcheck.
 
 ### Verify the image
@@ -234,7 +233,7 @@ Read [`CONVENTIONS.md`](CONVENTIONS.md) before contributing.
 
 fenzbd reimplements the behaviour and the HTTP API of [SABnzbd](https://sabnzbd.org), so that tools built for SABnzbd work with it unchanged. It is an independent implementation: no SABnzbd code is included. See [`docs/LICENSE-AUDIT.md`](docs/LICENSE-AUDIT.md) for how that was checked.
 
-`unrar` is run as an external program; it is not linked. The release archives and the image bundle RARLAB's freeware `unrar`, whose licence allows free redistribution.
+RAR extraction uses RARLAB's UnRAR source (`crates/fenzbd-unrar/vendor/unrar`, version 7.3.2), compiled into the binary. It is under the UnRAR licence ([`license.txt`](crates/fenzbd-unrar/vendor/unrar/license.txt), shipped as `LICENSE-UNRAR.txt` in release archives): free to use for extracting RAR archives, not for re-creating the RAR compression algorithm.
 
 ## License
 
