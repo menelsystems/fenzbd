@@ -3,8 +3,10 @@
 fenzbd is a drop-in replacement for SABnzbd. "Drop-in" means the external contract is exact:
 
 - the `/api` (every mode, JSON/XML/text output, error shapes, auth),
-- the `sabnzbd.ini` file format (read, write, unknown keys preserved),
 - script environment variables, CLI flags that people put in service files, and the web UI's API usage.
+
+Since 2026-12-12 settings are fenzbd's own (`fenzbd.toml` and `FENZBD_*` variables, see
+`docs/design/settings.md`); a `sabnzbd.ini` is imported once and never written.
 
 Everything behind that contract is redesigned. This file lists every place where fenzbd behaves
 differently from SABnzbd on purpose, one entry per decision, grouped by crate. Where the code and
@@ -68,6 +70,8 @@ Entry format: **what we do differently** — why (and user-visible impact, if an
 - **File join writes a temp file and renames it into place with the first part's permissions; originals are never deleted by the join; a sequence gap fails before anything is written.** — SABnzbd appends in place, deletes as it goes and only notices gaps afterwards.
 
 ## fenzbd-config
+
+- **Settings are `fenzbd.toml` plus `FENZBD_*` variables (2026-12-12), defined once in `settings/model.rs`; the SABnzbd-shaped `Config` is now a view built from them.** Only options fenzbd reads were kept (about 110 of SABnzbd's 300+). Skins, desktop notifiers (Notification Center, Windows, OSD), `ipv6_hosting` and similar are gone; on import they're dropped. Named things are tables keyed by a lower-case name so each field has its own variable: an imported server `news.example.com` becomes `news_example_com` (shown as its old name), and its statistics move with it. The default category is `default` (SABnzbd's `*`). Servers are ordered by priority, then name. The file holds only values that differ from the defaults. — The user dropped `sabnzbd.ini` and wants Kubernetes deployments configured by environment alone.
 
 - **Saves write a temp file, fsync, then rename (plus a single-generation `.bak` before each save); new files are mode 0600. Writes through a symlinked ini replace the link target.** — SABnzbd truncates and rewrites in place, so a crash mid-write corrupts the file.
 - **Only changed lines are touched and untouched defaults are not materialised.** — SABnzbd rewrites every registered option on each save. We keep the original text (comments, order, odd spacing, `!!!encoded!!!` passwords, unknown keys/sections) and emit a missing key only when its value is not the default (a brand-new file gets everything). Files SABnzbd wrote still round-trip byte for byte because they contain every key.

@@ -1,5 +1,5 @@
-//! The settings schema. Every field's `title` is its label in the UI, and its doc comment,
-//! when it has one, is the note shown under it. Notes are only for settings that aren't
+//! The settings schema. A field's doc comment is its label (the first line) and, after a
+//! blank line, an optional note shown under it. Notes are only for settings that aren't
 //! self-explanatory, and say what the setting does in a few words.
 //!
 //! Units come from the name: `_bytes`, `_bps` (bytes per second), `_secs`, `_mins`, `_days`,
@@ -18,43 +18,49 @@ use super::size::Size;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
-    #[schema(extensions(("x-label" = json!("Web"))))]
+    /// Web
     pub web: Web,
-    #[schema(extensions(("x-label" = json!("Folders"))))]
+    /// Folders
     pub paths: Paths,
-    #[schema(extensions(("x-label" = json!("Downloads"))))]
+    /// Downloads
     pub downloads: Downloads,
-    #[schema(extensions(("x-label" = json!("Quota"))))]
+    /// Quota
     pub quota: Quota,
-    #[schema(extensions(("x-label" = json!("Post-processing"))))]
+    /// Post-processing
     pub post_processing: PostProcessing,
-    #[schema(extensions(("x-label" = json!("History"))))]
+    /// History
     pub history: History,
-    #[schema(extensions(("x-label" = json!("RSS"))))]
+    /// RSS
     pub rss: Rss,
-    #[schema(extensions(("x-label" = json!("Logging"))))]
+    /// Logging
     pub logging: Logging,
-    #[schema(extensions(("x-label" = json!("Email"))))]
+    /// Email
     pub email: Email,
-    #[schema(extensions(("x-label" = json!("Notifications"))))]
+    /// Notifications
     pub notifications: Notifications,
+    /// Servers
+    ///
     /// News servers, by name.
-    #[schema(extensions(("x-label" = json!("Servers"))))]
     pub servers: BTreeMap<String, Server>,
-    /// Categories, by name. `*` is the default category.
-    #[schema(extensions(("x-label" = json!("Categories"))))]
+    /// Categories
+    ///
+    /// Categories, by name. `default` is used when a job has none.
     pub categories: BTreeMap<String, Category>,
+    /// Feeds
+    ///
     /// RSS feeds, by name.
-    #[schema(extensions(("x-label" = json!("Feeds"))))]
     pub feeds: BTreeMap<String, Feed>,
+    /// Schedules
+    ///
     /// Scheduled actions, by name.
-    #[schema(extensions(("x-label" = json!("Schedules"))))]
     pub schedules: BTreeMap<String, Schedule>,
+    /// Sorting
+    ///
     /// Sorting rules, by name.
-    #[schema(extensions(("x-label" = json!("Sorting"))))]
     pub sorters: BTreeMap<String, Sorter>,
+    /// Indexers
+    ///
     /// Newznab indexers, by name.
-    #[schema(extensions(("x-label" = json!("Indexers"))))]
     pub indexers: BTreeMap<String, Indexer>,
 }
 
@@ -64,43 +70,53 @@ pub struct Settings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Web {
-    #[schema(extensions(("x-label" = json!("Host"))))]
+    /// Host
     pub host: String,
-    #[schema(extensions(("x-label" = json!("Port"))))]
+    /// Port
     pub port: u16,
+    /// URL base
+    ///
     /// Path prefix when served behind a reverse proxy, e.g. `/fenzbd`.
-    #[schema(extensions(("x-label" = json!("URL base"))))]
     pub url_base: String,
-    #[schema(extensions(("x-label" = json!("HTTPS"))))]
+    /// HTTPS
     pub tls: Tls,
+    /// API key
+    ///
     /// Full access to the API. Sonarr, Radarr and others need it.
-    #[schema(extensions(("x-label" = json!("API key"))))]
     pub api_key: String,
+    /// NZB key
+    ///
     /// Only allows adding NZBs.
-    #[schema(extensions(("x-label" = json!("NZB key"))))]
     pub nzb_key: String,
+    /// Username
+    ///
     /// Empty disables login.
-    #[schema(extensions(("x-label" = json!("Username"))))]
     pub username: String,
-    #[schema(extensions(("x-label" = json!("Password"))))]
+    /// Password
     pub password: String,
+    /// External access
+    ///
     /// What clients outside the local ranges may do.
-    #[schema(extensions(("x-label" = json!("External access"))))]
     pub external_access: ExternalAccess,
+    /// Local ranges
+    ///
     /// Networks counted as local. Empty: private and loopback ranges.
-    #[schema(extensions(("x-label" = json!("Local ranges"))))]
     pub local_ranges: Vec<String>,
+    /// Allowed host names
+    ///
     /// Host names the UI answers to besides IP addresses. Guards against DNS rebinding.
-    #[schema(extensions(("x-label" = json!("Allowed host names"))))]
     pub allowed_hosts: Vec<String>,
+    /// Trust X-Forwarded-For
+    ///
     /// Use `X-Forwarded-For` from local proxies to find the client.
-    #[schema(extensions(("x-label" = json!("Trust X-Forwarded-For"))))]
     pub trust_forwarded_for: bool,
+    /// Block framing
+    ///
     /// Send `X-Frame-Options`, so other sites can't embed the UI.
-    #[schema(extensions(("x-label" = json!("Block framing"))))]
     pub block_framing: bool,
+    /// Warn on API errors
+    ///
     /// Show a warning for rejected API calls.
-    #[schema(extensions(("x-label" = json!("Warn on API errors"))))]
     pub api_warnings: bool,
 }
 
@@ -108,15 +124,17 @@ pub struct Web {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Tls {
-    #[schema(extensions(("x-label" = json!("Enabled"))))]
+    /// Enabled
     pub enabled: bool,
+    /// HTTPS port
+    ///
     /// A second port for HTTPS. Empty: HTTPS on the main port.
-    #[schema(extensions(("x-label" = json!("HTTPS port"))))]
     pub port: Option<u16>,
+    /// Certificate
+    ///
     /// Generated (self-signed) when missing.
-    #[schema(extensions(("x-label" = json!("Certificate"))))]
     pub cert: String,
-    #[schema(extensions(("x-label" = json!("Key"))))]
+    /// Key
     pub key: String,
 }
 
@@ -145,31 +163,39 @@ pub enum ExternalAccess {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Paths {
+    /// Incomplete
+    ///
     /// Downloads in progress.
-    #[schema(extensions(("x-label" = json!("Incomplete"))))]
     pub incomplete: String,
+    /// Complete
+    ///
     /// Finished jobs, in their category's folder.
-    #[schema(extensions(("x-label" = json!("Complete"))))]
     pub complete: String,
+    /// Watched folder
+    ///
     /// NZBs dropped here are added. Empty: off.
-    #[schema(extensions(("x-label" = json!("Watched folder"))))]
     pub watch: String,
+    /// Scripts
+    ///
     /// Post-processing and notification scripts.
-    #[schema(extensions(("x-label" = json!("Scripts"))))]
     pub scripts: String,
+    /// NZB backups
+    ///
     /// Copies of added NZBs. Empty: off.
-    #[schema(extensions(("x-label" = json!("NZB backups"))))]
     pub nzb_backups: String,
+    /// Data
+    ///
     /// Internal state (database, queue).
-    #[schema(extensions(("x-label" = json!("Data"))))]
     pub data: String,
-    #[schema(extensions(("x-label" = json!("Logs"))))]
+    /// Logs
     pub logs: String,
+    /// Email templates
+    ///
     /// Custom email templates.
-    #[schema(extensions(("x-label" = json!("Email templates"))))]
     pub email_templates: String,
+    /// Permissions
+    ///
     /// Octal mode for created files and folders, e.g. `775`. Empty: system default.
-    #[schema(extensions(("x-label" = json!("Permissions"))))]
     pub permissions: String,
 }
 
@@ -179,60 +205,84 @@ pub struct Paths {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Downloads {
+    /// Line speed
+    ///
     /// Your connection's maximum. Percentage speed limits are of this.
-    #[schema(extensions(("x-label" = json!("Line speed"))), value_type = u64)]
+    #[schema(value_type = u64)]
     pub line_speed_bps: Size,
+    /// Speed limit
+    ///
     /// Limit as a share of the line speed; 100 is no limit.
-    #[schema(extensions(("x-label" = json!("Speed limit"))), minimum = 1, maximum = 100)]
+    #[schema(minimum = 1, maximum = 100)]
     pub speed_limit_percent: u8,
+    /// Minimum free space
+    ///
     /// Pause when the incomplete folder has less free space.
-    #[schema(extensions(("x-label" = json!("Minimum free space"))), value_type = u64)]
+    #[schema(value_type = u64)]
     pub min_free_bytes: Size,
+    /// Maximum job size
+    ///
     /// Larger jobs are added paused. 0: no limit.
-    #[schema(extensions(("x-label" = json!("Maximum job size"))), value_type = u64)]
+    #[schema(value_type = u64)]
     pub max_job_bytes: Size,
+    /// Propagation delay
+    ///
     /// Wait this long after posting before downloading.
-    #[schema(extensions(("x-label" = json!("Propagation delay"))))]
     pub propagation_delay_mins: u32,
+    /// Check before download
+    ///
     /// Check that articles exist before downloading. Slower.
-    #[schema(extensions(("x-label" = json!("Check before download"))))]
     pub pre_check: bool,
+    /// One job at a time
+    ///
     /// Download one job at a time, in order.
-    #[schema(extensions(("x-label" = json!("One job at a time"))))]
     pub top_only: bool,
+    /// Automatic sort
+    ///
     /// Re-sort the queue when jobs are added, e.g. `avg_age desc`. Empty: off.
-    #[schema(extensions(("x-label" = json!("Automatic sort"))))]
     pub auto_sort: String,
+    /// Article tries
+    ///
     /// Tries per article across all servers.
-    #[schema(extensions(("x-label" = json!("Article tries"))), minimum = 2)]
+    #[schema(minimum = 2)]
     pub max_article_tries: u8,
+    /// Fail hopeless jobs
+    ///
     /// Fail a job early when it can no longer be completed.
-    #[schema(extensions(("x-label" = json!("Fail hopeless jobs"))))]
     pub fail_hopeless: bool,
+    /// Required completion
+    ///
     /// Fail a job when more than this share of articles is missing, counting par2.
-    #[schema(extensions(("x-label" = json!("Required completion"))), minimum = 100.0, maximum = 200.0)]
+    #[schema(minimum = 100.0, maximum = 200.0)]
     pub required_completion_percent: f64,
+    /// Fail fast
+    ///
     /// Judge completion from the first articles, before downloading everything.
-    #[schema(extensions(("x-label" = json!("Fail fast"))))]
     pub fast_fail: bool,
+    /// Disconnect when idle
+    ///
     /// Close server connections when the queue is idle.
-    #[schema(extensions(("x-label" = json!("Disconnect when idle"))))]
     pub disconnect_when_idle: bool,
+    /// Keep pause across restarts
+    ///
     /// Restart paused if paused when stopped.
-    #[schema(extensions(("x-label" = json!("Keep pause across restarts"))))]
     pub keep_paused_on_restart: bool,
+    /// Watch interval
+    ///
     /// How often the watched folder is checked.
-    #[schema(extensions(("x-label" = json!("Watch interval"))))]
     pub watch_interval_secs: u32,
+    /// URL tries
+    ///
     /// Tries to fetch an NZB from a URL.
-    #[schema(extensions(("x-label" = json!("URL tries"))), minimum = 1)]
+    #[schema(minimum = 1)]
     pub url_tries: u32,
+    /// Encrypted archives
+    ///
     /// When an archive turns out to be encrypted.
-    #[schema(extensions(("x-label" = json!("Encrypted archives"))))]
     pub encrypted: EncryptedAction,
-    #[schema(extensions(("x-label" = json!("Duplicates"))))]
+    /// Duplicates
     pub duplicates: Duplicates,
-    #[schema(extensions(("x-label" = json!("Unwanted files"))))]
+    /// Unwanted files
     pub unwanted: Unwanted,
 }
 
@@ -251,14 +301,17 @@ pub enum EncryptedAction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Duplicates {
+    /// Same NZB
+    ///
     /// An NZB with the same name as one in history.
-    #[schema(extensions(("x-label" = json!("Same NZB"))))]
     pub nzb: DuplicateAction,
+    /// Same release
+    ///
     /// The same show episode or movie, recognised from the name.
-    #[schema(extensions(("x-label" = json!("Same release"))))]
     pub smart: DuplicateAction,
+    /// PROPER is new
+    ///
     /// A PROPER of a downloaded release isn't a duplicate.
-    #[schema(extensions(("x-label" = json!("PROPER is new"))))]
     pub proper_is_new: bool,
 }
 
@@ -283,13 +336,15 @@ pub enum DuplicateAction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Unwanted {
+    /// Extensions
+    ///
     /// Extensions, without the dot.
-    #[schema(extensions(("x-label" = json!("Extensions"))))]
     pub extensions: Vec<String>,
+    /// List is
+    ///
     /// Whether the list names unwanted types or the only wanted ones.
-    #[schema(extensions(("x-label" = json!("List is"))))]
     pub mode: UnwantedMode,
-    #[schema(extensions(("x-label" = json!("Action"))))]
+    /// Action
     pub action: UnwantedAction,
 }
 
@@ -323,16 +378,20 @@ pub enum UnwantedAction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Quota {
+    /// Size
+    ///
     /// Per period. 0: no quota.
-    #[schema(extensions(("x-label" = json!("Size"))), value_type = u64)]
+    #[schema(value_type = u64)]
     pub size_bytes: Size,
-    #[schema(extensions(("x-label" = json!("Period"))))]
+    /// Period
     pub period: QuotaPeriod,
+    /// Resets at
+    ///
     /// When the period starts: day of the week (1–7) or month (1–31), and time, e.g. `1 00:00`.
-    #[schema(extensions(("x-label" = json!("Resets at"))))]
     pub reset: String,
+    /// Resume on reset
+    ///
     /// Resume downloading when a new period starts.
-    #[schema(extensions(("x-label" = json!("Resume on reset"))))]
     pub resume: bool,
 }
 
@@ -352,85 +411,108 @@ pub enum QuotaPeriod {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct PostProcessing {
-    #[schema(extensions(("x-label" = json!("Unpack RAR"))))]
+    /// Unpack RAR
     pub unrar: bool,
-    #[schema(extensions(("x-label" = json!("Unpack 7z"))))]
+    /// Unpack 7z
     pub sevenzip: bool,
+    /// Join split files
+    ///
     /// Join `.001`, `.002`… split files.
-    #[schema(extensions(("x-label" = json!("Join split files"))))]
     pub join_files: bool,
+    /// Join TS files
+    ///
     /// Join `.ts` split files.
-    #[schema(extensions(("x-label" = json!("Join TS files"))))]
     pub join_ts: bool,
+    /// Unpack nested archives
+    ///
     /// Unpack archives found inside archives.
-    #[schema(extensions(("x-label" = json!("Unpack nested archives"))))]
     pub recursive_unpack: bool,
+    /// Flatten folders
+    ///
     /// Unpack into one folder, without the archive's folders.
-    #[schema(extensions(("x-label" = json!("Flatten folders"))))]
     pub flat_unpack: bool,
+    /// Delete after unpack
+    ///
     /// Extensions deleted after a successful job.
-    #[schema(extensions(("x-label" = json!("Delete after unpack"))))]
     pub cleanup_extensions: Vec<String>,
+    /// Delete samples
+    ///
     /// Delete sample files.
-    #[schema(extensions(("x-label" = json!("Delete samples"))))]
     pub ignore_samples: bool,
+    /// Deobfuscate names
+    ///
     /// Rename obfuscated files to the job name.
-    #[schema(extensions(("x-label" = json!("Deobfuscate names"))))]
     pub deobfuscate: bool,
+    /// Rename folder when done
+    ///
     /// Work in `_UNPACK_` folders, renamed when done.
-    #[schema(extensions(("x-label" = json!("Rename folder when done"))))]
     pub rename_folder: bool,
-    #[schema(extensions(("x-label" = json!("Overwrite files"))))]
+    /// Overwrite files
     pub overwrite_files: bool,
+    /// Only verified jobs
+    ///
     /// Post-process only jobs that verified or repaired.
-    #[schema(extensions(("x-label" = json!("Only verified jobs"))))]
     pub safe: bool,
+    /// SFV check
+    ///
     /// Check SFV files when there is no par2.
-    #[schema(extensions(("x-label" = json!("SFV check"))))]
     pub sfv_check: bool,
+    /// Script failure is fine
+    ///
     /// A failing script doesn't fail the job.
-    #[schema(extensions(("x-label" = json!("Script failure is fine"))))]
     pub script_can_fail: bool,
+    /// All par2 up front
+    ///
     /// Download all par2 files up front instead of as needed.
-    #[schema(extensions(("x-label" = json!("All par2 up front"))))]
     pub all_par2: bool,
+    /// Delete par2
+    ///
     /// Delete par2 files after a successful repair.
-    #[schema(extensions(("x-label" = json!("Delete par2"))))]
     pub par2_cleanup: bool,
+    /// Use unpacked par2
+    ///
     /// Repair with par2 files found after unpacking.
-    #[schema(extensions(("x-label" = json!("Use unpacked par2"))))]
     pub unpacked_par2: bool,
+    /// Repair threads
+    ///
     /// Threads for repair. 0: one per core.
-    #[schema(extensions(("x-label" = json!("Repair threads"))))]
     pub par2_threads: u32,
+    /// Verify threads
+    ///
     /// Files verified at once. 0: automatic.
-    #[schema(extensions(("x-label" = json!("Verify threads"))))]
     pub par2_file_threads: u32,
+    /// Quick check ignores
+    ///
     /// Extensions skipped by the quick check.
-    #[schema(extensions(("x-label" = json!("Quick check ignores"))))]
     pub quick_check_ignore: Vec<String>,
+    /// Never rename
+    ///
     /// Extensions never renamed by deobfuscation.
-    #[schema(extensions(("x-label" = json!("Never rename"))))]
     pub rename_ignore: Vec<String>,
+    /// Marker file
+    ///
     /// Write this file into finished folders, e.g. `.nomedia`. Empty: off.
-    #[schema(extensions(("x-label" = json!("Marker file"))))]
     pub marker_file: String,
+    /// nice
+    ///
     /// `nice` arguments for repair and unpack, e.g. `-n 10`.
-    #[schema(extensions(("x-label" = json!("nice"))))]
     pub nice: String,
+    /// ionice
+    ///
     /// `ionice` arguments, e.g. `-c2 -n7`.
-    #[schema(extensions(("x-label" = json!("ionice"))))]
     pub ionice: String,
-    #[schema(extensions(("x-label" = json!("Spaces to underscores"))))]
+    /// Spaces to underscores
     pub replace_spaces: bool,
-    #[schema(extensions(("x-label" = json!("Dots to spaces"))))]
+    /// Dots to spaces
     pub replace_dots: bool,
-    #[schema(extensions(("x-label" = json!("Underscores to spaces"))))]
+    /// Underscores to spaces
     pub replace_underscores: bool,
+    /// Windows-safe names
+    ///
     /// Avoid characters Windows doesn't allow, even elsewhere.
-    #[schema(extensions(("x-label" = json!("Windows-safe names"))))]
     pub windows_safe_names: bool,
-    #[schema(extensions(("x-label" = json!("Longest folder name"))), minimum = 20)]
+    /// Longest folder name
+    #[schema(minimum = 20)]
     pub max_folder_length: u32,
 }
 
@@ -440,14 +522,18 @@ pub struct PostProcessing {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct History {
+    /// Keep
+    ///
     /// Which finished jobs stay in history.
-    #[schema(extensions(("x-label" = json!("Keep"))))]
     pub keep: HistoryKeep,
+    /// Keep how many
+    ///
     /// The number of jobs or days for `number` and `days`.
-    #[schema(extensions(("x-label" = json!("Keep how many"))), minimum = 1)]
+    #[schema(minimum = 1)]
     pub keep_count: u32,
+    /// Archive
+    ///
     /// Hide removed jobs instead of deleting them, so Sonarr and Radarr still find them.
-    #[schema(extensions(("x-label" = json!("Archive"))))]
     pub archive: bool,
 }
 
@@ -472,13 +558,16 @@ pub enum HistoryKeep {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Rss {
-    #[schema(extensions(("x-label" = json!("Check every"))), minimum = 15, maximum = 1440)]
+    /// Check every
+    #[schema(minimum = 15, maximum = 1440)]
     pub interval_mins: u32,
+    /// Use NZB file names
+    ///
     /// Name jobs after the NZB file instead of the feed item.
-    #[schema(extensions(("x-label" = json!("Use NZB file names"))))]
     pub use_filenames: bool,
+    /// Odd titles
+    ///
     /// Feeds whose item titles aren't release names.
-    #[schema(extensions(("x-label" = json!("Odd titles"))))]
     pub odd_titles: Vec<String>,
 }
 
@@ -488,12 +577,15 @@ pub struct Rss {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Logging {
-    #[schema(extensions(("x-label" = json!("Level"))))]
+    /// Level
     pub level: LogLevel,
+    /// File size
+    ///
     /// Size of a log file before it rotates.
-    #[schema(extensions(("x-label" = json!("File size"))), value_type = u64)]
+    #[schema(value_type = u64)]
     pub max_bytes: Size,
-    #[schema(extensions(("x-label" = json!("Files kept"))), minimum = 1)]
+    /// Files kept
+    #[schema(minimum = 1)]
     pub backups: u32,
 }
 
@@ -514,27 +606,31 @@ pub enum LogLevel {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Email {
+    /// Server
+    ///
     /// `host:port`. Empty: no email.
-    #[schema(extensions(("x-label" = json!("Server"))))]
     pub server: String,
-    #[schema(extensions(("x-label" = json!("From"))))]
+    /// From
     pub from: String,
-    #[schema(extensions(("x-label" = json!("To"))))]
+    /// To
     pub to: Vec<String>,
-    #[schema(extensions(("x-label" = json!("Username"))))]
+    /// Username
     pub username: String,
-    #[schema(extensions(("x-label" = json!("Password"))))]
+    /// Password
     pub password: String,
-    #[schema(extensions(("x-label" = json!("When a job ends"))))]
+    /// When a job ends
     pub on_job: EmailOnJob,
+    /// On RSS
+    ///
     /// Mail when RSS adds a job.
-    #[schema(extensions(("x-label" = json!("On RSS"))))]
     pub on_rss: bool,
+    /// On problems
+    ///
     /// Mail when the disk is full or the quota is reached.
-    #[schema(extensions(("x-label" = json!("On problems"))))]
     pub on_problems: bool,
+    /// Categories
+    ///
     /// Categories mailed about. `*`: all.
-    #[schema(extensions(("x-label" = json!("Categories"))))]
     pub categories: Vec<String>,
 }
 
@@ -554,17 +650,19 @@ pub enum EmailOnJob {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Notifications {
-    #[schema(extensions(("x-label" = json!("Prowl"))))]
+    /// Prowl
     pub prowl: Prowl,
-    #[schema(extensions(("x-label" = json!("Pushover"))))]
+    /// Pushover
     pub pushover: Pushover,
-    #[schema(extensions(("x-label" = json!("Pushbullet"))))]
+    /// Pushbullet
     pub pushbullet: Pushbullet,
+    /// Webhooks
+    ///
     /// Apprise API servers and JSON webhooks.
-    #[schema(extensions(("x-label" = json!("Webhooks"))))]
     pub webhook: Webhook,
+    /// Script
+    ///
     /// A script run for each notification.
-    #[schema(extensions(("x-label" = json!("Script"))))]
     pub script: NotifyScript,
 }
 
@@ -610,15 +708,17 @@ impl NotifyEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Prowl {
-    #[schema(extensions(("x-label" = json!("Enabled"))))]
+    /// Enabled
     pub enabled: bool,
-    #[schema(extensions(("x-label" = json!("API key"))))]
+    /// API key
     pub api_key: String,
+    /// Categories
+    ///
     /// Categories notified about. `*`: all.
-    #[schema(extensions(("x-label" = json!("Categories"))))]
     pub categories: Vec<String>,
+    /// Events
+    ///
     /// Priority per event, -2 to 2. Events left out aren't sent.
-    #[schema(extensions(("x-label" = json!("Events"))))]
     pub events: BTreeMap<NotifyEvent, i8>,
 }
 
@@ -626,26 +726,31 @@ pub struct Prowl {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Pushover {
-    #[schema(extensions(("x-label" = json!("Enabled"))))]
+    /// Enabled
     pub enabled: bool,
-    #[schema(extensions(("x-label" = json!("App token"))))]
+    /// App token
     pub token: String,
-    #[schema(extensions(("x-label" = json!("User key"))))]
+    /// User key
     pub user_key: String,
+    /// Device
+    ///
     /// Empty: all devices.
-    #[schema(extensions(("x-label" = json!("Device"))))]
     pub device: String,
+    /// Categories
+    ///
     /// Categories notified about. `*`: all.
-    #[schema(extensions(("x-label" = json!("Categories"))))]
     pub categories: Vec<String>,
+    /// Events
+    ///
     /// Priority per event, -2 to 2. Events left out aren't sent.
-    #[schema(extensions(("x-label" = json!("Events"))))]
     pub events: BTreeMap<NotifyEvent, i8>,
+    /// Emergency expiry
+    ///
     /// How long emergency (2) notifications repeat.
-    #[schema(extensions(("x-label" = json!("Emergency expiry"))))]
     pub emergency_expire_secs: u32,
+    /// Emergency retry
+    ///
     /// How often emergency notifications repeat.
-    #[schema(extensions(("x-label" = json!("Emergency retry"))))]
     pub emergency_retry_secs: u32,
 }
 
@@ -653,17 +758,19 @@ pub struct Pushover {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Pushbullet {
-    #[schema(extensions(("x-label" = json!("Enabled"))))]
+    /// Enabled
     pub enabled: bool,
-    #[schema(extensions(("x-label" = json!("API key"))))]
+    /// API key
     pub api_key: String,
+    /// Device
+    ///
     /// Empty: all devices.
-    #[schema(extensions(("x-label" = json!("Device"))))]
     pub device: String,
+    /// Categories
+    ///
     /// Categories notified about. `*`: all.
-    #[schema(extensions(("x-label" = json!("Categories"))))]
     pub categories: Vec<String>,
-    #[schema(extensions(("x-label" = json!("Events"))))]
+    /// Events
     pub events: Vec<NotifyEvent>,
 }
 
@@ -671,18 +778,21 @@ pub struct Pushbullet {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Webhook {
-    #[schema(extensions(("x-label" = json!("Enabled"))))]
+    /// Enabled
     pub enabled: bool,
+    /// URLs
+    ///
     /// `apprise(s)://host/token`, `json(s)://host/path` or `http(s)://…`.
-    #[schema(extensions(("x-label" = json!("URLs"))))]
     pub urls: Vec<String>,
+    /// Categories
+    ///
     /// Categories notified about. `*`: all.
-    #[schema(extensions(("x-label" = json!("Categories"))))]
     pub categories: Vec<String>,
-    #[schema(extensions(("x-label" = json!("Events"))))]
+    /// Events
     pub events: Vec<NotifyEvent>,
+    /// Per-event URLs
+    ///
     /// Other URLs for some events, instead of the ones above.
-    #[schema(extensions(("x-label" = json!("Per-event URLs"))))]
     pub event_urls: BTreeMap<NotifyEvent, Vec<String>>,
 }
 
@@ -690,17 +800,19 @@ pub struct Webhook {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct NotifyScript {
-    #[schema(extensions(("x-label" = json!("Enabled"))))]
+    /// Enabled
     pub enabled: bool,
+    /// Script
+    ///
     /// In the scripts folder.
-    #[schema(extensions(("x-label" = json!("Script"))))]
     pub script: String,
-    #[schema(extensions(("x-label" = json!("Arguments"))))]
+    /// Arguments
     pub arguments: String,
+    /// Categories
+    ///
     /// Categories notified about. `*`: all.
-    #[schema(extensions(("x-label" = json!("Categories"))))]
     pub categories: Vec<String>,
-    #[schema(extensions(("x-label" = json!("Events"))))]
+    /// Events
     pub events: Vec<NotifyEvent>,
 }
 
@@ -710,47 +822,58 @@ pub struct NotifyScript {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Server {
+    /// Display name
+    ///
     /// Shown instead of the name.
-    #[schema(extensions(("x-label" = json!("Display name"))))]
     pub display_name: String,
-    #[schema(extensions(("x-label" = json!("Host"))))]
+    /// Host
     pub host: String,
-    #[schema(extensions(("x-label" = json!("Port"))))]
+    /// Port
     pub port: u16,
-    #[schema(extensions(("x-label" = json!("TLS"))))]
+    /// TLS
     pub tls: bool,
-    #[schema(extensions(("x-label" = json!("Certificate check"))))]
+    /// Certificate check
     pub tls_verify: TlsVerify,
+    /// Ciphers
+    ///
     /// OpenSSL cipher list. Empty: default.
-    #[schema(extensions(("x-label" = json!("Ciphers"))))]
     pub tls_ciphers: String,
-    #[schema(extensions(("x-label" = json!("Username"))))]
+    /// Username
     pub username: String,
-    #[schema(extensions(("x-label" = json!("Password"))))]
+    /// Password
     pub password: String,
-    #[schema(extensions(("x-label" = json!("Connections"))), minimum = 1)]
+    /// Connections
+    #[schema(minimum = 1)]
     pub connections: u16,
+    /// Priority
+    ///
     /// 0 is tried first. Higher numbers are tried when lower ones lack an article.
-    #[schema(extensions(("x-label" = json!("Priority"))), maximum = 99)]
+    #[schema(maximum = 99)]
     pub priority: u8,
-    #[schema(extensions(("x-label" = json!("Enabled"))))]
+    /// Enabled
     pub enabled: bool,
+    /// Required
+    ///
     /// Jobs wait while it is unavailable.
-    #[schema(extensions(("x-label" = json!("Required"))))]
     pub required: bool,
+    /// Optional
+    ///
     /// Skipped for a while after errors, instead of retried.
-    #[schema(extensions(("x-label" = json!("Optional"))))]
     pub optional: bool,
-    #[schema(extensions(("x-label" = json!("Timeout"))))]
+    /// Timeout
     pub timeout_secs: u32,
+    /// Pipelining
+    ///
     /// Requests sent ahead on each connection.
-    #[schema(extensions(("x-label" = json!("Pipelining"))), minimum = 1, maximum = 20)]
+    #[schema(minimum = 1, maximum = 20)]
     pub pipelining: u8,
+    /// Retention
+    ///
     /// Articles older than this aren't requested here. 0: unlimited.
-    #[schema(extensions(("x-label" = json!("Retention"))))]
     pub retention_days: u32,
+    /// Notes
+    ///
     /// For your records, e.g. a block account's expiry.
-    #[schema(extensions(("x-label" = json!("Notes"))))]
     pub notes: String,
 }
 
@@ -801,21 +924,25 @@ pub enum PostProcessingLevel {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Category {
+    /// Folder
+    ///
     /// Inside the complete folder unless absolute. Empty: the category's name.
-    #[schema(extensions(("x-label" = json!("Folder"))))]
     pub dir: String,
-    #[schema(extensions(("x-label" = json!("Priority"))))]
+    /// Priority
     pub priority: Priority,
-    #[schema(extensions(("x-label" = json!("Post-processing"))))]
+    /// Post-processing
     pub post_processing: PostProcessingLevel,
+    /// Script
+    ///
     /// Run after post-processing. Empty: none.
-    #[schema(extensions(("x-label" = json!("Script"))))]
     pub script: String,
+    /// Indexer categories
+    ///
     /// Indexer categories that map here, e.g. `TV*`.
-    #[schema(extensions(("x-label" = json!("Indexer categories"))))]
     pub aliases: Vec<String>,
+    /// Order
+    ///
     /// Position in lists.
-    #[schema(extensions(("x-label" = json!("Order"))))]
     pub order: u32,
 }
 
@@ -823,23 +950,25 @@ pub struct Category {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Feed {
-    #[schema(extensions(("x-label" = json!("URLs"))))]
+    /// URLs
     pub urls: Vec<String>,
-    #[schema(extensions(("x-label" = json!("Enabled"))))]
+    /// Enabled
     pub enabled: bool,
-    #[schema(extensions(("x-label" = json!("Category"))))]
+    /// Category
     pub category: String,
-    #[schema(extensions(("x-label" = json!("Priority"))))]
+    /// Priority
     pub priority: Priority,
-    #[schema(extensions(("x-label" = json!("Post-processing"))))]
+    /// Post-processing
     pub post_processing: PostProcessingLevel,
-    #[schema(extensions(("x-label" = json!("Script"))))]
+    /// Script
     pub script: String,
+    /// Fetch duplicates
+    ///
     /// Add items that are duplicates anyway.
-    #[schema(extensions(("x-label" = json!("Fetch duplicates"))))]
     pub fetch_duplicates: bool,
+    /// Filters
+    ///
     /// Applied in order; the first that decides wins.
-    #[schema(extensions(("x-label" = json!("Filters"))))]
     pub filters: Vec<FeedFilter>,
 }
 
@@ -847,20 +976,21 @@ pub struct Feed {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct FeedFilter {
-    #[schema(extensions(("x-label" = json!("Enabled"))))]
+    /// Enabled
     pub enabled: bool,
-    #[schema(extensions(("x-label" = json!("Type"))))]
+    /// Type
     pub kind: FilterKind,
+    /// Value
+    ///
     /// Text, `*` wildcards or `re:` regex; a size for `at_most`/`at_least`.
-    #[schema(extensions(("x-label" = json!("Value"))))]
     pub value: String,
-    #[schema(extensions(("x-label" = json!("Category"))))]
+    /// Category
     pub category: String,
-    #[schema(extensions(("x-label" = json!("Priority"))))]
+    /// Priority
     pub priority: Priority,
-    #[schema(extensions(("x-label" = json!("Post-processing"))))]
+    /// Post-processing
     pub post_processing: PostProcessingLevel,
-    #[schema(extensions(("x-label" = json!("Script"))))]
+    /// Script
     pub script: String,
 }
 
@@ -886,19 +1016,23 @@ pub enum FilterKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Schedule {
-    #[schema(extensions(("x-label" = json!("Enabled"))))]
+    /// Enabled
     pub enabled: bool,
+    /// Days
+    ///
     /// Days of the week, 1 (Monday) to 7. Empty: every day.
-    #[schema(extensions(("x-label" = json!("Days"))))]
     pub days: Vec<u8>,
+    /// Time
+    ///
     /// `HH:MM`.
-    #[schema(extensions(("x-label" = json!("Time"))))]
     pub time: String,
+    /// Action
+    ///
     /// E.g. `pause`, `resume`, `speedlimit`, `pause_post`, `rss_scan`.
-    #[schema(extensions(("x-label" = json!("Action"))))]
     pub action: String,
+    /// Argument
+    ///
     /// E.g. the limit for `speedlimit`.
-    #[schema(extensions(("x-label" = json!("Argument"))))]
     pub argument: String,
 }
 
@@ -906,25 +1040,31 @@ pub struct Schedule {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Sorter {
-    #[schema(extensions(("x-label" = json!("Enabled"))))]
+    /// Enabled
     pub enabled: bool,
+    /// Pattern
+    ///
     /// Folder and file pattern, e.g. `%sn/Season %s/%sn - %sx%0e - %en.%ext`.
-    #[schema(extensions(("x-label" = json!("Pattern"))))]
     pub pattern: String,
+    /// Categories
+    ///
     /// Categories it applies to.
-    #[schema(extensions(("x-label" = json!("Categories"))))]
     pub categories: Vec<String>,
+    /// Media
+    ///
     /// Media types it applies to. Empty: all.
-    #[schema(extensions(("x-label" = json!("Media"))))]
     pub media: Vec<SortMedia>,
+    /// Minimum size
+    ///
     /// Smaller files are left out. Takes units.
-    #[schema(extensions(("x-label" = json!("Minimum size"))))]
     pub min_size: String,
+    /// Part label
+    ///
     /// Label for multi-part files, e.g. `CD%1`.
-    #[schema(extensions(("x-label" = json!("Part label"))))]
     pub part_label: String,
+    /// Order
+    ///
     /// Position; lower runs first.
-    #[schema(extensions(("x-label" = json!("Order"))))]
     pub order: u32,
 }
 
@@ -942,15 +1082,16 @@ pub enum SortMedia {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Indexer {
-    #[schema(extensions(("x-label" = json!("Enabled"))))]
+    /// Enabled
     pub enabled: bool,
-    #[schema(extensions(("x-label" = json!("URL"))))]
+    /// URL
     pub host: String,
-    #[schema(extensions(("x-label" = json!("API key"))))]
+    /// API key
     pub api_key: String,
+    /// API path
+    ///
     /// Usually `/api`.
-    #[schema(extensions(("x-label" = json!("API path"))))]
     pub api_path: String,
-    #[schema(extensions(("x-label" = json!("Notes"))))]
+    /// Notes
     pub notes: String,
 }

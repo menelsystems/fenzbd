@@ -832,9 +832,11 @@ pub fn to_legacy(s: &Settings, base: &Config) -> Config {
 
     set_notifications(&mut cfg, &s.notifications);
 
-    cfg.servers = s
-        .servers
-        .iter()
+    // Named servers are listed by priority, then name.
+    let mut servers: Vec<(&String, &Server)> = s.servers.iter().collect();
+    servers.sort_by_key(|(name, v)| (v.priority, (*name).clone()));
+    cfg.servers = servers
+        .into_iter()
         .map(|(name, v)| {
             let mut c = crate::ServerConfig {
                 name: name.clone(),
@@ -865,9 +867,10 @@ pub fn to_legacy(s: &Settings, base: &Config) -> Config {
             c
         })
         .collect();
-    cfg.categories = s
-        .categories
-        .iter()
+    let mut categories: Vec<(&String, &Category)> = s.categories.iter().collect();
+    categories.sort_by_key(|(name, v)| (v.order, (*name).clone()));
+    cfg.categories = categories
+        .into_iter()
         .map(|(name, v)| {
             let mut c = crate::Category {
                 name: if name == DEFAULT_CATEGORY {
@@ -909,9 +912,10 @@ pub fn to_legacy(s: &Settings, base: &Config) -> Config {
             f
         })
         .collect();
-    cfg.sorters = s
-        .sorters
-        .iter()
+    let mut sorters: Vec<(&String, &Sorter)> = s.sorters.iter().collect();
+    sorters.sort_by_key(|(name, v)| (v.order, (*name).clone()));
+    cfg.sorters = sorters
+        .into_iter()
         .map(|(name, v)| {
             let mut o = crate::Sorter {
                 name: name.clone(),

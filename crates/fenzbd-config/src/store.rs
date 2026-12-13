@@ -14,16 +14,29 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use serde_json::Value as Json;
 
-use crate::config::{Config, LoadReport};
+use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::ini::Document;
+use crate::settings::layers::{self, SettingPath};
+use crate::settings::{Settings, from_legacy, to_legacy};
 
-/// Owner of the config file and the live typed config.
+/// Owner of the settings: `fenzbd.toml`, the `FENZBD_*` environment, and the
+/// SABnzbd-shaped [`Config`] view the rest of fenzbd reads.
 pub struct ConfigStore {
     path: PathBuf,
-    doc: Mutex<Document>,
+    layers: Mutex<Layers>,
     current: RwLock<Arc<Config>>,
+    settings: RwLock<Arc<Settings>>,
     observers: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
+    renamed_servers: Vec<(String, String)>,
+}
+
+/// The file's and the environment's layers.
+struct Layers {
+    file: Json,
+    env: Json,
+    /// The variable that sets each environment path.
+    env_vars: BTreeMap<SettingPath, String>,
 }
 
 impl std::fmt::Debug for ConfigStore {
@@ -50,15 +63,6 @@ fn bak_path(path: &Path) -> PathBuf {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Read and parse a file; `Ok(None)` when it does not exist.
-fn read_doc(path: &Path) -> Result<Option<std::result::Result<Document, Error>>> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(Some(Document::parse_bytes(&bytes))),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(io_err("read", path, e)),
-    }
 }
 
 /// Follow a chain of symlinks (also dangling ones) to the final path.
@@ -145,63 +149,113 @@ pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
 }
 
 impl ConfigStore {
-    /// Load the config at `path`, creating a default file (with fresh
-    /// `api_key`/`nzb_key`) if there is none.
+    /// Opens the settings next to `path`: `path` itself when it is a `.toml` file, else
+    /// `fenzbd.toml` in its folder. When that doesn't exist but a `sabnzbd.ini` does (`path`,
+    /// or one in the folder), the ini is imported into a new `fenzbd.toml` and left alone.
+    /// Missing API and NZB keys are generated and saved.
     ///
-    /// Recovery follows sabnzbd: a missing file is restored from `<path>.bak`
-    /// when that exists; a file that fails to parse is replaced by the backup if
-    /// the backup parses. Migrations and generated keys are saved immediately.
+    /// Reads `FENZBD_*` from the process environment.
     ///
     /// # Errors
-    /// I/O errors, [`Error::UnsupportedVersion`], or [`Error::InvalidFile`] when
-    /// neither the file nor its backup is usable.
+    /// I/O errors, an unreadable file, or a variable or value that isn't a valid setting.
     pub fn open(path: impl Into<PathBuf>) -> Result<ConfigStore> {
-        let path = path.into();
-        let bak = bak_path(&path);
-        let mut doc = match read_doc(&path)? {
-            Some(Ok(doc)) => doc,
-            Some(Err(first)) => match read_doc(&bak)? {
-                Some(Ok(doc)) => {
-                    tracing::warn!(path = %path.display(), "config unreadable ({first}); restoring backup");
-                    fs::copy(&bak, &path).map_err(|e| io_err("restore", &path, e))?;
-                    doc
-                }
-                _ => {
-                    return Err(Error::InvalidFile {
-                        path,
-                        reason: first.to_string(),
-                    });
-                }
-            },
-            None => match read_doc(&bak)? {
-                Some(Ok(doc)) => {
-                    tracing::warn!(path = %path.display(), "config missing; restoring backup");
-                    fs::copy(&bak, &path).map_err(|e| io_err("restore", &path, e))?;
-                    doc
-                }
-                _ => Document::new(),
-            },
-        };
-        let is_new = !path.exists();
-        let (cfg, report) = Config::load(&mut doc)?;
-        let store = ConfigStore {
-            path,
-            doc: Mutex::new(doc),
-            current: RwLock::new(Arc::new(cfg)),
-            observers: Mutex::default(),
-        };
-        if is_new {
-            if let Some(dir) = store.path.parent().filter(|p| !p.as_os_str().is_empty()) {
-                fs::create_dir_all(dir).map_err(|e| io_err("create", dir, e))?;
-            }
-            store.save_all()?;
-        } else if report.needs_save() {
-            store.save_partial()?;
-        }
-        Ok(store)
+        Self::open_with_env(path, std::env::vars())
     }
 
-    /// Open the config at the platform default location.
+    /// [`ConfigStore::open`] with `vars` instead of the process environment.
+    ///
+    /// # Errors
+    /// As [`ConfigStore::open`].
+    pub fn open_with_env(
+        path: impl Into<PathBuf>,
+        vars: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<ConfigStore> {
+        let given = path.into();
+        let is_toml = given.extension().is_some_and(|e| e == "toml");
+        let dir = given
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+        let path = if is_toml {
+            given.clone()
+        } else {
+            dir.join(SETTINGS_FILE)
+        };
+        let ini = if is_toml {
+            dir.join(crate::DEF_INI_FILE)
+        } else {
+            given
+        };
+
+        let mut renamed_servers = Vec::new();
+        let mut file = match read_settings(&path)? {
+            Some(tree) => tree,
+            None if ini.is_file() => {
+                let (tree, renamed) = import_ini(&ini, &path)?;
+                renamed_servers = renamed;
+                tree
+            }
+            None => Json::Object(serde_json::Map::new()),
+        };
+        let (env, env_vars) = layers::env_layer(vars)
+            .map_err(|e| Error::Settings(format!("{}: {}", e.var, e.reason)))?;
+        let mut settings = effective(&file, &env)?;
+
+        // API and NZB keys are generated once and kept.
+        let mut generated = false;
+        for (key, value) in [
+            ("api_key", &mut settings.web.api_key),
+            ("nzb_key", &mut settings.web.nzb_key),
+        ] {
+            if value.is_empty() {
+                let k = uuid::Uuid::new_v4().simple().to_string();
+                layers::set(
+                    &mut file,
+                    &["web".to_owned(), key.to_owned()],
+                    Some(Json::String(k.clone())),
+                );
+                *value = k;
+                generated = true;
+            }
+        }
+        // With settings only in the environment the folder may be read-only: carry on.
+        if (generated || !path.exists())
+            && let Err(e) = write_settings(&path, &file)
+        {
+            tracing::warn!(
+                "Cannot write {}: {e}. Changes made in the web interface won't be saved{}",
+                path.display(),
+                if generated {
+                    "; set FENZBD_WEB__API_KEY and FENZBD_WEB__NZB_KEY to keep keys across restarts"
+                } else {
+                    ""
+                }
+            );
+        }
+
+        let legacy = to_legacy(&settings, &Config::default());
+        Ok(ConfigStore {
+            path,
+            layers: Mutex::new(Layers {
+                file,
+                env,
+                env_vars,
+            }),
+            current: RwLock::new(Arc::new(legacy)),
+            settings: RwLock::new(Arc::new(settings)),
+            observers: Mutex::default(),
+            renamed_servers,
+        })
+    }
+
+    /// Servers an import just renamed (SABnzbd name, settings name), so data kept under the
+    /// old name (statistics) can follow. Empty unless this open imported a `sabnzbd.ini`.
+    #[must_use]
+    pub fn renamed_servers(&self) -> &[(String, String)] {
+        &self.renamed_servers
+    }
+
+    /// Opens the settings at the platform default location.
     ///
     /// # Errors
     /// As [`ConfigStore::open`]; also fails without a home directory.
@@ -209,27 +263,44 @@ impl ConfigStore {
         let path = crate::paths::default_config_path().ok_or_else(|| {
             io_err(
                 "locate",
-                Path::new("sabnzbd.ini"),
+                Path::new(SETTINGS_FILE),
                 std::io::Error::new(std::io::ErrorKind::NotFound, "no home directory"),
             )
         })?;
         Self::open(path)
     }
 
-    /// The config file path.
+    /// The settings file (`fenzbd.toml`).
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// The current config (cheap `Arc` clone; never blocks on writers for long).
+    /// The SABnzbd-shaped view of the settings (cheap `Arc` clone).
     #[must_use]
     pub fn get(&self) -> Arc<Config> {
         Arc::clone(&self.current.read().unwrap_or_else(PoisonError::into_inner))
     }
 
-    fn publish(&self, cfg: Config) {
-        *self.current.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(cfg);
+    /// The effective settings (cheap `Arc` clone).
+    #[must_use]
+    pub fn settings(&self) -> Arc<Settings> {
+        Arc::clone(&self.settings.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The settings environment variables set, with the variable for each. Those can't be
+    /// changed here.
+    #[must_use]
+    pub fn env_vars(&self) -> BTreeMap<SettingPath, String> {
+        lock(&self.layers).env_vars.clone()
+    }
+
+    fn publish(&self, settings: Settings, legacy: Config) {
+        *self
+            .settings
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Arc::new(settings);
+        *self.current.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(legacy);
         for f in lock(&self.observers).iter() {
             f();
         }
@@ -241,33 +312,32 @@ impl ConfigStore {
         lock(&self.observers).push(Box::new(f));
     }
 
-    fn save_all(&self) -> Result<()> {
-        let cfg = self.get();
-        let mut doc = lock(&self.doc);
-        cfg.write_to(&mut doc, true)?;
-        write_atomic(&self.path, doc.render().as_bytes())
-    }
-
-    fn save_partial(&self) -> Result<()> {
-        let cfg = self.get();
-        let mut doc = lock(&self.doc);
-        cfg.write_to(&mut doc, false)?;
-        write_atomic(&self.path, doc.render().as_bytes())
-    }
-
-    /// Edit the config: `f` mutates a copy which is normalised and validated,
-    /// written to disk and then published. If `f` returns `Err`, or anything later
-    /// fails, nothing is written or published.
+    /// Changes settings: `f` edits a copy; what changed is written to the file and
+    /// published. Nothing changes when `f` fails, or when it touches a setting an
+    /// environment variable sets.
     ///
     /// # Errors
-    /// [`Error::Locked`] when `misc.config_lock` is set (see [`ConfigStore::update_unlocked`]),
-    /// [`Error::Invalid`] when validation fails, or write errors.
+    /// [`Error::SetByEnvironment`], an invalid result, write errors, or `f`'s error.
+    pub fn update_settings<R>(&self, f: impl FnOnce(&mut Settings) -> Result<R>) -> Result<R> {
+        let mut layers_guard = lock(&self.layers);
+        let old = self.settings();
+        let mut new = (*old).clone();
+        let r = f(&mut new)?;
+        self.apply(&mut layers_guard, &old, &new, None)?;
+        Ok(r)
+    }
+
+    /// Edits the SABnzbd-shaped view (for the SABnzbd API). Options settings don't cover
+    /// are kept in memory only.
+    ///
+    /// # Errors
+    /// [`Error::Locked`] when `misc.config_lock` is set, [`Error::SetByEnvironment`],
+    /// [`Error::Invalid`] when validation fails, write errors, or `f`'s error.
     pub fn update<R>(&self, f: impl FnOnce(&mut Config) -> Result<R>) -> Result<R> {
         self.update_inner(f, true)
     }
 
-    /// Like [`ConfigStore::update`] but ignores `misc.config_lock` (for internal
-    /// changes such as clearing the lock itself).
+    /// Like [`ConfigStore::update`] but ignores `misc.config_lock`.
     ///
     /// # Errors
     /// As [`ConfigStore::update`] except for the lock.
@@ -280,52 +350,82 @@ impl ConfigStore {
         f: impl FnOnce(&mut Config) -> Result<R>,
         respect_lock: bool,
     ) -> Result<R> {
-        let mut doc_guard = lock(&self.doc);
+        let mut layers_guard = lock(&self.layers);
         let old = self.get();
         if respect_lock && old.is_locked() {
             return Err(Error::Locked);
         }
-        let mut new = (*old).clone();
-        // All-or-nothing: an error from the closure discards the edited copy.
-        let r = f(&mut new)?;
-        new.normalize();
-        new.validate()?;
-        if new != *old {
-            let mut doc = doc_guard.clone();
-            new.write_to(&mut doc, false)?;
-            let text = doc.render();
-            if text != doc_guard.render() {
-                write_atomic(&self.path, text.as_bytes())?;
-            }
-            *doc_guard = doc;
-            self.publish(new);
+        let mut edited = (*old).clone();
+        let r = f(&mut edited)?;
+        edited.normalize();
+        edited.validate()?;
+        if edited != *old {
+            let old_settings = self.settings();
+            let new = from_legacy(&edited);
+            self.apply(&mut layers_guard, &old_settings, &new, Some(edited))?;
         }
         Ok(r)
     }
 
-    /// Re-read the file from disk, replacing the live config. Returns what the
-    /// load step did (migrations, generated keys).
+    /// Writes the difference between `old` and `new` into the file layer and publishes.
+    fn apply(
+        &self,
+        layers: &mut Layers,
+        old: &Settings,
+        new: &Settings,
+        legacy: Option<Config>,
+    ) -> Result<()> {
+        let to_tree =
+            |s: &Settings| serde_json::to_value(s).map_err(|e| Error::Settings(e.to_string()));
+        let changes = layers::diff(&to_tree(old)?, &to_tree(new)?);
+        if changes.is_empty() {
+            if let Some(l) = legacy {
+                // Only options outside settings changed: keep them for this run.
+                self.publish(new.clone(), l);
+            }
+            return Ok(());
+        }
+        if let Some(var) = changes.iter().find_map(|(p, _)| {
+            layers
+                .env_vars
+                .iter()
+                .find(|(e, _)| layers::overlaps(e, p))
+                .map(|(_, v)| v.clone())
+        }) {
+            return Err(Error::SetByEnvironment(var));
+        }
+        let mut file = layers.file.clone();
+        for (p, v) in changes {
+            layers::set(&mut file, &p, v);
+        }
+        let effective_settings = effective(&file, &layers.env)?;
+        write_settings(&self.path, &file)?;
+        layers.file = file;
+        let base = legacy.unwrap_or_else(|| (*self.get()).clone());
+        let legacy = to_legacy(&effective_settings, &base);
+        self.publish(effective_settings, legacy);
+        Ok(())
+    }
+
+    /// Re-reads the file and the environment, replacing the live settings.
     ///
     /// # Errors
-    /// Read or parse errors; the live config is unchanged then.
-    pub fn reload(&self) -> Result<LoadReport> {
-        let mut doc = match read_doc(&self.path)? {
-            Some(Ok(d)) => d,
-            Some(Err(e)) => {
-                return Err(Error::InvalidFile {
-                    path: self.path.clone(),
-                    reason: e.to_string(),
-                });
-            }
-            None => Document::new(),
+    /// Read or parse errors; the live settings are unchanged then.
+    pub fn reload(&self) -> Result<()> {
+        let mut layers_guard = lock(&self.layers);
+        let file =
+            read_settings(&self.path)?.unwrap_or_else(|| Json::Object(serde_json::Map::new()));
+        let (env, env_vars) = layers::env_layer(std::env::vars())
+            .map_err(|e| Error::Settings(format!("{}: {}", e.var, e.reason)))?;
+        let settings = effective(&file, &env)?;
+        *layers_guard = Layers {
+            file,
+            env,
+            env_vars,
         };
-        let (cfg, report) = Config::load(&mut doc)?;
-        *lock(&self.doc) = doc;
-        self.publish(cfg);
-        if report.needs_save() {
-            self.save_partial()?;
-        }
-        Ok(report)
+        let legacy = to_legacy(&settings, &self.get());
+        self.publish(settings, legacy);
+        Ok(())
     }
 
     /// `mode=get_config`: the object under `"config"`.
@@ -389,4 +489,82 @@ impl ConfigStore {
     pub fn del_config(&self, section: &str, keyword: &str) -> Result<()> {
         self.update(|cfg| cfg.delete_item(section, keyword))
     }
+}
+
+/// The settings file's name.
+pub const SETTINGS_FILE: &str = "fenzbd.toml";
+
+const HEADER: &str = "# fenzbd settings. Reference: docs/configuration.md\n\
+# Only values that differ from the defaults are listed. Settings made with FENZBD_*\n\
+# environment variables take precedence and aren't written here.\n\n";
+
+/// Defaults, overlaid by `file`, overlaid by `env`.
+fn effective(file: &Json, env: &Json) -> Result<Settings> {
+    let mut tree =
+        serde_json::to_value(Settings::default()).map_err(|e| Error::Settings(e.to_string()))?;
+    layers::merge(&mut tree, file);
+    layers::merge(&mut tree, env);
+    layers::complete_items(&mut tree);
+    serde_json::from_value(tree).map_err(|e| Error::Settings(e.to_string()))
+}
+
+/// The file's tree; `None` when there is no file.
+fn read_settings(path: &Path) -> Result<Option<Json>> {
+    let text = match fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io_err("read", path, e)),
+    };
+    let table: toml::Table = toml::from_str(&text).map_err(|e| Error::InvalidFile {
+        path: path.to_path_buf(),
+        reason: e.to_string(),
+    })?;
+    serde_json::to_value(table)
+        .map(Some)
+        .map_err(|e| Error::Settings(e.to_string()))
+}
+
+/// Writes `file` (pruned to non-default values) as TOML.
+fn write_settings(path: &Path, file: &Json) -> Result<()> {
+    let mut tree = file.clone();
+    let defaults =
+        serde_json::to_value(Settings::default()).map_err(|e| Error::Settings(e.to_string()))?;
+    layers::prune(&mut tree, &defaults);
+    strip_nulls(&mut tree);
+    let table: toml::Table =
+        serde_json::from_value(tree).map_err(|e| Error::Settings(e.to_string()))?;
+    let body = toml::to_string_pretty(&table).map_err(|e| Error::Settings(e.to_string()))?;
+    if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(dir).map_err(|e| io_err("create", dir, e))?;
+    }
+    write_atomic(path, format!("{HEADER}{body}").as_bytes())
+}
+
+/// TOML has no null: an unset optional value is simply absent.
+fn strip_nulls(v: &mut Json) {
+    if let Json::Object(m) = v {
+        m.retain(|_, v| !v.is_null());
+        m.values_mut().for_each(strip_nulls);
+    }
+}
+
+/// Imports `ini` into `path`; returns the file layer and the servers whose names changed.
+fn import_ini(ini: &Path, path: &Path) -> Result<(Json, Vec<(String, String)>)> {
+    let bytes = fs::read(ini).map_err(|e| io_err("read", ini, e))?;
+    let mut doc = Document::parse_bytes(&bytes).map_err(|e| Error::InvalidFile {
+        path: ini.to_path_buf(),
+        reason: e.to_string(),
+    })?;
+    let (cfg, _) = Config::load(&mut doc)?;
+    let file =
+        serde_json::to_value(from_legacy(&cfg)).map_err(|e| Error::Settings(e.to_string()))?;
+    write_settings(path, &file)?;
+    tracing::info!(from = %ini.display(), to = %path.display(), "imported SABnzbd settings");
+    let renamed = cfg
+        .servers
+        .iter()
+        .map(|s| (s.name.clone(), crate::settings::key(&s.name)))
+        .filter(|(old, new)| old != new)
+        .collect();
+    Ok((file, renamed))
 }

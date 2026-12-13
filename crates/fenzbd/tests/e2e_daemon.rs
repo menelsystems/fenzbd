@@ -69,9 +69,10 @@ async fn binary_starts_writes_pid_and_shuts_down_via_api() {
         .await
         .unwrap();
     assert!(v["version"].is_string(), "{v}");
-    // -l 0 was stored in the ini.
-    let text = std::fs::read_to_string(&ini).unwrap();
-    assert!(text.contains("log_level = 0"), "{text}");
+    // The ini was imported, and -l 0 was stored in fenzbd.toml next to it.
+    let settings = ini.with_file_name(fenzbd_config::SETTINGS_FILE);
+    let text = std::fs::read_to_string(&settings).unwrap();
+    assert!(text.contains("level = \"warning\""), "{text}");
     assert!(home.path().join("logs").join("sabnzbd.log").exists());
 
     let _ = http

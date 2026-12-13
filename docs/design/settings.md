@@ -58,8 +58,9 @@ FENZBD_CATEGORIES__TV__DIR=tv
 - **Lists** are comma-separated: `FENZBD_WEB__LOCAL_RANGES=10.0.0.0/8,192.168.0.0/16`.
 - **Sizes** take units: `100M`, `1.5G` (binary, like everywhere in fenzbd).
 - **Booleans** are `true`/`false` (also `1`/`0`, `yes`/`no`).
-- An unknown `FENZBD_` variable stops startup with an error naming it, so a typo can't go
-  unnoticed. `FENZBD_CONFIG` and `FENZBD_LOG` are not settings and are exempt.
+- Every setting variable has a `__`. An unknown one stops startup with an error naming it, so
+  a typo can't go unnoticed. `FENZBD_` variables without `__` (`FENZBD_CONFIG`, `FENZBD_LOG`)
+  aren't settings.
 
 ## Migration
 

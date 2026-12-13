@@ -82,9 +82,13 @@ pub fn default_config_path() -> Option<PathBuf> {
     default_roots().map(|r| r.ini)
 }
 
-/// Default roots for this platform, or `None` without a home directory.
+/// Default roots: from `FENZBD_CONFIG` (a settings file or its folder) when set, else this
+/// platform's default; `None` without either a home directory or the variable.
 #[must_use]
 pub fn default_roots() -> Option<PathRoots> {
+    if let Some(p) = std::env::var_os("FENZBD_CONFIG").filter(|p| !p.is_empty()) {
+        return Some(PathRoots::for_ini(&evaluate_ini_path(Path::new(&p))));
+    }
     let home = home_dir()?;
     let lad = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     Some(profile_roots(Os::current(), &home, lad.as_deref()))

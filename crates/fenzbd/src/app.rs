@@ -155,38 +155,44 @@ fn apply_cli_overrides(store: &ConfigStore, opts: &Options) -> Result<()> {
     if !wanted {
         return Ok(());
     }
-    store
-        .update_unlocked(|cfg| {
-            let m = &mut cfg.misc;
-            if let Some(l) = opts.logging {
-                cfg.logging.log_level = l.clamp(-1, 2);
+    let result = store.update_unlocked(|cfg| {
+        let m = &mut cfg.misc;
+        if let Some(l) = opts.logging {
+            cfg.logging.log_level = l.clamp(-1, 2);
+        }
+        if let Some(s) = &opts.server {
+            let (host, port) = split_host(s);
+            if !host.is_empty() {
+                m.host = host;
             }
-            if let Some(s) = &opts.server {
-                let (host, port) = split_host(s);
-                if !host.is_empty() {
-                    m.host = host;
-                }
-                if let Some(p) = port {
-                    m.port = i64::from(p);
-                }
+            if let Some(p) = port {
+                m.port = i64::from(p);
             }
-            if let Some(p) = opts.https {
-                m.https_port = p.to_string();
-                m.enable_https = true;
-            }
-            if let Some(v) = opts.ipv6_hosting {
-                m.ipv6_hosting = v != 0;
-            }
-            if let Some(v) = opts.inet_exposure {
-                m.inet_exposure = v.clamp(0, 5);
-            }
-            if opts.no_login {
-                m.username.clear();
-                m.password = String::new().into();
-            }
+        }
+        if let Some(p) = opts.https {
+            m.https_port = p.to_string();
+            m.enable_https = true;
+        }
+        if let Some(v) = opts.ipv6_hosting {
+            m.ipv6_hosting = v != 0;
+        }
+        if let Some(v) = opts.inet_exposure {
+            m.inet_exposure = v.clamp(0, 5);
+        }
+        if opts.no_login {
+            m.username.clear();
+            m.password = String::new().into();
+        }
+        Ok(())
+    });
+    match result {
+        // Environment variables win over the command line.
+        Err(fenzbd_config::Error::SetByEnvironment(var)) => {
+            tracing::warn!("Command line settings ignored: {var} is set");
             Ok(())
-        })
-        .context("cannot apply command line settings")
+        }
+        r => r.context("cannot apply command line settings"),
+    }
 }
 
 fn bind_ip(host: &str) -> IpAddr {
@@ -396,6 +402,12 @@ impl App {
         let db_path = paths.admin_dir.join("fenzbd.db");
         let store = Store::open(&db_path)
             .with_context(|| format!("cannot open database {}", db_path.display()))?;
+        // Statistics are kept by server name; follow names the settings import changed.
+        for (old, new) in config.renamed_servers() {
+            if let Err(e) = store.stats_rename_server(old, new) {
+                tracing::warn!("Cannot move statistics of server {old} to {new}: {e}");
+            }
+        }
 
         let repair_marker = paths.admin_dir.join("repair-all.sab");
         let repair = opts.repair || opts.repair_all || repair_marker.exists();

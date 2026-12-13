@@ -4,6 +4,7 @@
 //!
 //! See `docs/design/settings.md`.
 
+pub mod fields;
 pub mod layers;
 pub mod legacy;
 pub mod model;
@@ -58,28 +59,34 @@ defaults_from! {
 
 /// Defaults of an item in a named collection: a default SABnzbd item, converted.
 static ITEMS: LazyLock<Settings> = LazyLock::new(|| {
-    let mut cfg = Config::default();
-    cfg.servers = vec![crate::ServerConfig {
-        name: "x".to_owned(),
-        ..crate::ServerConfig::default()
-    }];
-    cfg.categories = vec![crate::Category {
-        name: "x".to_owned(),
-        ..crate::Category::default()
-    }];
-    cfg.rss = vec![crate::RssFeed {
-        name: "x".to_owned(),
-        ..crate::RssFeed::default()
-    }];
-    cfg.sorters = vec![crate::Sorter {
-        name: "x".to_owned(),
-        ..crate::Sorter::default()
-    }];
-    cfg.indexers = vec![crate::Indexer {
-        name: "x".to_owned(),
-        ..crate::Indexer::default()
-    }];
-    cfg.misc.schedlines = vec!["1 0 0 1234567 resume".to_owned()];
+    let item = |name: &str| name.to_owned();
+    let cfg = Config {
+        servers: vec![crate::ServerConfig {
+            name: item("x"),
+            ..crate::ServerConfig::default()
+        }],
+        categories: vec![crate::Category {
+            name: item("x"),
+            ..crate::Category::default()
+        }],
+        rss: vec![crate::RssFeed {
+            name: item("x"),
+            ..crate::RssFeed::default()
+        }],
+        sorters: vec![crate::Sorter {
+            name: item("x"),
+            ..crate::Sorter::default()
+        }],
+        indexers: vec![crate::Indexer {
+            name: item("x"),
+            ..crate::Indexer::default()
+        }],
+        misc: crate::MiscConfig {
+            schedlines: vec!["1 0 0 1234567 resume".to_owned()],
+            ..crate::MiscConfig::default()
+        },
+        ..Config::default()
+    };
     from_legacy(&cfg)
 });
 

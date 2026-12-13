@@ -12,7 +12,7 @@
 
 ---
 
-fenzbd is a Rust reimplementation of [SABnzbd](https://sabnzbd.org). Point Sonarr, Radarr, Lidarr, Prowlarr, nzb360 or LunaSea at it the same way you would point them at SABnzbd. It reads your existing `sabnzbd.ini` and serves the same `/api`.
+fenzbd is a Rust reimplementation of [SABnzbd](https://sabnzbd.org). Point Sonarr, Radarr, Lidarr, Prowlarr, nzb360 or LunaSea at it the same way you would point them at SABnzbd: pick "SABnzbd" as the download client. On first start it imports an existing `sabnzbd.ini`.
 
 Internally it is a ground-up redesign:
 
@@ -30,12 +30,12 @@ Every deliberate behavioural difference is listed in [`docs/DECISIONS.md`](docs/
 
 ## Status
 
-Feature-complete drop-in. Every `/api` mode, the `sabnzbd.ini` read/write path, RSS, the scheduler, the URL grabber, the watched folder, notifications, the login/session layer and the embedded web UI are implemented.
+Feature-complete. The SABnzbd `/api`, RSS, the scheduler, the URL grabber, the watched folder, notifications, the login/session layer and the embedded web UI are implemented.
 
 What the test suite verifies:
 
 - **API contract**: JSON and XML output for every mode, auth, CSRF and request-size hardening, golden responses.
-- **Config**: byte-identical `sabnzbd.ini` load/save round-trip, covering every option.
+- **Settings**: `fenzbd.toml`, `FENZBD_*` environment variables and the `sabnzbd.ini` import.
 - **End-to-end pipeline** (mock NNTP servers, in-process app): two servers with missing articles (failover), par2 repair, unpack of RAR, 7z and zip, TV sorting, user script, history. Also a Sonarr-style add/poll/fetch flow, restart mid-download, failed-download handling, HTTPS with a generated certificate, and daemon mode with a pid file.
 
 Known gaps are listed in [`docs/DECISIONS.md`](docs/DECISIONS.md): for example no direct unpack, no per-connection `fullstatus` details, split zip (`.z01`) is not extracted, and `bind_ip` is ignored.
@@ -72,10 +72,27 @@ No runtime dependencies: par2, RAR, 7z and zip are all built in. Building needs 
 ## Run
 
 ```sh
-fenzbd                          # default config location, same as SABnzbd's
-fenzbd -f /path/to/sabnzbd.ini  # use an existing config (a folder also works)
+fenzbd                          # settings in the default location
+fenzbd -f /path/to/fenzbd.toml  # or a folder; a sabnzbd.ini there is imported once
 fenzbd -s 0.0.0.0:8080 -p       # listen address override, start paused
 ```
+
+### Settings
+
+Settings live in `fenzbd.toml`, and every one can also be set with an environment variable,
+so a container needs nothing else:
+
+```sh
+FENZBD_WEB__API_KEY_FILE=/run/secrets/fenzbd-api-key
+FENZBD_SERVERS__EWEKA__HOST=news.eweka.nl
+FENZBD_SERVERS__EWEKA__USERNAME=me
+FENZBD_SERVERS__EWEKA__PASSWORD_FILE=/run/secrets/eweka
+FENZBD_SERVERS__EWEKA__CONNECTIONS=50
+FENZBD_CATEGORIES__TV__DIR=tv
+```
+
+Every setting and its variable: [`docs/configuration.md`](docs/configuration.md). How the
+file and the environment combine: [`docs/design/settings.md`](docs/design/settings.md).
 
 Then open <http://localhost:8080>. Common flags (full list: `fenzbd --help`):
 

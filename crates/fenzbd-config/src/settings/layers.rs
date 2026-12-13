@@ -13,8 +13,6 @@ use super::model::{Category, Feed, Indexer, Schedule, Server, Settings, Sorter};
 
 /// The environment variable prefix.
 pub const PREFIX: &str = "FENZBD_";
-/// Variables with the prefix that aren't settings.
-pub const NOT_SETTINGS: &[&str] = &["FENZBD_CONFIG", "FENZBD_LOG", "FENZBD_SKIP_UNRAR_TESTS"];
 
 /// A setting's path, e.g. `["servers", "eweka", "host"]`.
 pub type SettingPath = Vec<String>;
@@ -230,7 +228,9 @@ pub fn env_layer(
     let mut sources = BTreeMap::new();
     let mut vars: Vec<(String, String)> = vars
         .into_iter()
-        .filter(|(k, _)| k.starts_with(PREFIX) && !NOT_SETTINGS.contains(&k.as_str()))
+        // Every setting is in a section, so its variable has a `__`; prefixed variables
+        // without one belong to tooling (`FENZBD_CONFIG`, `FENZBD_LOG`).
+        .filter(|(k, _)| k.starts_with(PREFIX) && k.contains("__"))
         .collect();
     vars.sort();
     for (var, raw) in vars {
