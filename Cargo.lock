@@ -801,9 +801,14 @@ dependencies = [
 name = "fenzbd-archive"
 version = "0.1.0"
 dependencies = [
+ "aes",
+ "cbc",
  "crc32fast",
  "fenzbd-archive",
+ "fenzbd-unrar",
+ "hmac",
  "sevenz-rust2",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror",
  "tracing",
@@ -1006,6 +1011,15 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "fenzbd-unrar"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "libc",
+ "thiserror",
 ]
 
 [[package]]

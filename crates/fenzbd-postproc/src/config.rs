@@ -102,8 +102,6 @@ pub struct PostConfig {
     pub fs_rules: FsRules,
     /// Memory budget for par2 repair, in bytes.
     pub par2_memory_limit: usize,
-    /// Explicit `unrar` binary (`None`: `FENZBD_UNRAR`, then `PATH`).
-    pub unrar: Option<PathBuf>,
     /// `nice` parameters for user scripts.
     pub nice: String,
     /// `ionice` parameters for user scripts.
@@ -200,7 +198,6 @@ impl PostConfig {
                 ..FsRules::default()
             },
             par2_memory_limit: 256 * 1024 * 1024,
-            unrar: None,
             nice: m.nice.clone(),
             ionice: m.ionice.clone(),
             script_env: ScriptEnv {

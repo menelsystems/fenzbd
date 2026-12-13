@@ -35,17 +35,14 @@ pub enum ExtractError {
     /// The archive is structurally damaged or not an archive at all.
     #[error("corrupt archive: {0}")]
     Corrupt(String),
-    /// The external tool failed in a way that does not map to a more specific variant.
-    #[error("extraction tool failed (exit code {exit_code:?}): {stderr}")]
+    /// The decompressor failed in a way that does not map to a more specific variant.
+    #[error("extraction failed (code {exit_code:?}): {stderr}")]
     Tool {
-        /// Process exit code, when it exited normally.
+        /// Decompressor status code, when there is one.
         exit_code: Option<i32>,
-        /// Collected diagnostic output of the tool.
+        /// Diagnostic text.
         stderr: String,
     },
-    /// `unrar` could not be located (set `FENZBD_UNRAR` or put it in `PATH`).
-    #[error("unrar executable not found")]
-    NotInstalled,
     /// An archive entry would be written outside the destination directory.
     #[error("archive entry {entry:?} escapes the destination directory")]
     PathTraversal {

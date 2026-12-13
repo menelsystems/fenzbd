@@ -1,0 +1,21 @@
+[package]
+name = "fenzbd-unrar"
+version.workspace = true
+edition.workspace = true
+# Our bindings are MIT OR Apache-2.0; the vendored RARLAB source keeps its own licence
+# (vendor/unrar/license.txt): free to use for extraction, not to build a RAR compressor.
+license = "(MIT OR Apache-2.0) AND LicenseRef-UnRAR"
+rust-version.workspace = true
+publish = false
+links = "unrar"
+description = "RARLAB's UnRAR library, vendored and statically linked, with a safe extraction API"
+
+[dependencies]
+libc = "0.2"
+thiserror.workspace = true
+
+[build-dependencies]
+cc = "1.2"
+
+[lints]
+workspace = true

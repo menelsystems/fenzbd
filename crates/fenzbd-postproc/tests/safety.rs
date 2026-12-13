@@ -88,6 +88,9 @@ async fn name_match_does_not_delete_real_movies() {
     add_file(&mut job, "Proof.of.Life.mkv", &[]);
     let f = fs::OpenOptions::new().write(true).open(&big).unwrap();
     f.set_len(200 * 1024 * 1024).unwrap();
+    // Close it, as the downloader has by post-processing time. An open handle can leave the
+    // size NTFS reports for the path stale.
+    drop(f);
     add_file(&mut job, "Readme.txt", b"hi");
     let mut cfg = env.config();
     cfg.ignore_samples = true;

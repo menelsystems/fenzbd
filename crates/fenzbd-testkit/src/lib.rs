@@ -31,10 +31,3 @@ mod rng;
 pub use app::{API_KEY, NZB_KEY, TestApp, TestAppBuilder};
 pub use client::{ApiClient, poll};
 pub use release::{Article, POST_DATE, Packing, PostedFile, Release, ReleaseBuilder, par2_ids};
-
-/// Whether tests that need the `unrar` binary should be skipped
-/// (`FENZBD_SKIP_UNRAR_TESTS` set to anything but `0`/empty).
-#[must_use]
-pub fn skip_unrar_tests() -> bool {
-    std::env::var("FENZBD_SKIP_UNRAR_TESTS").is_ok_and(|v| !v.is_empty() && v != "0")
-}

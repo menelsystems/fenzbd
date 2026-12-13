@@ -23,6 +23,7 @@ fenzbd-core = { path = "crates/fenzbd-core" }
 fenzbd-services = { path = "crates/fenzbd-services" }
 fenzbd-api = { path = "crates/fenzbd-api" }
 fenzbd-testkit = { path = "crates/fenzbd-testkit" }
+fenzbd-unrar = { path = "crates/fenzbd-unrar" }
 
 # shared external deps (add more here rather than pinning per-crate)
 bytes = "1"

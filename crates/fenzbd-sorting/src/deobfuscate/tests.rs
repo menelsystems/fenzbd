@@ -8,15 +8,10 @@ fn f(path: &str, size: u64) -> (PathBuf, u64) {
     (PathBuf::from(path), size)
 }
 
+/// Rename pairs as `/`-separated strings (Windows joins with `\\`).
 fn targets(r: &[Rename]) -> Vec<(String, String)> {
-    r.iter()
-        .map(|r| {
-            (
-                r.from.to_string_lossy().into_owned(),
-                r.to.to_string_lossy().into_owned(),
-            )
-        })
-        .collect()
+    let s = |p: &std::path::Path| p.to_string_lossy().replace('\\', "/");
+    r.iter().map(|r| (s(&r.from), s(&r.to))).collect()
 }
 
 // ---- is_probably_obfuscated (implemented in fenzbd-nzb) ----------------------------------------

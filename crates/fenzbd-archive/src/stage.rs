@@ -38,7 +38,11 @@ pub(crate) fn safe_join(base: &Path, entry: &str) -> Option<PathBuf> {
                 if drive_like && (c.len() == 2 || cfg!(windows)) {
                     return None;
                 }
-                out.push(c);
+                if cfg!(windows) {
+                    out.push(windows_component(c));
+                } else {
+                    out.push(c);
+                }
                 any = true;
             }
         }
@@ -49,6 +53,45 @@ pub(crate) fn safe_join(base: &Path, entry: &str) -> Option<PathBuf> {
         return None;
     }
     any.then_some(out)
+}
+
+/// Make one path component valid on Windows, as unrar and other extractors do there:
+/// characters Windows forbids become `_`, trailing dots and spaces (which Win32 silently
+/// strips, so two names could collide) are replaced, and reserved device names (`CON`,
+/// `nul.txt`, `COM1`, ...) get a `_` prefix so they cannot open a device.
+pub(crate) fn windows_component(c: &str) -> String {
+    let mut s: String = c
+        .chars()
+        .map(|ch| {
+            if ch < ' ' || matches!(ch, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+                '_'
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let trimmed = s.trim_end_matches(['.', ' ']).len();
+    if trimmed < s.len() {
+        let tail = s.len() - trimmed;
+        s.truncate(trimmed);
+        s.extend(std::iter::repeat_n('_', tail));
+    }
+    let stem = s
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    let reserved = matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || (stem.len() == 4
+        && (stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.as_bytes()[3].is_ascii_digit());
+    if reserved {
+        s.insert(0, '_');
+    }
+    s
 }
 
 /// Fail if `path` exists and is a symlink.
@@ -190,6 +233,22 @@ fn commit_dir(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_component_rules() {
+        assert_eq!(windows_component("plain.mkv"), "plain.mkv");
+        assert_eq!(
+            windows_component("What? Why: <it>|\"*"),
+            "What_ Why_ _it____"
+        );
+        assert_eq!(windows_component("trailing. "), "trailing__");
+        assert_eq!(windows_component("CON"), "_CON");
+        assert_eq!(windows_component("nul.txt"), "_nul.txt");
+        assert_eq!(windows_component("com1.log"), "_com1.log");
+        assert_eq!(windows_component("COM10"), "COM10");
+        assert_eq!(windows_component("console"), "console");
+        assert_eq!(windows_component("a\u{1}b"), "a_b");
+    }
 
     #[test]
     fn safe_join_accepts_normal_paths() {

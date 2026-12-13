@@ -25,10 +25,17 @@ jobs:
       - run: cargo fmt --all --check
 
   clippy:
-    name: clippy
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    name: clippy (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [blacksmith-4vcpu-ubuntu-2604, macos-latest, windows-latest]
     steps:
       - uses: useblacksmith/checkout@v1
+        if: runner.os == 'Linux'
+      - uses: actions/checkout@v6
+        if: runner.os != 'Linux'
       - name: Install toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -70,9 +77,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [blacksmith-4vcpu-ubuntu-2604]
+        os: [blacksmith-4vcpu-ubuntu-2604, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: useblacksmith/checkout@v1
+        if: runner.os == 'Linux'
+      - uses: actions/checkout@v6
+        if: runner.os != 'Linux'
       - name: Install toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -81,19 +94,8 @@ jobs:
         with:
           name: web-dist
           path: web/dist/client
-      - name: Install unrar
-        run: sudo apt-get update -q && sudo apt-get install -yq unrar
-      - name: RAR tests must run in CI
-        run: |
-          if [ -n "${FENZBD_SKIP_UNRAR_TESTS:-}" ]; then
-            echo "FENZBD_SKIP_UNRAR_TESTS is set; RAR end-to-end tests would be skipped" >&2
-            exit 1
-          fi
-          unrar | head -1
-      - run: cargo test --workspace -- --nocapture 2>&1 | tee test.log
-        shell: bash -o pipefail {0}
-      - name: No skipped tests
-        run: "! grep -n 'SKIPPED pipeline_' test.log"
+      # RAR goes through the UnRAR library compiled into the binary; nothing is installed.
+      - run: cargo test --workspace --no-fail-fast
 
   docs:
     name: docs

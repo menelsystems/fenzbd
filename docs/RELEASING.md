@@ -11,6 +11,9 @@ Release is **published** (no manual dispatch, no push trigger).
    `gh release create vX.Y.Z --target main --generate-notes` (add `--prerelease` for `-rc.N`).
 3. The workflow then:
    - checks that the tag equals the workspace version;
+   - builds the web UI once and, from it, native macOS (aarch64, x86_64; deployment target 11.0)
+     and Windows (x86_64, static CRT) binaries. Nothing is pushed unless all of these
+     build;
    - builds the web UI inside the Dockerfile (`web/dist/client`, embedded by `fenzbd-api`'s build.rs)
      (`pnpm -C web install --frozen-lockfile && pnpm -C web build`);
    - cross-compiles static musl binaries (x86_64, aarch64) and the multi-arch image, with no
@@ -19,14 +22,15 @@ Release is **published** (no manual dispatch, no push trigger).
      (stable only) and `sha-<short>`, with BuildKit provenance (`mode=max`) and an SBOM;
    - creates GitHub build-provenance and SBOM attestations for the image digest, and signs the
      digest with cosign (keyless, Sigstore);
-   - uploads `fenzbd-vX.Y.Z-linux-{x86_64,aarch64}-musl.tar.gz` and `SHA256SUMS` to the Release
-     and attests the tarballs;
+   - uploads `fenzbd-vX.Y.Z-linux-{x86_64,aarch64}-musl.tar.gz`,
+     `fenzbd-vX.Y.Z-macos-{aarch64,x86_64}.tar.gz`, `fenzbd-vX.Y.Z-windows-x86_64.zip` and
+     `SHA256SUMS` to the Release and attests every archive;
    - a second job pulls the image by digest and runs the verification commands below.
 
-The tarballs contain `fenzbd`, a static `unrar`, and the README. The image's `unrar` is built from
-RARLAB's freeware source (`unrarsrc-7.3.2`, SHA-256 pinned in the Dockerfile). RARLAB's licence
-allows free redistribution of the `unrar` binary; it does not allow using the source to recreate
-the RAR compression algorithm. fenzbd only extracts.
+The archives contain the `fenzbd` binary, the README, the licences and `LICENSE-UNRAR.txt` (the
+vendored UnRAR source's licence; RAR support is compiled in, so there is no separate `unrar`). The macOS and Windows binaries are not code-signed or notarized: that needs
+an Apple Developer ID and a Windows signing certificate, which the project does not have. The UnRAR licence does not allow using the source to recreate
+the RAR compression algorithm; fenzbd only extracts.
 
 ## What protects publishing
 
@@ -175,11 +179,11 @@ services:
 ## Image design notes
 
 - **Multi-arch without QEMU**: the Dockerfile cross-compiles both architectures on the build
-  host's native architecture (`cargo-zigbuild` for fenzbd, `zig c++ -target <arch>-linux-musl`
-  for `unrar`) and picks the right binaries per `TARGETARCH` in the `scratch` stage. We chose this
+  host's native architecture (`cargo-zigbuild`; the vendored UnRAR C++ is compiled by `zig c++`
+  and linked against zig's static libc++) and picks the right binary per `TARGETARCH` in the `scratch` stage. We chose this
   over per-arch native runners plus a manifest merge because it is one job on one runner, the two
   compiles run in parallel and share one cache, the binary tarballs come from the very same build,
-  and it needs no extra merge/digest plumbing. Zig, cargo-zigbuild, unrar and the base images are
+  and it needs no extra merge/digest plumbing. Zig, cargo-zigbuild and the base images are
   all pinned and SHA-256 verified.
 - **Size**: the `dist` profile (fat LTO, one codegen unit, stripped, `opt-level = 3`,
   `panic = "unwind"`) gives a ~14 MB fenzbd; the whole amd64 image is about 18 MB (uncompressed, `docker image inspect`). CI fails a PR
