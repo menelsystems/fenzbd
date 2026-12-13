@@ -1,11 +1,10 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { api, isNotAvailable, sab, unwrap } from "./client";
 import { pollWhenOffline } from "./live-state";
-import type { ConfigTree, FullStatus } from "./types";
+import type { ConfigTree } from "./types";
 
 /** Polling while the event stream is down. */
 const OFFLINE_POLL_MS = 5000;
-const STATUS_POLL_MS = 2000;
 
 export const keys = {
   all: ["fenzbd"] as const,
@@ -20,7 +19,6 @@ export const keys = {
   configSection: (section: string) => [...keys.config(), section] as const,
   cats: () => [...keys.all, "cats"] as const,
   scripts: () => [...keys.all, "scripts"] as const,
-  status: () => [...keys.all, "status"] as const,
 };
 
 export const versionQuery = queryOptions({
@@ -137,13 +135,4 @@ export const scriptsQuery = queryOptions({
     return res.scripts;
   },
   staleTime: 60_000,
-});
-
-export const statusQuery = queryOptions({
-  queryKey: keys.status(),
-  queryFn: async ({ signal }) => {
-    const res = await sab<{ status: FullStatus }>("fullstatus", { skip_dashboard: 1 }, { signal });
-    return res.status;
-  },
-  refetchInterval: STATUS_POLL_MS,
 });

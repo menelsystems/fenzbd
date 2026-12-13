@@ -166,23 +166,6 @@ export type ServerConfig = {
 
 export type TestResult = { result: boolean; message: string };
 
-export type StatusServer = {
-  servername: string;
-  serveractive: boolean;
-  serveractiveconn: number;
-  servertotalconn: number;
-  serverpriority: number;
-  serveroptional: boolean;
-  servererror: string;
-  serverbps: string;
-};
-
-export type FullStatus = {
-  servers: StatusServer[];
-  completedir: string;
-  downloaddir: string;
-};
-
 export type ServerStats = {
   total: number;
   day: number;
