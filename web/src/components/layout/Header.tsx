@@ -35,12 +35,7 @@ export function Header() {
   return (
     <header className="border-b border-line-soft">
       <div className="mx-auto flex min-h-16 max-w-[1376px] flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3 sm:px-8">
-        <Link
-          to="/"
-          data-cuelume-navigate=""
-          className="flex items-center gap-2.5 text-fg"
-          aria-label="fenzbd overview"
-        >
+        <Link to="/" data-cuelume-tap="" className="flex items-center gap-2.5 text-fg" aria-label="fenzbd overview">
           <LogoIcon />
           <span className="mono text-title font-medium tracking-[-0.01em]">fenzbd</span>
         </Link>
@@ -50,7 +45,7 @@ export function Header() {
               key={item.to}
               to={item.to}
               activeOptions={{ exact: item.exact }}
-              data-cuelume-navigate=""
+              data-cuelume-tap=""
               className="rounded-md px-3 py-2 text-muted hover:text-fg"
               activeProps={{ className: "bg-raised text-fg", "aria-current": "page" }}
             >

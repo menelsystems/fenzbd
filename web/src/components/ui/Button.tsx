@@ -19,7 +19,7 @@ type ButtonProps = {
   children: ReactNode;
 };
 
-export type ButtonCue = "tap" | "toggle" | "open" | "close" | "navigate";
+export type ButtonCue = "tap" | "toggle" | "open" | "close";
 
 const EMPHASIS: Record<ButtonVariant, Emphasis | undefined> = {
   default: undefined,

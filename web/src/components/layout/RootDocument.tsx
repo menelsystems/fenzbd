@@ -1,6 +1,6 @@
 import { TooltipProvider } from "~/components/ui/Tooltip";
 import { HeadContent, Outlet, Scripts } from "@tanstack/react-router";
-import { bind } from "cuelume";
+import { bind, setTheme } from "cuelume";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { Toaster } from "~/components/ui/Toaster";
@@ -11,6 +11,8 @@ export function RootDocument({ children }: { children: ReactNode }) {
   // Plays the `data-cuelume-*` cues the UI wrappers put on their controls.
   useEffect(() => {
     restoreSound();
+    // Dry mechanical clicks rather than the default glass and air.
+    setTheme("mech");
     return bind();
   }, []);
   return (

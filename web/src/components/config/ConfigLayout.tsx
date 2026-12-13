@@ -16,7 +16,7 @@ export function ConfigLayout() {
             key={section.id}
             to="/config/$section"
             params={{ section: section.id }}
-            data-cuelume-navigate=""
+            data-cuelume-tap=""
             className="rounded-md px-3 py-2 text-muted hover:text-fg"
             activeProps={{ className: "bg-raised text-fg", "aria-current": "page" }}
           >
