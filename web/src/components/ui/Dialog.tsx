@@ -25,8 +25,8 @@ const FIELD = "input:not([type=hidden]):not([type=file]), textarea";
 export function Dialog({ title, onClose, children, footer, wide = false, drawer = false }: DialogProps) {
   const popup = useRef<HTMLDivElement>(null);
   const shape = drawer
-    ? "top-0 right-0 h-dvh w-[min(720px,100vw)] border-y-0 border-r-0"
-    : `top-1/2 left-1/2 max-h-[calc(100dvh-32px)] -translate-1/2 rounded-[10px] ${wide ? "w-[min(760px,calc(100vw-32px))]" : "w-[min(480px,calc(100vw-32px))]"}`;
+    ? "top-0 right-0 h-dvh w-[min(720px,100vw)] border-y-0 border-r-0 transition-[opacity,translate] duration-200 ease-out starting:translate-x-6 starting:opacity-0"
+    : `top-1/2 left-1/2 max-h-[calc(100dvh-32px)] -translate-1/2 rounded-[10px] transition-[opacity,scale] duration-150 ease-out starting:scale-[0.96] starting:opacity-0 ${wide ? "w-[min(760px,calc(100vw-32px))]" : "w-[min(480px,calc(100vw-32px))]"}`;
   return (
     <Base.Root
       open
@@ -38,7 +38,7 @@ export function Dialog({ title, onClose, children, footer, wide = false, drawer 
       }}
     >
       <Base.Portal>
-        <Base.Backdrop className="fixed inset-0 bg-black/60" />
+        <Base.Backdrop className="fixed inset-0 bg-black/60 transition-opacity duration-150 ease-out starting:opacity-0" />
         <Base.Popup
           ref={popup}
           // A form dialog starts in its first field; others on their first control.
@@ -50,7 +50,7 @@ export function Dialog({ title, onClose, children, footer, wide = false, drawer 
             <Base.Close
               aria-label="Close"
               data-cuelume-close=""
-              className="grid size-8 cursor-pointer place-items-center rounded-md text-muted hover:bg-hover hover:text-fg"
+              className="relative -mr-2 grid size-8 cursor-pointer place-items-center rounded-md text-muted transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-hover hover:text-fg"
             >
               <CloseIcon />
             </Base.Close>

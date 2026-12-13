@@ -1,6 +1,7 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { Menu as Base } from "@base-ui/react/menu";
 import type { ReactNode } from "react";
+import { popupMotion } from "./styles";
 import { playDismiss } from "~/lib/sound";
 
 export type MenuItem =
@@ -113,7 +114,7 @@ export function Menu({ label, trigger, items, triggerClassName, align = "start",
         <Base.Positioner align={align} sideOffset={4} className="z-50 outline-none">
           <Base.Popup
             aria-label={label}
-            className="flex max-h-(--available-height) min-w-44 flex-col overflow-y-auto rounded-lg border border-line-strong bg-raised p-1 text-body text-fg shadow-xl shadow-black/40 outline-none"
+            className={`flex max-h-(--available-height) min-w-44 flex-col overflow-y-auto rounded-[10px] border border-line-strong bg-raised p-1 text-body text-fg shadow-xl shadow-black/40 outline-none ${popupMotion}`}
           >
             {sections(items).map((section) => (
               <Base.Group key={section.heading ?? ""}>

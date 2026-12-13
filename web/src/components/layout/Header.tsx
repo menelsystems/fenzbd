@@ -14,6 +14,10 @@ const NAV = [
   { to: "/config", label: "Config", exact: false },
 ] as const;
 
+// Both icons stay mounted and cross-fade, so the swap animates both ways.
+const ICON_SWAP = "grid transition-[opacity,scale,filter] duration-300 ease-[cubic-bezier(0.2,0,0,1)]";
+const HIDDEN = "scale-25 opacity-0 blur-[4px]";
+
 function SoundToggle() {
   const on = useSoundEnabled();
   return (
@@ -25,7 +29,14 @@ function SoundToggle() {
         void setSoundEnabled(!on);
       }}
     >
-      {on ? <SoundIcon /> : <MuteIcon />}
+      <span className="relative grid size-3.5 place-items-center">
+        <span className={`${ICON_SWAP} ${on ? "" : HIDDEN}`}>
+          <SoundIcon />
+        </span>
+        <span className={`absolute inset-0 ${ICON_SWAP} ${on ? HIDDEN : ""}`}>
+          <MuteIcon />
+        </span>
+      </span>
     </Button>
   );
 }
@@ -46,7 +57,7 @@ export function Header() {
               to={item.to}
               activeOptions={{ exact: item.exact }}
               data-cuelume-tap=""
-              className="rounded-md px-3 py-2 text-muted hover:text-fg"
+              className="rounded-md px-3 py-2 text-muted transition-colors hover:text-fg"
               activeProps={{ className: "bg-raised text-fg", "aria-current": "page" }}
             >
               {item.label}
