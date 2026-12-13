@@ -174,7 +174,12 @@ fn imports_sabnzbd_ini_once() {
     assert_eq!(s.downloads.speed_limit_percent, 100);
     assert_eq!(s.schedules.len(), 2);
     // An event turned off stays off after a restart.
-    assert!(!s.notifications.prowl.events.contains_key(&fenzbd_config::settings::NotifyEvent::Complete));
+    assert!(
+        !s.notifications
+            .prowl
+            .events
+            .contains_key(&fenzbd_config::settings::NotifyEvent::Complete)
+    );
     let restarted = ConfigStore::open_with_env(&ini, none()).unwrap();
     assert_eq!(restarted.settings().notifications, s.notifications);
     assert_eq!(restarted.settings().servers, s.servers);
@@ -222,10 +227,16 @@ fn sabnzbd_api_edits_touch_only_what_they_change() {
     )
     .unwrap();
     // A schedule from the environment: SABnzbd-API edits elsewhere must still work.
-    let store = ConfigStore::open_with_env(&path, env(&[("FENZBD_SCHEDULES__WEEKEND__ACTION", "pause")])).unwrap();
+    let store = ConfigStore::open_with_env(
+        &path,
+        env(&[("FENZBD_SCHEDULES__WEEKEND__ACTION", "pause")]),
+    )
+    .unwrap();
     let mut params = BTreeMap::new();
     params.insert("value".to_owned(), "1".to_owned());
-    store.set_config("misc", Some("pre_check"), &params).unwrap();
+    store
+        .set_config("misc", Some("pre_check"), &params)
+        .unwrap();
     let s = store.settings();
     assert!(s.downloads.pre_check);
     assert_eq!(

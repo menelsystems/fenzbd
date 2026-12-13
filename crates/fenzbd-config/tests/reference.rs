@@ -8,7 +8,10 @@ fn configuration_reference_is_current() {
         std::fs::write(&path, &want).unwrap();
         return;
     }
-    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    // Checkouts may turn line endings into CRLF.
+    let have = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
     assert!(
         have == want,
         "docs/configuration.md is stale: run FENZBD_UPDATE_DOCS=1 cargo test -p fenzbd-config --test reference"
