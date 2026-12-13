@@ -49,6 +49,7 @@ pub mod kind;
 mod password;
 mod paths;
 mod schema;
+pub mod settings;
 mod store;
 mod types;
 pub mod units;

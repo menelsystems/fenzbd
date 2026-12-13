@@ -7,7 +7,10 @@ rust-version.workspace = true
 
 [dependencies]
 fenzbd-core.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+toml = "0.9"
+utoipa = "6"
 thiserror.workspace = true
 tracing.workspace = true
 uuid = { version = "1.26.1", features = ["v4"] }
