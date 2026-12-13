@@ -26,6 +26,7 @@ export function BulkBar({ selected, onClear }: BulkBarProps) {
     >
       <span className="mono mr-2 text-meta">{selected.length} selected</span>
       <Toolbar.Button
+        data-cuelume-tap=""
         className={buttonClass("default", "sm")}
         onClick={() => {
           action.mutate({ kind: "pause", ids });
@@ -34,6 +35,7 @@ export function BulkBar({ selected, onClear }: BulkBarProps) {
         Pause
       </Toolbar.Button>
       <Toolbar.Button
+        data-cuelume-tap=""
         className={buttonClass("default", "sm")}
         onClick={() => {
           action.mutate({ kind: "resume", ids });
@@ -76,6 +78,8 @@ export function BulkBar({ selected, onClear }: BulkBarProps) {
         }))}
       />
       <Toolbar.Button
+        data-cuelume-open=""
+        data-cuelume-emphasis="strong"
         className={buttonClass("danger", "sm")}
         onClick={() => {
           setConfirming(true);
@@ -84,7 +88,12 @@ export function BulkBar({ selected, onClear }: BulkBarProps) {
         Delete
       </Toolbar.Button>
       <span className="flex-1" />
-      <Toolbar.Button className={buttonClass("ghost", "sm")} onClick={onClear}>
+      <Toolbar.Button
+        data-cuelume-tap=""
+        data-cuelume-emphasis="subtle"
+        className={buttonClass("ghost", "sm")}
+        onClick={onClear}
+      >
         Clear
       </Toolbar.Button>
       {confirming ? (

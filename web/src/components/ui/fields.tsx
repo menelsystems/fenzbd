@@ -6,6 +6,7 @@ import { Checkbox } from "./Checkbox";
 import type { CheckboxProps } from "./Checkbox";
 import { ChevronIcon } from "./icons";
 import { inputClass, labelClass, optionClass, popupClass } from "./styles";
+import { playDismiss } from "~/lib/sound";
 
 type TextFieldProps = {
   label: string;
@@ -37,6 +38,7 @@ export function TextField({ label, className = "", onChange, ...input }: TextFie
         spellCheck={input.spellCheck}
         min={input.min}
         required={input.required}
+        data-cuelume-type=""
         className={inputClass}
       />
     </Field.Root>
@@ -76,9 +78,16 @@ export function SelectField({
             onValueChange?.(next);
           }
         }}
+        onOpenChange={(open, details) => {
+          playDismiss(open, details.reason, "subtle");
+        }}
       >
         <Select.Label className={labelClass}>{label}</Select.Label>
-        <Select.Trigger className={`${inputClass} flex cursor-pointer items-center justify-between gap-2 text-left`}>
+        <Select.Trigger
+          data-cuelume-open=""
+          data-cuelume-emphasis="subtle"
+          className={`${inputClass} flex cursor-pointer items-center justify-between gap-2 text-left`}
+        >
           <Select.Value className="truncate" />
           <Select.Icon className="text-muted">
             <ChevronIcon />
@@ -89,7 +98,7 @@ export function SelectField({
             <Select.Popup className={popupClass}>
               <Select.List>
                 {options.map((option) => (
-                  <Select.Item key={option.value} value={option.value} className={optionClass}>
+                  <Select.Item key={option.value} value={option.value} data-cuelume-select="" className={optionClass}>
                     <Select.ItemIndicator className="w-3 text-primary">•</Select.ItemIndicator>
                     <Select.ItemText>{option.label}</Select.ItemText>
                   </Select.Item>

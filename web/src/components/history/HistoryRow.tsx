@@ -56,6 +56,7 @@ function Details({ slot }: { slot: HistoryEntry }) {
         <Button
           size="sm"
           variant="danger"
+          cue="close"
           onClick={() => {
             history.mutate({ kind: "delete", ids: [slot.id], deleteFiles: failed });
           }}
@@ -75,6 +76,8 @@ export function HistoryRow({ slot }: { slot: HistoryEntry }) {
       <BaseButton
         aria-expanded={open}
         aria-controls={panelId}
+        data-cuelume-tap={open ? "close" : "open"}
+        data-cuelume-emphasis="subtle"
         onClick={() => {
           setOpen((value) => !value);
         }}

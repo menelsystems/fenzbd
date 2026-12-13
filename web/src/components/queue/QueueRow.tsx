@@ -150,6 +150,7 @@ export function QueueRow({ slot, selected, onToggle, drag }: QueueRowProps) {
         <Button
           variant="ghost"
           size="sm"
+          cue="toggle"
           className="w-8 px-0"
           aria-label={paused ? `Resume ${slot.name}` : `Pause ${slot.name}`}
           onClick={() => {

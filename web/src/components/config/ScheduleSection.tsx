@@ -67,6 +67,7 @@ export function ScheduleSection() {
                 <Button
                   size="sm"
                   variant="danger"
+                  cue="close"
                   aria-label={`Delete ${line}`}
                   onClick={() => {
                     store(lines.filter((other) => other !== line));

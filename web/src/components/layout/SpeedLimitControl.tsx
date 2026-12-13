@@ -34,7 +34,9 @@ function CustomLimitDialog({ onClose, onSubmit }: { onClose: () => void; onSubmi
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button cue="close" onClick={onClose}>
+            Cancel
+          </Button>
           <Button type="submit" form={formId} variant="primary">
             Apply
           </Button>

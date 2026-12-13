@@ -23,7 +23,7 @@ export function RecentTable({ items }: { items: HistoryItem[] }) {
           Recently finished
         </h2>
         <span className="flex-1" />
-        <Link to="/history" className="text-meta text-muted hover:text-fg">
+        <Link to="/history" data-cuelume-navigate="" className="text-meta text-muted hover:text-fg">
           All history →
         </Link>
       </div>

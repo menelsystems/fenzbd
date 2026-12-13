@@ -16,6 +16,7 @@ export function Pager({ page, pageSize, total, onPage }: PagerProps) {
       </span>
       <Button
         size="sm"
+        cue="navigate"
         disabled={page <= 1}
         onClick={() => {
           onPage(page - 1);
@@ -25,6 +26,7 @@ export function Pager({ page, pageSize, total, onPage }: PagerProps) {
       </Button>
       <Button
         size="sm"
+        cue="navigate"
         disabled={page >= pages}
         onClick={() => {
           onPage(page + 1);

@@ -28,6 +28,7 @@ export function Checkbox({
         onCheckedChange?.(next);
       }}
       aria-label={ariaLabel}
+      data-cuelume-toggle=""
       className="relative grid size-4 shrink-0 cursor-pointer after:absolute after:-inset-[5px] after:content-[''] place-items-center rounded-[4px] border border-line-strong bg-ground text-ground data-checked:border-primary data-checked:bg-primary data-indeterminate:border-primary data-indeterminate:bg-primary"
     >
       <Base.Indicator className="grid place-items-center">

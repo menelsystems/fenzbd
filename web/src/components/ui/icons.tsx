@@ -101,6 +101,24 @@ export function TrashIcon({ size = 14 }: IconProps) {
   );
 }
 
+export function SoundIcon({ size = 14 }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M2 5.5h2l3-2.5v8l-3-2.5H2z" />
+      <path d="M9.5 5a2.5 2.5 0 010 4M11 3.5a4.5 4.5 0 010 7" />
+    </Svg>
+  );
+}
+
+export function MuteIcon({ size = 14 }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M2 5.5h2l3-2.5v8l-3-2.5H2z" />
+      <path d="M9.5 5.5l3 3M12.5 5.5l-3 3" />
+    </Svg>
+  );
+}
+
 export function LogoIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true" focusable="false">

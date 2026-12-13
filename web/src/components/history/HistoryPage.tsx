@@ -48,6 +48,7 @@ export function HistoryPage() {
             <Toggle
               key={option.label}
               value={option.label}
+              data-cuelume-select=""
               className="cursor-pointer rounded px-3 py-1.5 text-meta text-muted hover:text-fg data-pressed:bg-raised data-pressed:text-fg"
             >
               {option.label}

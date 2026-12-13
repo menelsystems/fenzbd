@@ -50,6 +50,7 @@ export function ApiKeyPanel() {
         <Button
           size="sm"
           variant="danger"
+          cue="open"
           onClick={() => {
             setConfirming(true);
           }}

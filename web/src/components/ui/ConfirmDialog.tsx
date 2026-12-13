@@ -10,9 +10,12 @@ export function ConfirmDialog({ title, detail, action, onConfirm, onClose }: Con
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button cue="close" onClick={onClose}>
+            Cancel
+          </Button>
           <Button
             variant="danger"
+            cue="close"
             onClick={() => {
               onConfirm();
               onClose();

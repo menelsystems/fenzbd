@@ -31,7 +31,7 @@ export function CurrentJob({ job, progress, now }: CurrentJobProps) {
         </h2>
         <div className="flex items-center gap-3">
           <p className="m-0 text-body text-muted">Empty</p>
-          <Button size="sm" onClick={() => openAdd()}>
+          <Button size="sm" cue="open" onClick={() => openAdd()}>
             Add NZB
           </Button>
         </div>

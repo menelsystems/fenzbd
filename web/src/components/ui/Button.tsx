@@ -1,4 +1,5 @@
 import { Button as Base } from "@base-ui/react/button";
+import type { Emphasis } from "cuelume";
 import type { MouseEventHandler, ReactNode } from "react";
 import { buttonClass } from "./button-class";
 import type { ButtonSize, ButtonVariant } from "./button-class";
@@ -12,8 +13,19 @@ type ButtonProps = {
   onClick?: MouseEventHandler<HTMLElement>;
   "aria-label"?: string;
   "aria-pressed"?: boolean;
+  /** The click sound. Defaults to `toggle` for a pressed-state button, else `tap`. */
+  cue?: ButtonCue;
   className?: string;
   children: ReactNode;
+};
+
+export type ButtonCue = "tap" | "toggle" | "open" | "close" | "navigate";
+
+const EMPHASIS: Record<ButtonVariant, Emphasis | undefined> = {
+  default: undefined,
+  primary: undefined,
+  ghost: "subtle",
+  danger: "strong",
 };
 
 export function Button({
@@ -25,6 +37,7 @@ export function Button({
   onClick,
   "aria-label": ariaLabel,
   "aria-pressed": ariaPressed,
+  cue,
   className = "",
   children,
 }: ButtonProps) {
@@ -37,6 +50,8 @@ export function Button({
       onClick={onClick}
       aria-label={ariaLabel}
       aria-pressed={ariaPressed}
+      data-cuelume-tap={cue ?? (ariaPressed === undefined ? "tap" : "toggle")}
+      data-cuelume-emphasis={EMPHASIS[variant]}
       className={`${buttonClass(variant, size)} ${className}`}
     >
       {children}

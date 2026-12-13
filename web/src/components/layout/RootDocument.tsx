@@ -1,10 +1,18 @@
 import { TooltipProvider } from "~/components/ui/Tooltip";
 import { HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import { bind } from "cuelume";
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { Toaster } from "~/components/ui/Toaster";
+import { restoreSound } from "~/lib/sound";
 
 /** The SPA shell: prerendered once at build time, with the server's placeholders in `<head>`. */
 export function RootDocument({ children }: { children: ReactNode }) {
+  // Plays the `data-cuelume-*` cues the UI wrappers put on their controls.
+  useEffect(() => {
+    restoreSound();
+    return bind();
+  }, []);
   return (
     <html lang="en">
       <head>

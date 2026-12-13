@@ -57,7 +57,9 @@ export function ItemDialog({ section, title, specs, item, name, testable = false
               {test.isPending ? "Testing…" : "Test"}
             </Button>
           ) : null}
-          <Button onClick={onClose}>Cancel</Button>
+          <Button cue="close" onClick={onClose}>
+            Cancel
+          </Button>
           <Button type="submit" form={formId} variant="primary" disabled={save.isPending}>
             Save
           </Button>

@@ -58,6 +58,7 @@ export function ListSection({
         <span className="flex-1" />
         <Button
           size="sm"
+          cue="open"
           onClick={() => {
             setEditing({ item: defaults, name: null });
           }}
@@ -83,6 +84,7 @@ export function ListSection({
                 </div>
                 <Button
                   size="sm"
+                  cue="open"
                   onClick={() => {
                     setEditing({ item, name });
                   }}
@@ -93,6 +95,7 @@ export function ListSection({
                   <Button
                     size="sm"
                     variant="danger"
+                    cue="open"
                     aria-label={`Delete ${label(item)}`}
                     onClick={() => {
                       setDeleting(name);

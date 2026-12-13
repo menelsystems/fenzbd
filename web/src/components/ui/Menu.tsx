@@ -1,6 +1,7 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { Menu as Base } from "@base-ui/react/menu";
 import type { ReactNode } from "react";
+import { playDismiss } from "~/lib/sound";
 
 export type MenuItem =
   | { kind: "heading"; label: string }
@@ -47,6 +48,7 @@ function itemTone(entry: Entry): string {
 function ActionItem({ entry }: { entry: Entry }) {
   return (
     <Base.Item
+      data-cuelume-select=""
       onClick={() => {
         entry.onSelect();
       }}
@@ -73,7 +75,13 @@ function SectionItems({ entries }: { entries: Entry[] }) {
           entry.checked === undefined ? (
             <ActionItem key={entry.label} entry={entry} />
           ) : (
-            <Base.RadioItem key={entry.label} value={index} closeOnClick className={itemTone(entry)}>
+            <Base.RadioItem
+              key={entry.label}
+              value={index}
+              closeOnClick
+              data-cuelume-select=""
+              className={itemTone(entry)}
+            >
               <span className="w-3 text-primary" aria-hidden="true">
                 <Base.RadioItemIndicator>•</Base.RadioItemIndicator>
               </span>
@@ -89,12 +97,17 @@ function SectionItems({ entries }: { entries: Entry[] }) {
 
 export function Menu({ label, trigger, items, triggerClassName, align = "start", inToolbar = false }: MenuProps) {
   const button = (
-    <Base.Trigger aria-label={label} className={triggerClassName}>
+    <Base.Trigger aria-label={label} data-cuelume-open="" data-cuelume-emphasis="subtle" className={triggerClassName}>
       {trigger}
     </Base.Trigger>
   );
   return (
-    <Base.Root modal={false}>
+    <Base.Root
+      modal={false}
+      onOpenChange={(open, details) => {
+        playDismiss(open, details.reason, "subtle");
+      }}
+    >
       {inToolbar ? <Toolbar.Button render={button} /> : button}
       <Base.Portal>
         <Base.Positioner align={align} sideOffset={4} className="z-50 outline-none">

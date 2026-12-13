@@ -15,6 +15,7 @@ export function SearchInput({ label, value, onSearch }: SearchInputProps) {
       type="search"
       aria-label={label}
       placeholder="Search"
+      data-cuelume-type=""
       value={text}
       onChange={(event) => {
         const next = event.currentTarget.value;

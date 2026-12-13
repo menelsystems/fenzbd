@@ -2,6 +2,7 @@ import { Dialog as Base } from "@base-ui/react/dialog";
 import { useRef } from "react";
 import type { ReactNode } from "react";
 import { CloseIcon } from "./icons";
+import { playDismiss } from "~/lib/sound";
 
 type DialogProps = {
   title: string;
@@ -29,7 +30,8 @@ export function Dialog({ title, onClose, children, footer, wide = false, drawer 
   return (
     <Base.Root
       open
-      onOpenChange={(open) => {
+      onOpenChange={(open, details) => {
+        playDismiss(open, details.reason);
         if (!open) {
           onClose();
         }
@@ -47,6 +49,7 @@ export function Dialog({ title, onClose, children, footer, wide = false, drawer 
             <Base.Title className="m-0 min-w-0 flex-1 truncate text-title font-medium">{title}</Base.Title>
             <Base.Close
               aria-label="Close"
+              data-cuelume-close=""
               className="grid size-8 cursor-pointer place-items-center rounded-md text-muted hover:bg-hover hover:text-fg"
             >
               <CloseIcon />

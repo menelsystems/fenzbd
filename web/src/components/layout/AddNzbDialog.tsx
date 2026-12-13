@@ -57,7 +57,9 @@ export function AddNzbDialog({ initialFiles, onClose }: { initialFiles: File[]; 
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button cue="close" onClick={onClose}>
+            Cancel
+          </Button>
           <Button type="submit" form={formId} variant="primary" disabled={!ready || add.isPending}>
             {add.isPending ? "Adding…" : "Add"}
           </Button>
@@ -77,6 +79,7 @@ export function AddNzbDialog({ initialFiles, onClose }: { initialFiles: File[]; 
               <Tabs.Tab
                 key={option}
                 value={option}
+                data-cuelume-select=""
                 className="cursor-pointer rounded px-3 py-1.5 text-body text-muted hover:text-fg data-active:bg-raised data-active:text-fg"
               >
                 {option === "file" ? "File" : "URL"}

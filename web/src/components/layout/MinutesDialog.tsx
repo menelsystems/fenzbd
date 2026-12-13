@@ -22,7 +22,9 @@ export function MinutesDialog({ onClose, onSubmit }: MinutesDialogProps) {
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button cue="close" onClick={onClose}>
+            Cancel
+          </Button>
           <Button type="submit" form={formId} variant="primary">
             Pause
           </Button>

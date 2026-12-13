@@ -79,6 +79,7 @@ export function QueuePage() {
           <p className="m-0 text-body text-muted">Empty</p>
           <Button
             size="sm"
+            cue="open"
             onClick={() => {
               openAdd();
             }}
