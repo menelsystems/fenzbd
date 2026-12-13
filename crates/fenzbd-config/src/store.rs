@@ -28,7 +28,6 @@ pub struct ConfigStore {
     current: RwLock<Arc<Config>>,
     settings: RwLock<Arc<Settings>>,
     observers: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
-    renamed_servers: Vec<(String, String)>,
 }
 
 /// The file's and the environment's layers.
@@ -187,14 +186,9 @@ impl ConfigStore {
             given
         };
 
-        let mut renamed_servers = Vec::new();
         let mut file = match read_settings(&path)? {
             Some(tree) => tree,
-            None if ini.is_file() => {
-                let (tree, renamed) = import_ini(&ini, &path)?;
-                renamed_servers = renamed;
-                tree
-            }
+            None if ini.is_file() => import_ini(&ini, &path)?,
             None => Json::Object(serde_json::Map::new()),
         };
         let (env, env_vars) = layers::env_layer(vars)
@@ -207,6 +201,12 @@ impl ConfigStore {
             ("api_key", &mut settings.web.api_key),
             ("nzb_key", &mut settings.web.nzb_key),
         ] {
+            let at = vec!["web".to_owned(), key.to_owned()];
+            if value.is_empty()
+                && let Some(var) = env_vars.get(&at)
+            {
+                return Err(Error::Settings(format!("{var} is empty")));
+            }
             if value.is_empty() {
                 let k = uuid::Uuid::new_v4().simple().to_string();
                 layers::set(
@@ -244,15 +244,7 @@ impl ConfigStore {
             current: RwLock::new(Arc::new(legacy)),
             settings: RwLock::new(Arc::new(settings)),
             observers: Mutex::default(),
-            renamed_servers,
         })
-    }
-
-    /// Servers an import just renamed (SABnzbd name, settings name), so data kept under the
-    /// old name (statistics) can follow. Empty unless this open imported a `sabnzbd.ini`.
-    #[must_use]
-    pub fn renamed_servers(&self) -> &[(String, String)] {
-        &self.renamed_servers
     }
 
     /// Opens the settings at the platform default location.
@@ -360,9 +352,25 @@ impl ConfigStore {
         edited.normalize();
         edited.validate()?;
         if edited != *old {
-            let old_settings = self.settings();
-            let new = from_legacy(&edited);
-            self.apply(&mut layers_guard, &old_settings, &new, Some(edited))?;
+            // Apply only what the edit changed: the SABnzbd view doesn't hold everything
+            // settings can (item names, some values), so the rest must stay as it is.
+            let to_tree =
+                |s: &Settings| serde_json::to_value(s).map_err(|e| Error::Settings(e.to_string()));
+            let before = from_legacy(&old);
+            let after = from_legacy(&edited);
+            let current = self.settings();
+            let mut tree = to_tree(&current)?;
+            for (p, v) in layers::diff(&to_tree(&before)?, &to_tree(&after)?) {
+                if p.first().is_none_or(|s| s != "schedules") {
+                    layers::set(&mut tree, &p, v);
+                }
+            }
+            let mut new: Settings =
+                serde_json::from_value(tree).map_err(|e| Error::Settings(e.to_string()))?;
+            if before.schedules != after.schedules {
+                new.schedules = keep_schedule_names(&current.schedules, after.schedules);
+            }
+            self.apply(&mut layers_guard, &current, &new, Some(edited))?;
         }
         Ok(r)
     }
@@ -500,12 +508,43 @@ const HEADER: &str = "# fenzbd settings. Reference: docs/configuration.md\n\
 
 /// Defaults, overlaid by `file`, overlaid by `env`.
 fn effective(file: &Json, env: &Json) -> Result<Settings> {
-    let mut tree =
-        serde_json::to_value(Settings::default()).map_err(|e| Error::Settings(e.to_string()))?;
-    layers::merge(&mut tree, file);
-    layers::merge(&mut tree, env);
-    layers::complete_items(&mut tree);
-    serde_json::from_value(tree).map_err(|e| Error::Settings(e.to_string()))
+    let build = |layers: &[&Json]| -> std::result::Result<Settings, serde_json::Error> {
+        let mut tree = serde_json::to_value(Settings::default())?;
+        for l in layers {
+            layers::merge(&mut tree, l);
+        }
+        layers::complete_items(&mut tree);
+        serde_json::from_value(tree)
+    };
+    build(&[file, env]).map_err(|e| {
+        // Say which layer holds the bad value.
+        let at = if build(&[file]).is_ok() {
+            "a FENZBD_ variable"
+        } else {
+            "the settings file"
+        };
+        Error::Settings(format!("{at}: {e}"))
+    })
+}
+
+/// `after` (schedules from a SABnzbd edit, named by position) with the names of `current`
+/// kept for the schedules at the same positions.
+fn keep_schedule_names(
+    current: &BTreeMap<String, crate::settings::Schedule>,
+    after: BTreeMap<String, crate::settings::Schedule>,
+) -> BTreeMap<String, crate::settings::Schedule> {
+    let mut names = current.keys().cloned();
+    let mut out = BTreeMap::new();
+    for (i, (_, schedule)) in after.into_iter().enumerate() {
+        let name = names.next().unwrap_or_else(|| {
+            (i..)
+                .map(crate::settings::legacy::schedule_name)
+                .find(|n| !current.contains_key(n))
+                .unwrap_or_default()
+        });
+        out.insert(name, schedule);
+    }
+    out
 }
 
 /// The file's tree; `None` when there is no file.
@@ -548,8 +587,8 @@ fn strip_nulls(v: &mut Json) {
     }
 }
 
-/// Imports `ini` into `path`; returns the file layer and the servers whose names changed.
-fn import_ini(ini: &Path, path: &Path) -> Result<(Json, Vec<(String, String)>)> {
+/// Imports `ini` into `path`; returns the file layer.
+fn import_ini(ini: &Path, path: &Path) -> Result<Json> {
     let bytes = fs::read(ini).map_err(|e| io_err("read", ini, e))?;
     let mut doc = Document::parse_bytes(&bytes).map_err(|e| Error::InvalidFile {
         path: ini.to_path_buf(),
@@ -558,13 +597,16 @@ fn import_ini(ini: &Path, path: &Path) -> Result<(Json, Vec<(String, String)>)> 
     let (cfg, _) = Config::load(&mut doc)?;
     let file =
         serde_json::to_value(from_legacy(&cfg)).map_err(|e| Error::Settings(e.to_string()))?;
-    write_settings(path, &file)?;
-    tracing::info!(from = %ini.display(), to = %path.display(), "imported SABnzbd settings");
-    let renamed = cfg
-        .servers
-        .iter()
-        .map(|s| (s.name.clone(), crate::settings::key(&s.name)))
-        .filter(|(old, new)| old != new)
-        .collect();
-    Ok((file, renamed))
+    match write_settings(path, &file) {
+        Ok(()) => {
+            tracing::info!(from = %ini.display(), to = %path.display(), "imported SABnzbd settings");
+        }
+        // A read-only folder: use the import for this run.
+        Err(e) => tracing::warn!(
+            "Imported {} but cannot write {}: {e}",
+            ini.display(),
+            path.display()
+        ),
+    }
+    Ok(file)
 }

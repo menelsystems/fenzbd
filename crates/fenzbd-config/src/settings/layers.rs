@@ -23,17 +23,25 @@ pub fn env_name(path: &[String]) -> String {
     format!("{PREFIX}{}", path.join("__").to_uppercase())
 }
 
-/// Deep merge: objects merge key by key; anything else in `over` replaces `base`.
+/// Deep merge: objects merge key by key; anything else in `over` replaces `base`. Open maps
+/// (per-event settings) are values: a layer's map replaces the one below, so an event left
+/// out stays off.
 pub fn merge(base: &mut Value, over: &Value) {
+    merge_at(base, over, &mut Vec::new());
+}
+
+fn merge_at(base: &mut Value, over: &Value, at: &mut SettingPath) {
     match (base, over) {
-        (Value::Object(b), Value::Object(o)) => {
+        (Value::Object(b), Value::Object(o)) if !is_open_map(at) => {
             for (k, v) in o {
+                at.push(k.clone());
                 match b.get_mut(k) {
-                    Some(slot) => merge(slot, v),
+                    Some(slot) => merge_at(slot, v, at),
                     None => {
                         b.insert(k.clone(), v.clone());
                     }
                 }
+                at.pop();
             }
         }
         (b, o) => *b = o.clone(),
@@ -145,7 +153,7 @@ pub fn diff(old: &Value, new: &Value) -> Vec<(SettingPath, Option<Value>)> {
         out: &mut Vec<(SettingPath, Option<Value>)>,
     ) {
         match (o, n) {
-            (Value::Object(a), Value::Object(b)) => {
+            (Value::Object(a), Value::Object(b)) if !is_open_map(at) => {
                 for (k, bv) in b {
                     at.push(k.clone());
                     match a.get(k) {
@@ -171,12 +179,22 @@ pub fn diff(old: &Value, new: &Value) -> Vec<(SettingPath, Option<Value>)> {
 
 /// Drops from `layer` whatever equals `defaults`, so the file holds only real choices.
 pub fn prune(layer: &mut Value, defaults: &Value) {
+    prune_at(layer, defaults, &mut Vec::new());
+}
+
+fn prune_at(layer: &mut Value, defaults: &Value, at: &mut SettingPath) {
     let Value::Object(m) = layer else { return };
     let keys: Vec<String> = m.keys().cloned().collect();
     for k in keys {
+        // Named collections are only at the top.
+        let collection = if at.is_empty() {
+            item_default(&k)
+        } else {
+            None
+        };
         let Some(d) = defaults.get(&k).cloned().or_else(|| {
             // Items of a named collection: compare with the item's defaults.
-            item_default(&k).map(|item| {
+            collection.as_ref().map(|item| {
                 let mut all = Map::new();
                 if let Some(Value::Object(items)) = m.get(&k) {
                     for name in items.keys() {
@@ -193,17 +211,19 @@ pub fn prune(layer: &mut Value, defaults: &Value) {
             m.remove(&k);
             continue;
         }
-        if v.is_object() && item_default(&k).is_none() {
-            prune(v, &d);
+        at.push(k.clone());
+        if let (Value::Object(items), Some(item)) = (&mut *v, &collection) {
+            // Keep every item (its presence is the choice), but only its non-default fields.
+            for value in items.values_mut() {
+                prune_at(value, item, at);
+            }
+        } else if v.is_object() && !is_open_map(at) {
+            prune_at(v, &d, at);
             if v.as_object().is_some_and(Map::is_empty) {
                 m.remove(&k);
             }
-        } else if let (Value::Object(items), Some(item)) = (v, item_default(&k)) {
-            // Keep every item (its presence is the choice), but only its non-default fields.
-            for value in items.values_mut() {
-                prune(value, &item);
-            }
         }
+        at.pop();
     }
 }
 
@@ -288,8 +308,11 @@ fn resolve(defaults: &Value, rest: &str) -> Option<(SettingPath, Option<Value>)>
             }
             // A map without a fixed set of keys (per-event priorities): any key, untyped.
             None if node.is_object() && is_open_map(&path) => {
+                // Per-event URLs are lists; priorities are numbers.
+                let shape = (path.last().is_some_and(|p| p == "event_urls"))
+                    .then(|| Value::Array(vec![Value::String(String::new())]));
                 path.push(part);
-                return parts.peek().is_none().then_some((path, None));
+                return parts.peek().is_none().then_some((path, shape));
             }
             None => return None,
         }
@@ -298,11 +321,13 @@ fn resolve(defaults: &Value, rest: &str) -> Option<(SettingPath, Option<Value>)>
     Some((path, Some(node)))
 }
 
-fn is_open_map(path: &[String]) -> bool {
-    matches!(
-        path.last().map(String::as_str),
-        Some("events" | "event_urls")
-    )
+/// Per-event maps: any event as key, and replaced whole when layered.
+pub(crate) fn is_open_map(path: &[String]) -> bool {
+    path.first().is_some_and(|p| p == "notifications")
+        && matches!(
+            path.last().map(String::as_str),
+            Some("events" | "event_urls")
+        )
 }
 
 /// `raw` as the JSON type of `shape` (the default value there).
@@ -370,6 +395,15 @@ mod tests {
         assert_eq!(l["servers"]["eweka"]["host"], "news.eweka.nl");
         assert_eq!(l["servers"]["eweka"]["connections"], 50);
         assert_eq!(l["notifications"]["prowl"]["events"]["complete"], 1);
+        let (urls, _) = layer(&[(
+            "FENZBD_NOTIFICATIONS__WEBHOOK__EVENT_URLS__FAILED",
+            "json://a,json://b",
+        )])
+        .unwrap();
+        assert_eq!(
+            urls["notifications"]["webhook"]["event_urls"]["failed"][1],
+            "json://b"
+        );
         assert_eq!(src.len(), 7);
         assert!(src.contains_key(&vec![
             "servers".to_owned(),
@@ -415,5 +449,42 @@ mod tests {
         file["web"]["port"] = 9999.into();
         prune(&mut file, &defaults);
         assert_eq!(file, serde_json::json!({"web": {"port": 9999}}));
+    }
+}
+
+#[cfg(test)]
+mod open_maps {
+    use super::*;
+
+    /// An event left out of a layer's map stays off, even when the defaults have it.
+    #[test]
+    fn per_event_maps_replace_lower_layers() {
+        let mut base = serde_json::json!({"notifications": {"prowl": {"events": {"complete": 0, "failed": 1}}}});
+        let over = serde_json::json!({"notifications": {"prowl": {"events": {"failed": 2}}}});
+        merge(&mut base, &over);
+        assert_eq!(
+            base["notifications"]["prowl"]["events"],
+            serde_json::json!({"failed": 2})
+        );
+        let d = diff(
+            &base,
+            &serde_json::json!({"notifications": {"prowl": {"events": {}}}}),
+        );
+        assert_eq!(
+            d,
+            vec![(
+                vec!["notifications".into(), "prowl".into(), "events".into()],
+                Some(serde_json::json!({}))
+            )]
+        );
+
+        // Pruning keeps a changed map whole.
+        let defaults = serde_json::to_value(Settings::default()).unwrap();
+        let mut file = serde_json::json!({"notifications": {"prowl": {"events": {"complete": 0, "failed": 2}}}});
+        prune(&mut file, &defaults);
+        assert_eq!(
+            file["notifications"]["prowl"]["events"],
+            serde_json::json!({"complete": 0, "failed": 2})
+        );
     }
 }

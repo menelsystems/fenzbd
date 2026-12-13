@@ -148,7 +148,7 @@ mod tests {
             },
         );
         s.schedules.insert(
-            "schedule_1".to_owned(),
+            "schedule_01".to_owned(),
             Schedule {
                 days: vec![1, 3],
                 time: "07:30".to_owned(),

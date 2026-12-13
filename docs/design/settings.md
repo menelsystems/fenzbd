@@ -50,8 +50,10 @@ FENZBD_CATEGORIES__TV__DIR=tv
 ```
 
 - **Named collections** (servers, categories, feeds, schedules, sorters, indexers) are tables
-  keyed by name, so each item's fields are separate variables. Names are lower case;
-  `FENZBD_SERVERS__EWEKA__…` and `[servers.eweka]` are the same server.
+  keyed by name, so each item's fields are separate variables. A variable names its item in
+  lower case: `FENZBD_SERVERS__EWEKA__…` and `[servers.eweka]` are the same server. Only names
+  of letters, digits and single `_` can be reached from the environment; items with other
+  names (imported `news.example.com`, `tv-4k`) live in the file.
 - **Secrets from files:** any variable also works with a `_FILE` suffix, which reads the value
   from that file, trailing newline removed: `FENZBD_WEB__API_KEY_FILE=/run/secrets/api-key`.
   This fits Kubernetes Secrets and Docker secrets.
@@ -66,7 +68,8 @@ FENZBD_CATEGORIES__TV__DIR=tv
 
 On start, when there is no `fenzbd.toml` but a `sabnzbd.ini` sits where the file would be
 (or `-f` points at one), its settings are imported into a new `fenzbd.toml`. The ini is left
-untouched. SABnzbd options fenzbd doesn't use are not carried over.
+untouched. Names are kept as they are, because Sonarr and Radarr send category names and
+schedules refer to servers. SABnzbd options fenzbd doesn't use are not carried over.
 
 ## Structure
 

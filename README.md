@@ -98,7 +98,7 @@ Then open <http://localhost:8080>. Common flags (full list: `fenzbd --help`):
 
 | flag | meaning |
 |---|---|
-| `-f, --config-file <INI>` | `sabnzbd.ini` file or folder |
+| `-f, --config-file <FILE>` | `fenzbd.toml` or its folder (also `FENZBD_CONFIG`) |
 | `-s, --server <HOST:PORT>` | listen address; overrides the ini |
 | `-d, --daemon` | fork into the background (Unix) |
 | `--pid <DIR>`, `--pidfile <FILE>` | write a pid file |
@@ -127,7 +127,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=fenzbd
-ExecStart=/usr/local/bin/fenzbd -f /var/lib/fenzbd/sabnzbd.ini
+ExecStart=/usr/local/bin/fenzbd -f /var/lib/fenzbd/fenzbd.toml
 Restart=on-failure
 
 [Install]
@@ -139,7 +139,7 @@ WantedBy=multi-user.target
 ```ini
 Type=forking
 PIDFile=/run/fenzbd.pid
-ExecStart=/usr/local/bin/fenzbd -d -f /var/lib/fenzbd/sabnzbd.ini --pidfile /run/fenzbd.pid
+ExecStart=/usr/local/bin/fenzbd -d -f /var/lib/fenzbd/fenzbd.toml --pidfile /run/fenzbd.pid
 ```
 
 ## Docker
@@ -170,8 +170,8 @@ services:
     restart: unless-stopped
 ```
 
-- **Volumes**: `/config` holds `sabnzbd.ini`, the queue database and logs; `/downloads` is the working area. Point your existing `sabnzbd.ini` folders at paths under `/downloads` (for example `/downloads/incomplete` and `/downloads/complete`), and use the same mount paths in Sonarr/Radarr.
-- **Port**: 8080 (`-s 0.0.0.0:8080` is part of the entrypoint). Extra flags can be appended to `docker run`, for example `... fenzbd:latest -p` to start paused.
+- **Volumes**: `/config` holds `fenzbd.toml` (an existing `sabnzbd.ini` there is imported once), the queue database and logs; `/downloads` is the working area. Point the download folders at paths under `/downloads` (for example `/downloads/incomplete` and `/downloads/complete`), and use the same mount paths in Sonarr/Radarr.
+- **Settings**: any `FENZBD_*` variable ([reference](docs/configuration.md)); the image sets `FENZBD_WEB__HOST=0.0.0.0` and `FENZBD_WEB__PORT=8080`. Extra flags can be appended to `docker run`, for example `... fenzbd:latest -p` to start paused.
 - **User**: there is no `PUID`/`PGID` handling (no shell or init to apply it). The image runs as uid/gid 65532. To use your own ids, pass `--user UID:GID` (or `user:` in compose) and make sure the mounted directories are writable by that user. The numeric id does not need an `/etc/passwd` entry.
 - **Time zone**: set `TZ` (for example `Europe/Berlin`); the scheduler uses local time. All zones are included (compact TZif format).
 - **Health check**: the image runs `fenzbd healthcheck` (an HTTP GET of `/api?mode=version` on port 8080). If you change the listen port with `-s`, set `FENZBD_HEALTHCHECK_ADDR=127.0.0.1:<port>` or override the healthcheck.
@@ -196,7 +196,7 @@ Build locally with `docker build -t fenzbd .` (BuildKit; both architectures are 
 ## Migrating from SABnzbd
 
 1. Stop SABnzbd.
-2. Start fenzbd with `-f` pointing at SABnzbd's existing `sabnzbd.ini`. Servers, categories, sorters, RSS feeds, schedules, scripts, API keys and credentials carry over, and unknown keys and comments are preserved when fenzbd saves the file. Back the file up first if you want to go back.
+2. Start fenzbd with `-f` pointing at SABnzbd's folder (or its `sabnzbd.ini`). Servers, categories, sorters, RSS feeds, schedules, scripts, API keys and credentials are imported into `fenzbd.toml` next to it; the ini isn't changed.
 3. Point Sonarr, Radarr and the rest at the same host, port and API key.
 
 **The queue and history are not migrated.** fenzbd keeps its state in SQLite (`admin/fenzbd.db`) and does not read SABnzbd's `queue10.sab`, `history1.db` or other admin files. Let the SABnzbd queue finish first, or re-add the NZBs. `--repair` can re-add job folders left in the incomplete folder.
@@ -213,7 +213,7 @@ Build locally with `docker build -t fenzbd .` (BuildKit; both architectures are 
 | `fenzbd-services` | RSS, scheduler, URL grabber, watched folder, notifications |
 | `fenzbd-core` | shared ids, domain types and inter-component contracts (no IO) |
 | `fenzbd-store` | SQLite persistence |
-| `fenzbd-config` | lossless `sabnzbd.ini` reader/writer |
+| `fenzbd-config` | settings: `fenzbd.toml`, `FENZBD_*` variables, `sabnzbd.ini` import |
 | `fenzbd-nntp` | async NNTP client and mock server |
 | `fenzbd-yenc` | yEnc/UU codec |
 | `fenzbd-nzb` | NZB parser/writer |

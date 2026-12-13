@@ -146,53 +146,72 @@ fn resolve_roots(opts: &Options) -> Result<PathRoots> {
 
 /// Applies command line overrides that sabnzbd stores in the ini.
 fn apply_cli_overrides(store: &ConfigStore, opts: &Options) -> Result<()> {
-    let wanted = opts.logging.is_some()
-        || opts.server.is_some()
-        || opts.https.is_some()
-        || opts.ipv6_hosting.is_some()
-        || opts.inet_exposure.is_some()
-        || opts.no_login;
-    if !wanted {
-        return Ok(());
+    type Edit<'a> = Box<dyn Fn(&mut fenzbd_config::Config) + 'a>;
+    let mut edits: Vec<(&str, Edit<'_>)> = Vec::new();
+    if let Some(l) = opts.logging {
+        edits.push((
+            "-l",
+            Box::new(move |c| c.logging.log_level = l.clamp(-1, 2)),
+        ));
     }
-    let result = store.update_unlocked(|cfg| {
-        let m = &mut cfg.misc;
-        if let Some(l) = opts.logging {
-            cfg.logging.log_level = l.clamp(-1, 2);
-        }
-        if let Some(s) = &opts.server {
-            let (host, port) = split_host(s);
-            if !host.is_empty() {
-                m.host = host;
-            }
-            if let Some(p) = port {
-                m.port = i64::from(p);
-            }
-        }
-        if let Some(p) = opts.https {
-            m.https_port = p.to_string();
-            m.enable_https = true;
-        }
-        if let Some(v) = opts.ipv6_hosting {
-            m.ipv6_hosting = v != 0;
-        }
-        if let Some(v) = opts.inet_exposure {
-            m.inet_exposure = v.clamp(0, 5);
-        }
-        if opts.no_login {
-            m.username.clear();
-            m.password = String::new().into();
-        }
-        Ok(())
-    });
-    match result {
-        // Environment variables win over the command line.
-        Err(fenzbd_config::Error::SetByEnvironment(var)) => {
-            tracing::warn!("Command line settings ignored: {var} is set");
+    if let Some(s) = &opts.server {
+        let (host, port) = split_host(s);
+        edits.push((
+            "-s",
+            Box::new(move |c| {
+                if !host.is_empty() {
+                    c.misc.host.clone_from(&host);
+                }
+                if let Some(p) = port {
+                    c.misc.port = i64::from(p);
+                }
+            }),
+        ));
+    }
+    if let Some(p) = opts.https {
+        edits.push((
+            "--https",
+            Box::new(move |c| {
+                c.misc.https_port = p.to_string();
+                c.misc.enable_https = true;
+            }),
+        ));
+    }
+    if let Some(v) = opts.ipv6_hosting {
+        edits.push((
+            "--ipv6_hosting",
+            Box::new(move |c| c.misc.ipv6_hosting = v != 0),
+        ));
+    }
+    if let Some(v) = opts.inet_exposure {
+        edits.push((
+            "--inet_exposure",
+            Box::new(move |c| c.misc.inet_exposure = v.clamp(0, 5)),
+        ));
+    }
+    if opts.no_login {
+        edits.push((
+            "--no-login",
+            Box::new(|c| {
+                c.misc.username.clear();
+                c.misc.password = String::new().into();
+            }),
+        ));
+    }
+    // One at a time, so a flag that clashes with an environment variable doesn't drop the rest.
+    for (flag, edit) in edits {
+        match store.update_unlocked(|c| {
+            edit(c);
             Ok(())
+        }) {
+            // Environment variables win over the command line.
+            Err(fenzbd_config::Error::SetByEnvironment(var)) => {
+                tracing::warn!("{flag} ignored: {var} is set");
+            }
+            r => r.with_context(|| format!("cannot apply {flag}"))?,
         }
-        r => r.context("cannot apply command line settings"),
     }
+    Ok(())
 }
 
 fn bind_ip(host: &str) -> IpAddr {
@@ -402,12 +421,6 @@ impl App {
         let db_path = paths.admin_dir.join("fenzbd.db");
         let store = Store::open(&db_path)
             .with_context(|| format!("cannot open database {}", db_path.display()))?;
-        // Statistics are kept by server name; follow names the settings import changed.
-        for (old, new) in config.renamed_servers() {
-            if let Err(e) = store.stats_rename_server(old, new) {
-                tracing::warn!("Cannot move statistics of server {old} to {new}: {e}");
-            }
-        }
 
         let repair_marker = paths.admin_dir.join("repair-all.sab");
         let repair = opts.repair || opts.repair_all || repair_marker.exists();

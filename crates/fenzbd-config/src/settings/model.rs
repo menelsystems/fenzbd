@@ -136,6 +136,10 @@ pub struct Tls {
     pub cert: String,
     /// Key
     pub key: String,
+    /// Chain
+    ///
+    /// Intermediate certificates, when the certificate file lacks them.
+    pub chain: String,
 }
 
 /// What clients outside the local ranges may do.
@@ -193,6 +197,14 @@ pub struct Paths {
     ///
     /// Custom email templates.
     pub email_templates: String,
+    /// RAR passwords
+    ///
+    /// A file with one password per line, tried on encrypted archives.
+    pub passwords: String,
+    /// Settings backups
+    ///
+    /// Empty: the complete folder.
+    pub backups: String,
     /// Permissions
     ///
     /// Octal mode for created files and folders, e.g. `775`. Empty: system default.
@@ -267,6 +279,10 @@ pub struct Downloads {
     ///
     /// Restart paused if paused when stopped.
     pub keep_paused_on_restart: bool,
+    /// Check HTTPS certificates
+    ///
+    /// Of feeds, NZB URLs and notification services.
+    pub verify_https: bool,
     /// Watch interval
     ///
     /// How often the watched folder is checked.
@@ -511,6 +527,10 @@ pub struct PostProcessing {
     ///
     /// Avoid characters Windows doesn't allow, even elsewhere.
     pub windows_safe_names: bool,
+    /// Season packs
+    ///
+    /// Sort TV season packs as seasons, not single episodes.
+    pub season_sorting: bool,
     /// Longest folder name
     #[schema(minimum = 20)]
     pub max_folder_length: u32,

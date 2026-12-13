@@ -153,8 +153,11 @@ fn imports_sabnzbd_ini_once() {
     let dir = tempfile::tempdir().unwrap();
     let ini = dir.path().join("sabnzbd.ini");
     let original = "__version__ = 19\n[misc]\nport = 9999\napi_key = abcdefabcdefabcdefabcdefabcdef12\n\
-        no_dupes = 2\n[servers]\n[[news.example.com]]\nname = news.example.com\n\
-        host = news.example.com\nconnections = 12\nssl = 1\n[categories]\n[[tv]]\nname = tv\ndir = Shows\n";
+        no_dupes = 2\nbandwidth_perc = 0\nbandwidth_max = 10M\n\
+        schedlines = 1 30 1 1234567 pause, 1 0 7 1234567 resume\n\
+        [servers]\n[[news.example.com]]\nname = news.example.com\n\
+        host = news.example.com\nconnections = 12\nssl = 1\n[categories]\n[[tv-4k]]\nname = tv-4k\ndir = Shows\n\
+        [prowl]\nprowl_prio_complete = -3\n";
     std::fs::write(&ini, original).unwrap();
 
     let store = ConfigStore::open_with_env(&ini, none()).unwrap();
@@ -162,10 +165,19 @@ fn imports_sabnzbd_ini_once() {
     let s = store.settings();
     assert_eq!(s.web.port, 9999);
     assert_eq!(s.web.api_key, "abcdefabcdefabcdefabcdefabcdef12");
-    let server = &s.servers["news_example_com"];
-    assert_eq!(server.display_name, "news.example.com");
+    // Names are kept: Sonarr and Radarr send category names, schedules name servers.
+    let server = &s.servers["news.example.com"];
     assert_eq!((server.connections, server.tls), (12, true));
-    assert_eq!(s.categories["tv"].dir, "Shows");
+    assert_eq!(s.categories["tv-4k"].dir, "Shows");
+    assert_eq!(store.get().category("tv-4k").name, "tv-4k");
+    // 0 is SABnzbd's "no limit".
+    assert_eq!(s.downloads.speed_limit_percent, 100);
+    assert_eq!(s.schedules.len(), 2);
+    // An event turned off stays off after a restart.
+    assert!(!s.notifications.prowl.events.contains_key(&fenzbd_config::settings::NotifyEvent::Complete));
+    let restarted = ConfigStore::open_with_env(&ini, none()).unwrap();
+    assert_eq!(restarted.settings().notifications, s.notifications);
+    assert_eq!(restarted.settings().servers, s.servers);
     assert_eq!(s.downloads.duplicates.nzb, DuplicateAction::Pause);
     assert_eq!(
         std::fs::read_to_string(&ini).unwrap(),
@@ -196,4 +208,37 @@ fn sabnzbd_api_edits_are_saved() {
     assert!(store.settings().downloads.pre_check);
     let again = ConfigStore::open_with_env(store.path(), none()).unwrap();
     assert!(again.settings().downloads.pre_check);
+}
+
+#[test]
+fn sabnzbd_api_edits_touch_only_what_they_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(SETTINGS_FILE);
+    std::fs::write(
+        &path,
+        "[web]\napi_key = \"k1\"\nnzb_key = \"k2\"\n\n\
+         [schedules.nightly]\ntime = \"01:30\"\naction = \"pause\"\n\n\
+         [schedules.morning]\ntime = \"07:00\"\naction = \"resume\"\n",
+    )
+    .unwrap();
+    // A schedule from the environment: SABnzbd-API edits elsewhere must still work.
+    let store = ConfigStore::open_with_env(&path, env(&[("FENZBD_SCHEDULES__WEEKEND__ACTION", "pause")])).unwrap();
+    let mut params = BTreeMap::new();
+    params.insert("value".to_owned(), "1".to_owned());
+    store.set_config("misc", Some("pre_check"), &params).unwrap();
+    let s = store.settings();
+    assert!(s.downloads.pre_check);
+    assert_eq!(
+        s.schedules.keys().collect::<Vec<_>>(),
+        ["morning", "nightly", "weekend"],
+        "names survive"
+    );
+    // Editing schedules through the SABnzbd view keeps the names it can.
+    store
+        .update(|c| {
+            c.misc.schedlines[0] = "1 0 8 1234567 resume".to_owned();
+            Ok(())
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(store.settings().schedules["morning"].time, "08:00");
 }

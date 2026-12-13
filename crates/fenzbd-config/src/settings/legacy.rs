@@ -23,8 +23,9 @@ use crate::types::{FilterType, PostProc, Priority as LPriority, RssFilter, SortT
 /// The name the default category (`*` in SABnzbd) has in settings.
 pub const DEFAULT_CATEGORY: &str = "default";
 
-/// A settings key for `name`: lower case, with anything but letters, digits and `_` turned
-/// into `_`, so every item can be named in an environment variable.
+/// An environment-safe name for `name`: lower case, with anything but letters and digits
+/// turned into single `_`. Imported names are kept as they are (Sonarr and Radarr send
+/// category names, and schedules refer to servers); this is for suggesting new names.
 #[must_use]
 pub fn key(name: &str) -> String {
     let k: String = name
@@ -33,7 +34,10 @@ pub fn key(name: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
-    let k = k.trim_matches('_').to_owned();
+    let mut k = k.trim_matches('_').to_owned();
+    while k.contains("__") {
+        k = k.replace("__", "_");
+    }
     if k.is_empty() { "item".to_owned() } else { k }
 }
 
@@ -245,6 +249,7 @@ pub fn from_legacy(cfg: &Config) -> Settings {
                 port: m.https_port.trim().parse().ok(),
                 cert: path(&m.https_cert),
                 key: path(&m.https_key),
+                chain: path(&m.https_chain),
             },
             api_key: m.api_key.expose().to_owned(),
             nzb_key: m.nzb_key.expose().to_owned(),
@@ -273,11 +278,17 @@ pub fn from_legacy(cfg: &Config) -> Settings {
             data: path(&m.admin_dir),
             logs: path(&m.log_dir),
             email_templates: path(&m.email_dir),
+            passwords: path(&m.password_file),
+            backups: path(&m.backup_dir),
             permissions: m.permissions.clone(),
         },
         downloads: Downloads {
             line_speed_bps: size(&m.bandwidth_max),
-            speed_limit_percent: u8::try_from(m.bandwidth_perc.clamp(1, 100)).unwrap_or(100),
+            // 0 is SABnzbd's "no limit", like 100.
+            speed_limit_percent: match m.bandwidth_perc {
+                1..=100 => u8::try_from(m.bandwidth_perc).unwrap_or(100),
+                _ => 100,
+            },
             min_free_bytes: size(&m.download_free),
             max_job_bytes: size(&m.size_limit),
             propagation_delay_mins: u(m.propagation_delay),
@@ -290,6 +301,7 @@ pub fn from_legacy(cfg: &Config) -> Settings {
             fast_fail: m.fast_fail,
             disconnect_when_idle: m.auto_disconnect,
             keep_paused_on_restart: m.preserve_paused_state,
+            verify_https: m.enable_https_verification,
             watch_interval_secs: u(m.dirscan_speed),
             url_tries: u(m.max_url_retries),
             encrypted: if m.pause_on_pwrar == 1 {
@@ -355,6 +367,7 @@ pub fn from_legacy(cfg: &Config) -> Settings {
             replace_dots: m.replace_dots,
             replace_underscores: m.replace_underscores,
             windows_safe_names: m.sanitize_safe,
+            season_sorting: cfg.misc.enable_season_sorting,
             max_folder_length: u(m.max_foldername_length),
         },
         history: History {
@@ -435,16 +448,10 @@ pub fn from_legacy(cfg: &Config) -> Settings {
             .servers
             .iter()
             .map(|s| {
-                let k = key(&s.name);
-                let display = if s.displayname.is_empty() && k != s.name {
-                    s.name.clone()
-                } else {
-                    s.displayname.clone()
-                };
                 (
-                    k,
+                    s.name.clone(),
                     Server {
-                        display_name: display,
+                        display_name: s.displayname.clone(),
                         host: s.host.clone(),
                         port: u(s.port),
                         tls: s.ssl,
@@ -477,7 +484,7 @@ pub fn from_legacy(cfg: &Config) -> Settings {
                 let k = if c.name == "*" {
                     DEFAULT_CATEGORY.to_owned()
                 } else {
-                    key(&c.name)
+                    c.name.to_lowercase()
                 };
                 (
                     k,
@@ -501,7 +508,7 @@ pub fn from_legacy(cfg: &Config) -> Settings {
             .iter()
             .map(|f| {
                 (
-                    key(&f.name),
+                    f.name.clone(),
                     Feed {
                         urls: f.uri.clone(),
                         enabled: f.enable,
@@ -519,14 +526,14 @@ pub fn from_legacy(cfg: &Config) -> Settings {
             .schedlines
             .iter()
             .enumerate()
-            .filter_map(|(i, line)| Some((format!("schedule_{}", i + 1), schedule(line)?)))
+            .filter_map(|(i, line)| Some((schedule_name(i), schedule(line)?)))
             .collect(),
         sorters: cfg
             .sorters
             .iter()
             .map(|s| {
                 (
-                    key(&s.name),
+                    s.name.clone(),
                     Sorter {
                         enabled: s.is_active,
                         pattern: s.sort_string.clone(),
@@ -554,7 +561,7 @@ pub fn from_legacy(cfg: &Config) -> Settings {
             .iter()
             .map(|i| {
                 (
-                    key(&i.name),
+                    i.name.clone(),
                     Indexer {
                         enabled: i.enable,
                         host: i.host.clone(),
@@ -608,6 +615,12 @@ fn l_filter(f: &FeedFilter) -> RssFilter {
         pp: l_pp(f.post_processing),
         script: f.script.clone(),
     }
+}
+
+/// The name an imported schedule gets: `schedule_01`, … so they sort in order.
+#[must_use]
+pub fn schedule_name(i: usize) -> String {
+    format!("schedule_{:02}", i + 1)
 }
 
 /// A SABnzbd schedule line (`<on> <minute> <hour> <days> <action> [argument]`).
@@ -678,6 +691,7 @@ pub fn to_legacy(s: &Settings, base: &Config) -> Config {
     m.https_port = w.tls.port.map(|p| p.to_string()).unwrap_or_default();
     m.https_cert = PathBuf::from(&w.tls.cert);
     m.https_key = PathBuf::from(&w.tls.key);
+    m.https_chain = PathBuf::from(&w.tls.chain);
     m.api_key = Secret::new(w.api_key.clone());
     m.nzb_key = Secret::new(w.nzb_key.clone());
     m.username.clone_from(&w.username);
@@ -705,6 +719,8 @@ pub fn to_legacy(s: &Settings, base: &Config) -> Config {
     m.admin_dir = PathBuf::from(&p.data);
     m.log_dir = PathBuf::from(&p.logs);
     m.email_dir = PathBuf::from(&p.email_templates);
+    m.password_file = PathBuf::from(&p.passwords);
+    m.backup_dir = PathBuf::from(&p.backups);
     m.permissions.clone_from(&p.permissions);
 
     let d = &s.downloads;
@@ -726,6 +742,7 @@ pub fn to_legacy(s: &Settings, base: &Config) -> Config {
     m.fast_fail = d.fast_fail;
     m.auto_disconnect = d.disconnect_when_idle;
     m.preserve_paused_state = d.keep_paused_on_restart;
+    m.enable_https_verification = d.verify_https;
     m.dirscan_speed = i64::from(d.watch_interval_secs);
     m.max_url_retries = i64::from(d.url_tries);
     m.pause_on_pwrar = match d.encrypted {
@@ -785,6 +802,7 @@ pub fn to_legacy(s: &Settings, base: &Config) -> Config {
     m.replace_dots = pp_.replace_dots;
     m.replace_underscores = pp_.replace_underscores;
     m.sanitize_safe = pp_.windows_safe_names;
+    m.enable_season_sorting = pp_.season_sorting;
     m.max_foldername_length = i64::from(pp_.max_folder_length);
 
     let suffix = if s.history.archive {

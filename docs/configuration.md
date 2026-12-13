@@ -30,6 +30,7 @@ Each setting can be in `fenzbd.toml` under its path, or in the environment under
 | `port` | `FENZBD_WEB__TLS__PORT` |  | HTTPS port. A second port for HTTPS. Empty: HTTPS on the main port. |
 | `cert` | `FENZBD_WEB__TLS__CERT` | `"server.cert"` | Certificate. Generated (self-signed) when missing. |
 | `key` | `FENZBD_WEB__TLS__KEY` | `"server.key"` | Key. |
+| `chain` | `FENZBD_WEB__TLS__CHAIN` |  | Chain. Intermediate certificates, when the certificate file lacks them. |
 
 ## Folders (`paths`)
 
@@ -43,6 +44,8 @@ Each setting can be in `fenzbd.toml` under its path, or in the environment under
 | `data` | `FENZBD_PATHS__DATA` | `"admin"` | Data. Internal state (database, queue). |
 | `logs` | `FENZBD_PATHS__LOGS` | `"logs"` | Logs. |
 | `email_templates` | `FENZBD_PATHS__EMAIL_TEMPLATES` |  | Email templates. Custom email templates. |
+| `passwords` | `FENZBD_PATHS__PASSWORDS` |  | RAR passwords. A file with one password per line, tried on encrypted archives. |
+| `backups` | `FENZBD_PATHS__BACKUPS` |  | Settings backups. Empty: the complete folder. |
 | `permissions` | `FENZBD_PATHS__PERMISSIONS` |  | Permissions. Octal mode for created files and folders, e.g. `775`. Empty: system default. |
 
 ## Downloads (`downloads`)
@@ -63,6 +66,7 @@ Each setting can be in `fenzbd.toml` under its path, or in the environment under
 | `fast_fail` | `FENZBD_DOWNLOADS__FAST_FAIL` | `true` | Fail fast. Judge completion from the first articles, before downloading everything. |
 | `disconnect_when_idle` | `FENZBD_DOWNLOADS__DISCONNECT_WHEN_IDLE` | `true` | Disconnect when idle. Close server connections when the queue is idle. |
 | `keep_paused_on_restart` | `FENZBD_DOWNLOADS__KEEP_PAUSED_ON_RESTART` | `false` | Keep pause across restarts. Restart paused if paused when stopped. |
+| `verify_https` | `FENZBD_DOWNLOADS__VERIFY_HTTPS` | `true` | Check HTTPS certificates. Of feeds, NZB URLs and notification services. |
 | `watch_interval_secs` | `FENZBD_DOWNLOADS__WATCH_INTERVAL_SECS` | `5` | Watch interval. How often the watched folder is checked. |
 | `url_tries` | `FENZBD_DOWNLOADS__URL_TRIES` | `10` | URL tries. Tries to fetch an NZB from a URL. |
 | `encrypted` | `FENZBD_DOWNLOADS__ENCRYPTED` | `"pause"` | Encrypted archives. When an archive turns out to be encrypted. One of `pause`, `abort`. |
@@ -124,6 +128,7 @@ Each setting can be in `fenzbd.toml` under its path, or in the environment under
 | `replace_dots` | `FENZBD_POST_PROCESSING__REPLACE_DOTS` | `false` | Dots to spaces. |
 | `replace_underscores` | `FENZBD_POST_PROCESSING__REPLACE_UNDERSCORES` | `false` | Underscores to spaces. |
 | `windows_safe_names` | `FENZBD_POST_PROCESSING__WINDOWS_SAFE_NAMES` | `false` | Windows-safe names. Avoid characters Windows doesn't allow, even elsewhere. |
+| `season_sorting` | `FENZBD_POST_PROCESSING__SEASON_SORTING` | `true` | Season packs. Sort TV season packs as seasons, not single episodes. |
 | `max_folder_length` | `FENZBD_POST_PROCESSING__MAX_FOLDER_LENGTH` | `246` | Longest folder name. |
 
 ## History (`history`)
