@@ -298,6 +298,8 @@ pub fn reference() -> String {
                 Value::Object(o) if o.is_empty() => String::new(),
                 Value::Null => String::new(),
                 _ if f.secret => String::new(),
+                // Path defaults use the platform's separator; document one form.
+                Value::String(s) => format!("`{:?}`", s.replace('\\', "/")),
                 v => format!("`{v}`"),
             };
             let mut about = vec![f.label.clone()];
