@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { FieldInput } from "./FieldInput";
-import { buildPatch, displayParts, getAt, groupAt, lockedBy, toPatchValue } from "./settings-model";
+import { NOT_IN_FORMS, buildPatch, displayParts, getAt, groupAt, lockedBy, toPatchValue } from "./settings-model";
 import { useUpdateSettings } from "~/api/mutations";
 import type { SettingsGroup, SettingsView } from "~/api/types";
 import { Button } from "~/components/ui/Button";
@@ -56,7 +56,7 @@ export function SettingsForm({ groups, view, paths, title }: SettingsFormProps) 
       {shown.map((group, index) => (
         <section key={group.path} aria-label={group.label} className="panel flex flex-col gap-4 p-5">
           {index === 0 && shown.length === 1 ? null : <h2 className="section-title m-0">{group.label}</h2>}
-          {displayParts(group.fields).map((part) => (
+          {displayParts(group.fields.filter((field) => !NOT_IN_FORMS.has(field.path))).map((part) => (
             // Inputs first, then the toggles, each in their own grid so rows line up.
             <div key={part[0]?.path} className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
               {part.map((field) => (

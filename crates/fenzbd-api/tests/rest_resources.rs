@@ -515,6 +515,29 @@ async fn settings_read_and_patch() {
             .is_empty()
     );
 
+    // An event turned off stays off: per-event maps are replaced whole.
+    let patch = json!({"notifications": {"prowl": {"events": {"complete": 1}}}});
+    let r = call(&h, Req::json("PATCH", "/api/v1/settings", &patch)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.json()["values"]["notifications"]["prowl"]["events"],
+        json!({"complete": 1})
+    );
+
+    // The default category stays, and names must be usable.
+    for patch in [
+        json!({"categories": {"default": null}}),
+        json!({"servers": {"*": {"host": "x"}}}),
+    ] {
+        let r = call(&h, Req::json("PATCH", "/api/v1/settings", &patch)).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{patch}: {}",
+            r.body
+        );
+    }
+
     // Bad values are 422.
     let r = call(
         &h,

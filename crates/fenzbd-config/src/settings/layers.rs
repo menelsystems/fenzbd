@@ -322,7 +322,7 @@ fn resolve(defaults: &Value, rest: &str) -> Option<(SettingPath, Option<Value>)>
 }
 
 /// Per-event maps: any event as key, and replaced whole when layered.
-pub(crate) fn is_open_map(path: &[String]) -> bool {
+pub fn is_open_map(path: &[String]) -> bool {
     path.first().is_some_and(|p| p == "notifications")
         && matches!(
             path.last().map(String::as_str),

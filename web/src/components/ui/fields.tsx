@@ -15,7 +15,7 @@ type TextFieldProps = {
   value?: string;
   defaultValue?: string | number;
   onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
-  placeholder?: string;
+  placeholder?: string | undefined;
   autoComplete?: string;
   spellCheck?: boolean;
   min?: number;

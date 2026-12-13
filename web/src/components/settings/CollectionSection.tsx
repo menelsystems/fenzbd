@@ -194,6 +194,8 @@ export function CollectionSection({
         <ul className="panel m-0 list-none p-0">
           {items.map(([name, item]) => {
             const locked = lockedBy(view.locked, `${collection}.${name}`);
+            // The default category always exists.
+            const permanent = collection === "categories" && name === "default";
             return (
               <li
                 key={name}
@@ -213,18 +215,20 @@ export function CollectionSection({
                 >
                   Edit
                 </Button>
-                <Button
-                  size="sm"
-                  variant="danger"
-                  cue="open"
-                  disabled={locked !== undefined}
-                  aria-label={`Delete ${label(name, item)}`}
-                  onClick={() => {
-                    setDeleting(name);
-                  }}
-                >
-                  Delete
-                </Button>
+                {permanent ? null : (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    cue="open"
+                    disabled={locked !== undefined}
+                    aria-label={`Delete ${label(name, item)}`}
+                    onClick={() => {
+                      setDeleting(name);
+                    }}
+                  >
+                    Delete
+                  </Button>
+                )}
               </li>
             );
           })}

@@ -99,15 +99,22 @@ pub(super) async fn get_settings(
     view(&st).map(Json)
 }
 
-/// RFC 7386 merge patch: objects merge, `null` removes.
+/// RFC 7386 merge patch: objects merge, `null` removes. Per-event maps are values: the map
+/// sent replaces the current one, so an event left out is off.
 fn merge_patch(target: &mut Value, patch: &Value) {
+    merge_patch_at(target, patch, &mut Vec::new());
+}
+
+fn merge_patch_at(target: &mut Value, patch: &Value, at: &mut Vec<String>) {
     match (target, patch) {
-        (Value::Object(t), Value::Object(p)) => {
+        (Value::Object(t), Value::Object(p)) if !layers::is_open_map(at) => {
             for (k, v) in p {
                 if v.is_null() {
                     t.remove(k);
                 } else {
-                    merge_patch(t.entry(k.clone()).or_insert(Value::Null), v);
+                    at.push(k.clone());
+                    merge_patch_at(t.entry(k.clone()).or_insert(Value::Null), v, at);
+                    at.pop();
                 }
             }
         }
@@ -163,6 +170,11 @@ pub(super) async fn update_settings(
             StatusCode::CONFLICT,
             "set_by_environment",
             format!("{var} sets this"),
+        )),
+        Err(fenzbd_config::Error::Locked) => Err(RestError::new(
+            StatusCode::CONFLICT,
+            "locked",
+            "settings are locked (config_lock)",
         )),
         Err(e @ (fenzbd_config::Error::Settings(_) | fenzbd_config::Error::Invalid(_))) => Err(
             RestError::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid", e.to_string()),

@@ -1,5 +1,8 @@
 import type { SettingsField, SettingsGroup } from "~/api/types";
 
+/** Settings managed elsewhere (the API key panel), not in the forms. */
+export const NOT_IN_FORMS: ReadonlySet<string> = new Set(["web.api_key", "web.nzb_key"]);
+
 /** The placeholder for an item's name in field paths of named collections. */
 export const NAME = "{name}";
 
@@ -169,9 +172,13 @@ export function toPatchValue(field: SettingsField, edit: unknown): unknown {
   if (field.kind === "list") {
     return splitList(edit);
   }
-  if ((field.kind === "integer" || field.kind === "number") && !isSize(field)) {
+  if (field.kind === "integer" || field.kind === "number") {
     const trimmed = edit.trim();
-    return trimmed === "" ? null : Number(trimmed);
+    // Empty resets to the default; sizes keep their units for the server to read.
+    if (trimmed === "") {
+      return null;
+    }
+    return isSize(field) ? trimmed : Number(trimmed);
   }
   return edit;
 }

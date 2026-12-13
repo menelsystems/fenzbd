@@ -67,7 +67,7 @@ function TestButton({ name, values }: { name: string; values: Tree }) {
               port: Number(values["port"] ?? 0),
               username: String(values["username"] ?? ""),
               password: String(values["password"] ?? ""),
-              connections: Number(values["connections"] ?? 1),
+              connections: Number(values["connections"]) || 1,
               timeout: Number(values["timeout_secs"] ?? DEFAULT_TIMEOUT_SECS),
               ssl: values["tls"] === true ? 1 : 0,
               ssl_verify: Math.max(verify, 0),

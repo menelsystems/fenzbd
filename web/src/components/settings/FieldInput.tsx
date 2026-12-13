@@ -1,4 +1,4 @@
-import { formatSize, humanize, isSize, labelWithUnit, splitList } from "./settings-model";
+import { MASK, formatSize, humanize, isSize, labelWithUnit, splitList } from "./settings-model";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -76,7 +76,10 @@ function DaysInput({
                 const all: number[] = days.length === 0 ? [...EVERY_DAY] : days;
                 const next = on ? [...all, number] : all.filter((day2) => day2 !== number);
                 const sorted = [...new Set(next)].toSorted((left, right) => left - right);
-                onEdit(field.path, sorted.length === DAYS.length ? [] : sorted);
+                // At least one day: none would read as "every day".
+                if (sorted.length > 0) {
+                  onEdit(field.path, sorted.length === DAYS.length ? [] : sorted);
+                }
               }}
             />
           );
@@ -399,7 +402,9 @@ function ListInput({ field, edit, current, onEdit, label, note, disabled }: Kind
   );
 }
 
-function TextInput({ field, current, onEdit, label, note, disabled }: KindProps) {
+function TextInput({ field, current, edit, onEdit, label, note, disabled }: KindProps) {
+  // A set secret arrives masked: show it empty, so typing replaces it rather than adding to it.
+  const masked = field.secret && edit === undefined && current === MASK;
   return (
     <TextField
       label={label}
@@ -407,7 +412,8 @@ function TextInput({ field, current, onEdit, label, note, disabled }: KindProps)
       name={field.path}
       disabled={disabled}
       type={field.secret ? "password" : "text"}
-      value={text(current)}
+      value={masked ? "" : text(current)}
+      placeholder={masked ? "Unchanged" : undefined}
       onChange={(change) => {
         onEdit(field.path, change.currentTarget.value);
       }}

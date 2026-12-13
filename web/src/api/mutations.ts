@@ -305,7 +305,10 @@ export function useSetConfig() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (change: { section: string; keyword: string; value: string }) => sab("set_config", change),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.config() }),
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: keys.config() });
+      await client.invalidateQueries({ queryKey: keys.settings() });
+    },
   });
 }
 
@@ -324,7 +327,10 @@ export function useSetConfigMany() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (changes: ConfigChange[]) => applyInOrder(changes),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.config() }),
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: keys.config() });
+      await client.invalidateQueries({ queryKey: keys.settings() });
+    },
   });
 }
 
@@ -390,7 +396,10 @@ export function useRegenerateApiKey() {
       const res = await sab<{ apikey: string }>("config", { name: "set_apikey" });
       return res.apikey;
     },
-    onSettled: () => client.invalidateQueries({ queryKey: keys.config() }),
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: keys.config() });
+      await client.invalidateQueries({ queryKey: keys.settings() });
+    },
     onSuccess: (apikey) => {
       setApiKey(apikey);
       toast("API key replaced");
