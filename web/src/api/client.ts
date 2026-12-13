@@ -35,7 +35,6 @@ const READS = new Set([
   "get_scripts",
   "get_files",
   "get_config",
-  "fullstatus",
   "server_stats",
   "warnings",
   "version",
