@@ -529,7 +529,11 @@ pub fn eval_sort(sort_string: &str, job_name: &str, multipart_label: &str) -> Op
     };
     let sel = select_forced(&sorter, &job_name, &SortOptions::default())?;
     let layout = sel.layout(&JobMeta::default());
-    let dir = layout.dir.to_string_lossy().into_owned();
+    // A preview for people and API clients: `/` on every OS.
+    let mut dir = layout.dir.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        dir = dir.replace('\\', "/");
+    }
     let mut path = match (&layout.filename, dir.is_empty()) {
         (Some(f), true) => f.clone(),
         (Some(f), false) => format!("{dir}/{f}"),

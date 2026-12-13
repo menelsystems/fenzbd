@@ -335,14 +335,6 @@ pub(crate) fn sort_target(
     };
     let sel = select(sorters, Some(category), name, &opts)?;
     eval_sort(&sel.sorter.sort_string, name, &sel.sorter.multipart_label)
-        // The API shows `/` on every OS; Windows paths come back with `\`.
-        .map(|t| {
-            if cfg!(windows) {
-                t.replace('\\', "/")
-            } else {
-                t
-            }
-        })
         .map(|t| t.trim_matches('/').to_owned())
         .filter(|t| !t.is_empty())
 }

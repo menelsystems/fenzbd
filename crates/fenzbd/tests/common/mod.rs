@@ -15,8 +15,13 @@ pub const SHOW: &str = "Show.Name.S01E02.720p.WEB.x264-GRP";
 pub const SORT_STRING: &str = "%sn/Season %s/%sn - S%0sE%0e.%ext";
 pub const TIMEOUT: Duration = Duration::from_secs(90);
 
-/// Shell script that dumps its `SAB_*` environment next to the job's files.
+/// User script that dumps its `SAB_*` environment next to the job's files.
+#[cfg(not(windows))]
 pub const ENV_SCRIPT: &str = "#!/bin/sh\nenv | grep '^SAB_' > \"$SAB_COMPLETE_DIR/sab_env.txt\"\necho \"env dumped\"\nexit 0\n";
+#[cfg(windows)]
+pub const ENV_SCRIPT: &str = "@echo off\r\nset SAB_ > \"%SAB_COMPLETE_DIR%\\sab_env.txt\"\r\necho env dumped\r\nexit /b 0\r\n";
+/// File name of [`ENV_SCRIPT`].
+pub const ENV_SCRIPT_NAME: &str = if cfg!(windows) { "env.cmd" } else { "env.sh" };
 
 /// A release of the show with an episode file and an nfo, packed as asked, 25% par2 (the engine estimates ~3 lost blocks per missing article, like sabnzbd).
 pub fn show_release(packing: Packing, seed: u64) -> Release {
@@ -76,7 +81,7 @@ pub async fn app(servers: &Servers) -> TestApp {
         .server("backup", servers.backup.addr(), 1)
         .category("tv", "tv")
         .tv_sorter("tv", SORT_STRING)
-        .script("env.sh", ENV_SCRIPT)
+        .script(ENV_SCRIPT_NAME, ENV_SCRIPT)
         .start()
         .await
         .unwrap()
@@ -113,7 +118,11 @@ pub async fn full_pipeline(packing: Packing, seed: u64) {
         .add_nzb(
             &release.nzb_filename(),
             release.nzb().into_bytes(),
-            &[("cat", "tv"), ("script", "env.sh"), ("priority", "1")],
+            &[
+                ("cat", "tv"),
+                ("script", ENV_SCRIPT_NAME),
+                ("priority", "1"),
+            ],
         )
         .await
         .unwrap();
@@ -251,7 +260,7 @@ pub async fn full_pipeline(packing: Packing, seed: u64) {
         "{env:?}"
     );
     assert!(env.contains_key("SAB_NZO_ID"), "{env:?}");
-    assert_eq!(slot["script"], "env.sh");
+    assert_eq!(slot["script"], ENV_SCRIPT_NAME);
 }
 
 pub fn ls(dir: &Path) -> Vec<String> {
