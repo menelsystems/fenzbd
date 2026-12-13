@@ -49,6 +49,7 @@ pub mod kind;
 mod password;
 mod paths;
 mod schema;
+pub mod settings;
 mod store;
 mod types;
 pub mod units;
@@ -70,5 +71,5 @@ pub use schema::{
     AcenterConfig, AppriseConfig, LoggingConfig, MiscConfig, NcenterConfig, NscriptConfig,
     NtfosdConfig, ProwlConfig, PushbulletConfig, PushoverConfig,
 };
-pub use store::{ConfigStore, write_atomic};
+pub use store::{ConfigStore, SETTINGS_FILE, write_atomic};
 pub use types::{FilterType, PostProc, Priority, RssFilter, SortType, SslVerify};

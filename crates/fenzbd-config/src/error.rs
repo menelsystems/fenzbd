@@ -68,6 +68,12 @@ pub enum Error {
     /// The configuration failed whole-config validation.
     #[error("invalid configuration: {}", .0.join("; "))]
     Invalid(Vec<String>),
+    /// A setting is set by an environment variable, so it can't be changed here.
+    #[error("set by the environment variable {0}")]
+    SetByEnvironment(String),
+    /// The settings file or the environment holds a value that doesn't fit.
+    #[error("invalid settings: {0}")]
+    Settings(String),
 }
 
 /// Crate result alias.

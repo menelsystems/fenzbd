@@ -113,13 +113,13 @@ fn uptime(secs: u64) -> String {
     }
 }
 
-/// Copies the ini into the backup folder (complete dir when unset); returns the file.
+/// Copies the settings file into the backup folder (complete dir when unset); returns the file.
 pub(crate) fn create_backup(core: &Core) -> std::io::Result<PathBuf> {
     let paths = core.paths();
     let dir = paths.backup_dir.unwrap_or(paths.complete_dir);
     std::fs::create_dir_all(&dir)?;
     let name = format!(
-        "sabnzbd_config_{}.ini",
+        "fenzbd_settings_{}.toml",
         Local::now().format("%Y.%m.%d_%H.%M.%S")
     );
     let dest = dir.join(name);

@@ -115,7 +115,7 @@ jobs:
     timeout-minutes: 45
     # amd64 uncompressed image size budget (docker image inspect .Size), in bytes (measured + ~20%).
     env:
-      MAX_IMAGE_BYTES: "21700000"
+      MAX_IMAGE_BYTES: "21800000"
     steps:
       - uses: useblacksmith/checkout@v1 # v7.0.1
         with:

@@ -12,7 +12,7 @@
 
 ---
 
-fenzbd is a Rust reimplementation of [SABnzbd](https://sabnzbd.org). Point Sonarr, Radarr, Lidarr, Prowlarr, nzb360 or LunaSea at it the same way you would point them at SABnzbd. It reads your existing `sabnzbd.ini` and serves the same `/api`.
+fenzbd is a Rust reimplementation of [SABnzbd](https://sabnzbd.org). Point Sonarr, Radarr, Lidarr, Prowlarr, nzb360 or LunaSea at it the same way you would point them at SABnzbd: pick "SABnzbd" as the download client. On first start it imports an existing `sabnzbd.ini`.
 
 Internally it is a ground-up redesign:
 
@@ -30,12 +30,12 @@ Every deliberate behavioural difference is listed in [`docs/DECISIONS.md`](docs/
 
 ## Status
 
-Feature-complete drop-in. Every `/api` mode, the `sabnzbd.ini` read/write path, RSS, the scheduler, the URL grabber, the watched folder, notifications, the login/session layer and the embedded web UI are implemented.
+Feature-complete. The SABnzbd `/api`, RSS, the scheduler, the URL grabber, the watched folder, notifications, the login/session layer and the embedded web UI are implemented.
 
 What the test suite verifies:
 
 - **API contract**: JSON and XML output for every mode, auth, CSRF and request-size hardening, golden responses.
-- **Config**: byte-identical `sabnzbd.ini` load/save round-trip, covering every option.
+- **Settings**: `fenzbd.toml`, `FENZBD_*` environment variables and the `sabnzbd.ini` import.
 - **End-to-end pipeline** (mock NNTP servers, in-process app): two servers with missing articles (failover), par2 repair, unpack of RAR, 7z and zip, TV sorting, user script, history. Also a Sonarr-style add/poll/fetch flow, restart mid-download, failed-download handling, HTTPS with a generated certificate, and daemon mode with a pid file.
 
 Known gaps are listed in [`docs/DECISIONS.md`](docs/DECISIONS.md): for example no direct unpack, no per-connection `fullstatus` details, split zip (`.z01`) is not extracted, and `bind_ip` is ignored.
@@ -72,16 +72,33 @@ No runtime dependencies: par2, RAR, 7z and zip are all built in. Building needs 
 ## Run
 
 ```sh
-fenzbd                          # default config location, same as SABnzbd's
-fenzbd -f /path/to/sabnzbd.ini  # use an existing config (a folder also works)
+fenzbd                          # settings in the default location
+fenzbd -f /path/to/fenzbd.toml  # or a folder; a sabnzbd.ini there is imported once
 fenzbd -s 0.0.0.0:8080 -p       # listen address override, start paused
 ```
+
+### Settings
+
+Settings live in `fenzbd.toml`, and every one can also be set with an environment variable,
+so a container needs nothing else:
+
+```sh
+FENZBD_WEB__API_KEY_FILE=/run/secrets/fenzbd-api-key
+FENZBD_SERVERS__EWEKA__HOST=news.eweka.nl
+FENZBD_SERVERS__EWEKA__USERNAME=me
+FENZBD_SERVERS__EWEKA__PASSWORD_FILE=/run/secrets/eweka
+FENZBD_SERVERS__EWEKA__CONNECTIONS=50
+FENZBD_CATEGORIES__TV__DIR=tv
+```
+
+Every setting and its variable: [`docs/configuration.md`](docs/configuration.md). How the
+file and the environment combine: [`docs/design/settings.md`](docs/design/settings.md).
 
 Then open <http://localhost:8080>. Common flags (full list: `fenzbd --help`):
 
 | flag | meaning |
 |---|---|
-| `-f, --config-file <INI>` | `sabnzbd.ini` file or folder |
+| `-f, --config-file <FILE>` | `fenzbd.toml` or its folder (also `FENZBD_CONFIG`) |
 | `-s, --server <HOST:PORT>` | listen address; overrides the ini |
 | `-d, --daemon` | fork into the background (Unix) |
 | `--pid <DIR>`, `--pidfile <FILE>` | write a pid file |
@@ -110,7 +127,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=fenzbd
-ExecStart=/usr/local/bin/fenzbd -f /var/lib/fenzbd/sabnzbd.ini
+ExecStart=/usr/local/bin/fenzbd -f /var/lib/fenzbd/fenzbd.toml
 Restart=on-failure
 
 [Install]
@@ -122,7 +139,7 @@ WantedBy=multi-user.target
 ```ini
 Type=forking
 PIDFile=/run/fenzbd.pid
-ExecStart=/usr/local/bin/fenzbd -d -f /var/lib/fenzbd/sabnzbd.ini --pidfile /run/fenzbd.pid
+ExecStart=/usr/local/bin/fenzbd -d -f /var/lib/fenzbd/fenzbd.toml --pidfile /run/fenzbd.pid
 ```
 
 ## Docker
@@ -153,8 +170,8 @@ services:
     restart: unless-stopped
 ```
 
-- **Volumes**: `/config` holds `sabnzbd.ini`, the queue database and logs; `/downloads` is the working area. Point your existing `sabnzbd.ini` folders at paths under `/downloads` (for example `/downloads/incomplete` and `/downloads/complete`), and use the same mount paths in Sonarr/Radarr.
-- **Port**: 8080 (`-s 0.0.0.0:8080` is part of the entrypoint). Extra flags can be appended to `docker run`, for example `... fenzbd:latest -p` to start paused.
+- **Volumes**: `/config` holds `fenzbd.toml` (an existing `sabnzbd.ini` there is imported once), the queue database and logs; `/downloads` is the working area. Point the download folders at paths under `/downloads` (for example `/downloads/incomplete` and `/downloads/complete`), and use the same mount paths in Sonarr/Radarr.
+- **Settings**: any `FENZBD_*` variable ([reference](docs/configuration.md)); the image sets `FENZBD_WEB__HOST=0.0.0.0` and `FENZBD_WEB__PORT=8080`. Extra flags can be appended to `docker run`, for example `... fenzbd:latest -p` to start paused.
 - **User**: there is no `PUID`/`PGID` handling (no shell or init to apply it). The image runs as uid/gid 65532. To use your own ids, pass `--user UID:GID` (or `user:` in compose) and make sure the mounted directories are writable by that user. The numeric id does not need an `/etc/passwd` entry.
 - **Time zone**: set `TZ` (for example `Europe/Berlin`); the scheduler uses local time. All zones are included (compact TZif format).
 - **Health check**: the image runs `fenzbd healthcheck` (an HTTP GET of `/api?mode=version` on port 8080). If you change the listen port with `-s`, set `FENZBD_HEALTHCHECK_ADDR=127.0.0.1:<port>` or override the healthcheck.
@@ -179,7 +196,7 @@ Build locally with `docker build -t fenzbd .` (BuildKit; both architectures are 
 ## Migrating from SABnzbd
 
 1. Stop SABnzbd.
-2. Start fenzbd with `-f` pointing at SABnzbd's existing `sabnzbd.ini`. Servers, categories, sorters, RSS feeds, schedules, scripts, API keys and credentials carry over, and unknown keys and comments are preserved when fenzbd saves the file. Back the file up first if you want to go back.
+2. Start fenzbd with `-f` pointing at SABnzbd's folder (or its `sabnzbd.ini`). Servers, categories, sorters, RSS feeds, schedules, scripts, API keys and credentials are imported into `fenzbd.toml` next to it; the ini isn't changed.
 3. Point Sonarr, Radarr and the rest at the same host, port and API key.
 
 **The queue and history are not migrated.** fenzbd keeps its state in SQLite (`admin/fenzbd.db`) and does not read SABnzbd's `queue10.sab`, `history1.db` or other admin files. Let the SABnzbd queue finish first, or re-add the NZBs. `--repair` can re-add job folders left in the incomplete folder.
@@ -196,7 +213,7 @@ Build locally with `docker build -t fenzbd .` (BuildKit; both architectures are 
 | `fenzbd-services` | RSS, scheduler, URL grabber, watched folder, notifications |
 | `fenzbd-core` | shared ids, domain types and inter-component contracts (no IO) |
 | `fenzbd-store` | SQLite persistence |
-| `fenzbd-config` | lossless `sabnzbd.ini` reader/writer |
+| `fenzbd-config` | settings: `fenzbd.toml`, `FENZBD_*` variables, `sabnzbd.ini` import |
 | `fenzbd-nntp` | async NNTP client and mock server |
 | `fenzbd-yenc` | yEnc/UU codec |
 | `fenzbd-nzb` | NZB parser/writer |

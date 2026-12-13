@@ -357,14 +357,14 @@ export interface components {
         AddOptions: {
             /** @description Category. */
             category?: string | null;
+            priority?: components["schemas"]["JobPriorityValue"] | null;
+            post_processing?: components["schemas"]["PostProcessingValue"] | null;
+            /** @description Script; empty = none. */
+            script?: string | null;
             /** @description Job name (instead of the NZB's). */
             name?: string | null;
             /** @description Archive password. */
             password?: string | null;
-            post_processing?: components["schemas"]["PostProcessingValue"] | null;
-            priority?: components["schemas"]["JobPriorityValue"] | null;
-            /** @description Script; empty = none. */
-            script?: string | null;
         };
         /** @description A URL to add. */
         AddUrl: components["schemas"]["AddOptions"] & {
@@ -383,13 +383,11 @@ export interface components {
         ArchiveKind: "rar" | "7z" | "zip";
         /** @description Article counts. */
         ArticleCounts: {
-            /** @description Done per server, in `servers` order. */
-            by_server: number[];
             /**
              * Format: int64
-             * @description Done.
+             * @description Waiting.
              */
-            done: number;
+            waiting: number;
             /**
              * Format: int64
              * @description In flight.
@@ -402,25 +400,21 @@ export interface components {
             missing: number;
             /**
              * Format: int64
-             * @description Waiting.
+             * @description Done.
              */
-            waiting: number;
+            done: number;
+            /** @description Done per server, in `servers` order. */
+            by_server: number[];
         };
         /** @description `GET /api/v1/queue/{id}/articles`. */
         ArticleMap: {
+            /** @description Job id. */
+            id: string;
             /**
              * Format: int64
              * @description Total number of articles in `states`.
              */
             article_count: number;
-            /** @description Counts per state. */
-            counts: components["schemas"]["ArticleCounts"];
-            /** @description Job id. */
-            id: string;
-            /** @description What happens after the download. */
-            next: components["schemas"]["NextSteps"];
-            /** @description Repair outlook. */
-            repair: components["schemas"]["RepairOutlook"];
             /** @description Servers addressed by the state codes. */
             servers: components["schemas"]["ArticleServer"][];
             /**
@@ -428,18 +422,24 @@ export interface components {
              *     every server, 3 done (server unknown), `4 + idx` delivered by `servers[idx]`.
              */
             states: string;
+            /** @description Counts per state. */
+            counts: components["schemas"]["ArticleCounts"];
+            /** @description Repair outlook. */
+            repair: components["schemas"]["RepairOutlook"];
+            /** @description What happens after the download. */
+            next: components["schemas"]["NextSteps"];
         };
         /** @description A server in an [`ArticleMap`]. */
         ArticleServer: {
-            /** @description Display name. */
-            display_name: string;
-            /** @description Config section name. */
-            id: string;
             /**
              * Format: int64
              * @description Index used in the state codes.
              */
             idx: number;
+            /** @description Config section name. */
+            id: string;
+            /** @description Display name. */
+            display_name: string;
         };
         /** @description Jobs and an action. */
         Bulk: components["schemas"]["BulkAction"] & {
@@ -454,33 +454,44 @@ export interface components {
             /** @enum {string} */
             action: "resume";
         } | {
-            /** @enum {string} */
-            action: "delete";
             /** @description Also delete downloaded data. */
             delete_files?: boolean;
-        } | {
             /** @enum {string} */
-            action: "priority";
+            action: "delete";
+        } | {
             /** @description The priority. */
             priority: components["schemas"]["JobPriorityValue"];
-        } | {
             /** @enum {string} */
-            action: "category";
+            action: "priority";
+        } | {
             /** @description The category; `*` = default. */
             category: string;
-        } | {
             /** @enum {string} */
-            action: "post_processing";
+            action: "category";
+        } | {
             /** @description The level. */
             post_processing: components["schemas"]["PostProcessingValue"];
+            /** @enum {string} */
+            action: "post_processing";
         };
         /** @description The job currently downloading. */
         CurrentJob: {
+            /** @description Job id. */
+            id: string;
+            /** @description Name. */
+            name: string;
+            /** @description Category. */
+            category: string;
             /**
              * Format: int64
-             * @description Unix ms.
+             * @description Size.
              */
-            added_at: number;
+            size_bytes: number;
+            /**
+             * Format: int64
+             * @description Number of files.
+             */
+            file_count: number;
             /**
              * Format: int64
              * @description Number of articles.
@@ -491,22 +502,11 @@ export interface components {
              * @description Written or missing everywhere.
              */
             articles_done: number;
-            /** @description Category. */
-            category: string;
             /**
              * Format: int64
-             * @description Number of files.
+             * @description Unix ms.
              */
-            file_count: number;
-            /** @description Job id. */
-            id: string;
-            /** @description Name. */
-            name: string;
-            /**
-             * Format: int64
-             * @description Size.
-             */
-            size_bytes: number;
+            added_at: number;
         };
         /** @description Space of one folder. */
         Disk: {
@@ -523,10 +523,10 @@ export interface components {
         };
         /** @description Both download folders. */
         Disks: {
-            /** @description Complete folder. */
-            complete: components["schemas"]["Disk"];
             /** @description Incomplete folder. */
             incomplete: components["schemas"]["Disk"];
+            /** @description Complete folder. */
+            complete: components["schemas"]["Disk"];
         };
         /** @description Jobs finished since local midnight. */
         DoneToday: {
@@ -567,21 +567,37 @@ export interface components {
         FreeBytes: {
             /**
              * Format: int64
-             * @description Complete folder.
-             */
-            complete: number;
-            /**
-             * Format: int64
              * @description Incomplete folder.
              */
             incomplete: number;
+            /**
+             * Format: int64
+             * @description Complete folder.
+             */
+            complete: number;
         };
         /** @description A finished job, or one in post-processing. */
         HistoryEntry: {
+            /** @description Job id. */
+            id: string;
+            /** @description Name. */
+            name: string;
+            /** @description `completed` or `failed`, or the post-processing stage it is in. */
+            state: components["schemas"]["JobState"];
             /** @description What post-processing is doing now (e.g. `Unpacking 3/5`); null when finished. */
             action: string | null;
             /** @description Category; null = none. */
             category: string | null;
+            /**
+             * Format: int64
+             * @description Size.
+             */
+            size_bytes: number;
+            /**
+             * Format: int64
+             * @description Bytes downloaded.
+             */
+            downloaded_bytes: number;
             /**
              * Format: int64
              * @description When it finished (Unix ms); null while post-processing.
@@ -594,60 +610,32 @@ export interface components {
             download_secs: number;
             /**
              * Format: int64
-             * @description Bytes downloaded.
-             */
-            downloaded_bytes: number;
-            /** @description Why it failed; empty when it did not. */
-            fail_message: string;
-            /** @description Job id. */
-            id: string;
-            /** @description Name. */
-            name: string;
-            /** @description Download (incomplete) folder. */
-            path: string;
-            /**
-             * Format: int64
              * @description Seconds spent post-processing.
              */
             postprocessing_secs: number;
-            /** @description A failed job whose files are still on disk, so it can be retried. */
-            retryable: boolean;
-            /** @description Last line of script output. */
-            script_line: string;
-            /**
-             * Format: int64
-             * @description Size.
-             */
-            size_bytes: number;
-            /** @description Post-processing log, per stage. */
-            stages: components["schemas"]["Stage"][];
-            /** @description `completed` or `failed`, or the post-processing stage it is in. */
-            state: components["schemas"]["JobState"];
             /** @description Final folder; empty when the job never got there (failed jobs). */
             storage: string;
+            /** @description Download (incomplete) folder. */
+            path: string;
+            /** @description Why it failed; empty when it did not. */
+            fail_message: string;
+            /** @description Post-processing log, per stage. */
+            stages: components["schemas"]["Stage"][];
+            /** @description Last line of script output. */
+            script_line: string;
             /** @description Where the NZB came from, for URL jobs. */
             url: string | null;
+            /** @description A failed job whose files are still on disk, so it can be retried. */
+            retryable: boolean;
         };
         /** @description A finished job. */
         HistoryItem: {
-            /** @description Category. */
-            category: string;
-            /**
-             * Format: int64
-             * @description Unix ms.
-             */
-            completed_at: number;
-            /** @description Empty when completed. */
-            fail_message: string;
             /** @description Job id. */
             id: string;
             /** @description Name. */
             name: string;
-            /**
-             * Format: int64
-             * @description From the Repair stage log, when repair happened.
-             */
-            repaired_blocks: number | null;
+            /** @description Category. */
+            category: string;
             /**
              * Format: int64
              * @description Size.
@@ -655,8 +643,20 @@ export interface components {
             size_bytes: number;
             /** @description Final status. */
             status: components["schemas"]["HistoryStatus"];
+            /** @description Empty when completed. */
+            fail_message: string;
+            /**
+             * Format: int64
+             * @description From the Repair stage log, when repair happened.
+             */
+            repaired_blocks: number | null;
             /** @description Relative to complete_dir when inside it, else absolute. */
             storage: string;
+            /**
+             * Format: int64
+             * @description Unix ms.
+             */
+            completed_at: number;
         };
         /** @description A page of history. */
         HistoryPage: {
@@ -672,80 +672,76 @@ export interface components {
         HistoryStatus: "completed" | "failed";
         /** @description A job in the queue. */
         Job: {
-            /**
-             * Format: int64
-             * @description When it was added (Unix ms).
-             */
-            added_at: number;
-            /** @description Category; null = none. */
-            category: string | null;
-            /** @description Direct-unpack progress while active. */
-            direct_unpack: string | null;
-            /**
-             * Format: int64
-             * @description Seconds until done at the current speed, counting the jobs ahead; null when it is not
-             *     downloading.
-             */
-            eta_secs: number | null;
             /** @description Job id. */
             id: string;
-            /** @description Labels such as `DUPLICATE`, `ENCRYPTED`. */
-            labels: string[];
-            /**
-             * Format: int64
-             * @description Known missing on every server.
-             */
-            missing_bytes: number;
-            /** @description Display name. */
-            name: string;
-            /** @description Archive password; null = none. */
-            password: string | null;
             /** @description Zero-based position in the whole queue (searching does not change it). */
             position: number;
-            /** @description Post-processing. */
-            post_processing: components["schemas"]["PostProcessingValue"];
+            /** @description Display name. */
+            name: string;
             /**
-             * Format: int64
-             * @description Average posting date of its articles (Unix ms); null when unknown.
+             * @description Where the job is, as the user sees it (a queued job of a running queue is
+             *     `downloading`).
              */
-            posted_at: number | null;
+            state: components["schemas"]["JobState"];
             /** @description Priority. */
             priority: components["schemas"]["JobPriorityValue"];
-            /**
-             * Format: int64
-             * @description Still to download.
-             */
-            remaining_bytes: number;
+            /** @description Category; null = none. */
+            category: string | null;
+            /** @description Post-processing. */
+            post_processing: components["schemas"]["PostProcessingValue"];
             /** @description Post-processing script; null = none. */
             script: string | null;
+            /** @description Archive password; null = none. */
+            password: string | null;
+            /** @description Labels such as `DUPLICATE`, `ENCRYPTED`. */
+            labels: string[];
             /**
              * Format: int64
              * @description Total size.
              */
             size_bytes: number;
             /**
-             * @description Where the job is, as the user sees it (a queued job of a running queue is
-             *     `downloading`).
+             * Format: int64
+             * @description Still to download.
              */
-            state: components["schemas"]["JobState"];
+            remaining_bytes: number;
+            /**
+             * Format: int64
+             * @description Known missing on every server.
+             */
+            missing_bytes: number;
+            /**
+             * Format: int64
+             * @description Seconds until done at the current speed, counting the jobs ahead; null when it is not
+             *     downloading.
+             */
+            eta_secs: number | null;
+            /**
+             * Format: int64
+             * @description When it was added (Unix ms).
+             */
+            added_at: number;
+            /**
+             * Format: int64
+             * @description Average posting date of its articles (Unix ms); null when unknown.
+             */
+            posted_at: number | null;
+            /** @description Direct-unpack progress while active. */
+            direct_unpack: string | null;
         };
         /** @description A job in the pipeline. */
         JobCard: {
-            /** @description Category. */
-            category: string;
-            /** @description Terse stage detail: "rebuilding 38 blocks", "7z · 14/17 files". */
-            detail: string | null;
-            /**
-             * Format: int64
-             * @description Seconds left.
-             */
-            eta_secs: number | null;
             /** @description Job id. */
             id: string;
             /** @description Name. */
             name: string;
-            /** @description The job is paused (it waits in `queued` until resumed). */
-            paused: boolean;
+            /** @description Category. */
+            category: string;
+            /**
+             * Format: int64
+             * @description Size.
+             */
+            size_bytes: number;
             /** @description Priority. */
             priority: components["schemas"]["JobPriority"];
             /**
@@ -755,14 +751,18 @@ export interface components {
             progress: number | null;
             /**
              * Format: int64
-             * @description Size.
+             * @description Seconds left.
              */
-            size_bytes: number;
+            eta_secs: number | null;
+            /** @description Terse stage detail: "rebuilding 38 blocks", "7z · 14/17 files". */
+            detail: string | null;
             /**
              * Format: int64
              * @description Unix ms; propagation delay.
              */
             waiting_until: number | null;
+            /** @description The job is paused (it waits in `queued` until resumed). */
+            paused: boolean;
         };
         /** @description One file of a job. */
         JobFileItem: {
@@ -770,20 +770,20 @@ export interface components {
             id: string;
             /** @description File name. */
             name: string;
-            /** @description Par2 set, for extra par2 files held back until needed. */
-            par2_set: string | null;
-            /**
-             * Format: int64
-             * @description Still to download.
-             */
-            remaining_bytes: number;
             /**
              * Format: int64
              * @description Size.
              */
             size_bytes: number;
+            /**
+             * Format: int64
+             * @description Still to download.
+             */
+            remaining_bytes: number;
             /** @description Download state. */
             state: components["schemas"]["FileState"];
+            /** @description Par2 set, for extra par2 files held back until needed. */
+            par2_set: string | null;
         };
         /**
          * @description Queue priority as shown on a job card.
@@ -797,13 +797,13 @@ export interface components {
         JobPriorityValue: "default" | "force" | "high" | "normal" | "low" | "paused";
         /** @description Download progress of one job. */
         JobProgress: {
-            /**
-             * Format: int64
-             * @description Seconds until done at the current speed; null when it is not downloading.
-             */
-            eta_secs: number | null;
             /** @description Job id. */
             id: string;
+            /**
+             * Format: int64
+             * @description Bytes left to download.
+             */
+            remaining_bytes: number;
             /**
              * Format: int64
              * @description Known missing on every server.
@@ -811,9 +811,9 @@ export interface components {
             missing_bytes: number;
             /**
              * Format: int64
-             * @description Bytes left to download.
+             * @description Seconds until done at the current speed; null when it is not downloading.
              */
-            remaining_bytes: number;
+            eta_secs: number | null;
         };
         /**
          * @description Where a job is in its life.
@@ -822,18 +822,18 @@ export interface components {
         JobState: "queued" | "paused" | "downloading" | "grabbing" | "fetching" | "checking" | "propagating" | "quick_check" | "verifying" | "repairing" | "extracting" | "moving" | "running" | "completed" | "failed" | "deleted";
         /** @description Fields to change on a job. Absent fields stay as they are. */
         JobUpdate: {
-            /** @description Category; `*` = the default category. */
-            category?: string | null;
             /** @description New name. */
             name?: string | null;
             /** @description Archive password; empty clears it. */
             password?: string | null;
-            /** @description Pause or resume the job. */
-            paused?: boolean | null;
-            post_processing?: components["schemas"]["PostProcessingValue"] | null;
+            /** @description Category; `*` = the default category. */
+            category?: string | null;
             priority?: components["schemas"]["JobPriorityValue"] | null;
+            post_processing?: components["schemas"]["PostProcessingValue"] | null;
             /** @description Script; empty = none. */
             script?: string | null;
+            /** @description Pause or resume the job. */
+            paused?: boolean | null;
         };
         /** @description New position of a job. */
         Move: {
@@ -848,36 +848,13 @@ export interface components {
              * @description Number of archive volumes.
              */
             archive_volumes: number;
-            /** @description The job's script. */
-            script: string | null;
             /** @description Evaluation of the matching sorter, relative to complete_dir. */
             sort_target: string | null;
+            /** @description The job's script. */
+            script: string | null;
         };
         /** @description `GET /api/v1/overview`. */
         Overview: {
-            current_job: components["schemas"]["CurrentJob"] | null;
-            /** @description Finished today. */
-            done_today: components["schemas"]["DoneToday"];
-            /** @description Free disk space. */
-            free_bytes: components["schemas"]["FreeBytes"];
-            /** @description Downloading is paused. */
-            paused: boolean;
-            /**
-             * Format: int64
-             * @description Unix ms; set when paused for a duration.
-             */
-            paused_until: number | null;
-            /** @description Jobs grouped by stage. */
-            pipeline: components["schemas"]["Pipeline"];
-            /** @description The last five finished jobs, newest first. */
-            recent: components["schemas"]["HistoryItem"][];
-            /**
-             * Format: int64
-             * @description Bytes left over all non-paused queue jobs.
-             */
-            remaining_bytes: number;
-            /** @description Servers in configuration order. */
-            servers: components["schemas"]["ServerLive"][];
             /**
              * Format: int64
              * @description Current total download speed.
@@ -885,9 +862,9 @@ export interface components {
             speed_bps: number;
             /**
              * Format: int64
-             * @description Speed limit; null = no limit.
+             * @description Bytes left over all non-paused queue jobs.
              */
-            speed_limit_bps: number | null;
+            remaining_bytes: number;
             /**
              * Format: int64
              * @description Seconds until the queue is done; null when idle or paused.
@@ -898,6 +875,29 @@ export interface components {
              * @description Downloaded since local midnight, all servers.
              */
             today_bytes: number;
+            /** @description Free disk space. */
+            free_bytes: components["schemas"]["FreeBytes"];
+            /** @description Downloading is paused. */
+            paused: boolean;
+            /**
+             * Format: int64
+             * @description Unix ms; set when paused for a duration.
+             */
+            paused_until: number | null;
+            /**
+             * Format: int64
+             * @description Speed limit; null = no limit.
+             */
+            speed_limit_bps: number | null;
+            /** @description Servers in configuration order. */
+            servers: components["schemas"]["ServerLive"][];
+            current_job: components["schemas"]["CurrentJob"] | null;
+            /** @description Jobs grouped by stage. */
+            pipeline: components["schemas"]["Pipeline"];
+            /** @description Finished today. */
+            done_today: components["schemas"]["DoneToday"];
+            /** @description The last five finished jobs, newest first. */
+            recent: components["schemas"]["HistoryItem"][];
         };
         /** @description How long to pause. */
         Pause: {
@@ -909,10 +909,6 @@ export interface components {
         };
         /** @description Jobs grouped by pipeline stage. */
         Pipeline: {
-            /** @description Downloading. */
-            downloading: components["schemas"]["JobCard"][];
-            /** @description Moving, Running. */
-            finishing: components["schemas"]["JobCard"][];
             /** @description The first three waiting jobs. */
             queued: components["schemas"]["JobCard"][];
             /**
@@ -920,10 +916,14 @@ export interface components {
              * @description All waiting jobs.
              */
             queued_total: number;
+            /** @description Downloading. */
+            downloading: components["schemas"]["JobCard"][];
             /** @description QuickCheck, Verifying, Repairing. */
             repair: components["schemas"]["JobCard"][];
             /** @description Extracting. */
             unpack: components["schemas"]["JobCard"][];
+            /** @description Moving, Running. */
+            finishing: components["schemas"]["JobCard"][];
         };
         /**
          * @description What happens after download.
@@ -939,31 +939,31 @@ export interface components {
         QueuePage: {
             /** @description Jobs in queue order. */
             items: components["schemas"]["Job"][];
-            /** @description Jobs in the whole queue, regardless of the search (the last `position` + 1). */
-            queue_size: number;
             /** @description Jobs matching the search, over all pages. */
             total: number;
+            /** @description Jobs in the whole queue, regardless of the search (the last `position` + 1). */
+            queue_size: number;
         };
         /** @description Download quota. */
         Quota: {
             /**
              * Format: int64
-             * @description Left in this period (negative when overrun).
-             */
-            left_bytes: number;
-            /**
-             * Format: int64
              * @description Allowed per period.
              */
             total_bytes: number;
+            /**
+             * Format: int64
+             * @description Left in this period (negative when overrun).
+             */
+            left_bytes: number;
         };
         /** @description What repair would take. */
         RepairOutlook: {
             /**
              * Format: int64
-             * @description Recovery blocks in postponed par2 volumes.
+             * @description Missing articles.
              */
-            blocks_available: number;
+            missing_articles: number;
             /**
              * Format: int64
              * @description Engine estimate (3 per missing article).
@@ -971,9 +971,9 @@ export interface components {
             blocks_needed: number;
             /**
              * Format: int64
-             * @description Missing articles.
+             * @description Recovery blocks in postponed par2 volumes.
              */
-            missing_articles: number;
+            blocks_available: number;
             /**
              * Format: int64
              * @description Number of postponed par2 volumes.
@@ -997,11 +997,40 @@ export interface components {
         };
         /** @description One server of the overview. */
         ServerLive: {
+            /** @description Config section name. */
+            id: string;
+            /** @description Display name. */
+            display_name: string;
+            /**
+             * Format: int32
+             * @description Priority (0 = best).
+             */
+            priority: number;
+            /** @description Optional server. */
+            optional: boolean;
+            /** @description Required server. */
+            required: boolean;
+            /** @description Enabled in the configuration. */
+            enabled: boolean;
+            /** @description Current state. */
+            state: components["schemas"]["ServerLiveState"];
+            /** @description E.g. "481 too many connections"; set when penalised. */
+            reason: string | null;
             /**
              * Format: int64
-             * @description Articles tried today.
+             * @description Unix ms; set when penalised.
              */
-            articles_today: number;
+            retry_at: number | null;
+            /**
+             * Format: int64
+             * @description Connections working on a batch.
+             */
+            connections_busy: number;
+            /**
+             * Format: int64
+             * @description Connections configured.
+             */
+            connections_total: number;
             /**
              * Format: int64
              * @description Current speed.
@@ -1014,43 +1043,14 @@ export interface components {
             bytes_today: number;
             /**
              * Format: int64
-             * @description Connections working on a batch.
+             * @description Articles tried today.
              */
-            connections_busy: number;
-            /**
-             * Format: int64
-             * @description Connections configured.
-             */
-            connections_total: number;
-            /** @description Display name. */
-            display_name: string;
-            /** @description Enabled in the configuration. */
-            enabled: boolean;
-            /** @description Config section name. */
-            id: string;
+            articles_today: number;
             /**
              * Format: int64
              * @description Of those, not found on this server.
              */
             missing_today: number;
-            /** @description Optional server. */
-            optional: boolean;
-            /**
-             * Format: int32
-             * @description Priority (0 = best).
-             */
-            priority: number;
-            /** @description E.g. "481 too many connections"; set when penalised. */
-            reason: string | null;
-            /** @description Required server. */
-            required: boolean;
-            /**
-             * Format: int64
-             * @description Unix ms; set when penalised.
-             */
-            retry_at: number | null;
-            /** @description Current state. */
-            state: components["schemas"]["ServerLiveState"];
         };
         /**
          * @description Live state of a server.
@@ -1068,10 +1068,10 @@ export interface components {
              * @description Sampling interval (5000).
              */
             interval_ms: number;
-            /** @description Oldest first, at most 120. */
-            samples: components["schemas"]["SpeedSample"][];
             /** @description Column order of `samples[].bps`. */
             servers: components["schemas"]["SpeedServer"][];
+            /** @description Oldest first, at most 120. */
+            samples: components["schemas"]["SpeedSample"][];
         };
         /** @description A speed limit: either absolute or a share of the configured line speed. */
         SpeedLimitValue: {
@@ -1089,39 +1089,30 @@ export interface components {
         };
         /** @description One speed sample. */
         SpeedSample: {
-            /** @description Bytes per second per server, in `servers` order. */
-            bps: number[];
             /**
              * Format: int64
              * @description Unix ms.
              */
             t: number;
+            /** @description Bytes per second per server, in `servers` order. */
+            bps: number[];
         };
         /** @description One column of the speed history. */
         SpeedServer: {
-            /** @description Display name. */
-            display_name: string;
             /** @description Config section name. */
             id: string;
+            /** @description Display name. */
+            display_name: string;
         };
         /** @description Log lines of one post-processing stage. */
         Stage: {
-            /** @description Log lines. */
-            lines: string[];
             /** @description Stage name (`Download`, `Repair`, `Unpack`, ...). */
             name: string;
+            /** @description Log lines. */
+            lines: string[];
         };
         /** @description Global download state. */
         Status: {
-            /** @description Space of the incomplete and complete folders. */
-            disk: components["schemas"]["Disks"];
-            /**
-             * Format: int64
-             * @description Seconds until the queue is done at the current speed; null when idle or paused.
-             */
-            eta_secs: number | null;
-            /** @description Action when the queue finishes; null = none. */
-            on_queue_finish: string | null;
             /** @description Downloading is paused. */
             paused: boolean;
             /**
@@ -1131,7 +1122,11 @@ export interface components {
             paused_until: number | null;
             /** @description Post-processing is paused too. */
             postprocessing_paused: boolean;
-            quota: components["schemas"]["Quota"] | null;
+            /**
+             * Format: int64
+             * @description Current download speed.
+             */
+            speed_bps: number;
             /**
              * Format: int64
              * @description Bytes left over the whole queue.
@@ -1139,12 +1134,17 @@ export interface components {
             remaining_bytes: number;
             /**
              * Format: int64
-             * @description Current download speed.
+             * @description Seconds until the queue is done at the current speed; null when idle or paused.
              */
-            speed_bps: number;
+            eta_secs: number | null;
             speed_limit: components["schemas"]["SpeedLimitValue"] | null;
+            /** @description Space of the incomplete and complete folders. */
+            disk: components["schemas"]["Disks"];
+            quota: components["schemas"]["Quota"] | null;
             /** @description Warnings waiting to be read. */
             warning_count: number;
+            /** @description Action when the queue finishes; null = none. */
+            on_queue_finish: string | null;
         };
         /**
          * @description Multipart upload: one or more `file` parts, plus an optional `options` part holding
@@ -1157,25 +1157,25 @@ export interface components {
         };
         /** @description `GET /api/v1/version`. */
         VersionInfo: {
+            /** @description Application version. */
+            version: string;
             /**
              * Format: int32
              * @description Version of the `/api/v1` contract (always 1).
              */
             api_version: number;
-            /** @description Application version. */
-            version: string;
         };
         /** @description A retained warning or error. */
         Warning: {
+            /** @description `warning`, `error` or `critical`. */
+            level: string;
+            /** @description Message. */
+            message: string;
             /**
              * Format: int64
              * @description When it happened (Unix ms).
              */
             at: number;
-            /** @description `warning`, `error` or `critical`. */
-            level: string;
-            /** @description Message. */
-            message: string;
         };
     };
     responses: never;

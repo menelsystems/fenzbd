@@ -6,13 +6,24 @@ import viteReact from "@vitejs/plugin-react";
 import type { ProxyOptions } from "vite";
 import { defineConfig, loadEnv } from "vite";
 
-/** Reads `api_key` from a sabnzbd.ini; re-read per request so a regenerated key keeps working. */
-function iniApiKey(path: string): string | undefined {
+const API_KEY = /^api_key\s*=\s*"?(?<key>[^"\s]+)"?/mu;
+
+function readKey(path: string): string | undefined {
   try {
-    return /^api_key\s*=\s*(?<key>\S+)/mu.exec(readFileSync(path, "utf8"))?.groups?.["key"];
+    return API_KEY.exec(readFileSync(path, "utf8"))?.groups?.["key"];
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Reads `api_key` from the dev instance's settings: `fenzbd.toml` (`[web] api_key = "…"`), or
+ * the file given when it is a sabnzbd.ini that wasn't imported yet. Re-read per request so a
+ * regenerated key keeps working.
+ */
+function iniApiKey(path: string): string | undefined {
+  const toml = path.endsWith(".toml") ? path : path.replace(/[^/\\]*$/u, "fenzbd.toml");
+  return readKey(toml) ?? readKey(path);
 }
 
 function fenzbdProxy(target: string, devIni: string | undefined): ProxyOptions {

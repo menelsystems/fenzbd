@@ -142,11 +142,15 @@ COPY --from=meta --chown=65532:65532 /rootfs/config /config
 COPY --from=meta --chown=65532:65532 /rootfs/downloads /downloads
 COPY --from=fenzbd-bin /out/fenzbd /usr/bin/fenzbd
 
-ENV HOME=/config
+ENV HOME=/config \
+    FENZBD_CONFIG=/config/fenzbd.toml \
+    FENZBD_WEB__HOST=0.0.0.0 \
+    FENZBD_WEB__PORT=8080
 USER 65532:65532
 WORKDIR /config
 EXPOSE 8080
 VOLUME ["/config", "/downloads"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["/usr/bin/fenzbd", "healthcheck", "127.0.0.1:8080"]
-ENTRYPOINT ["/usr/bin/fenzbd", "-f", "/config/sabnzbd.ini", "-s", "0.0.0.0:8080"]
+# Settings come from /config/fenzbd.toml and FENZBD_* variables (docs/configuration.md).
+ENTRYPOINT ["/usr/bin/fenzbd"]
