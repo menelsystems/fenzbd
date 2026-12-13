@@ -92,6 +92,13 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  /* G2 (curvature-continuous) corners wherever a radius is set; circles and pills stay round. */
+  :where(*:not(.rounded-full)),
+  ::before,
+  ::after {
+    corner-shape: squircle;
+  }
+
   :focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
