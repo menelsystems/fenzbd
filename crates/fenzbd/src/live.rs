@@ -30,7 +30,7 @@ pub(crate) fn classify(old: &QueueSnapshot, new: &QueueSnapshot) -> Change {
         return Change::default();
     }
     let (a, b) = (without_progress(old), without_progress(new));
-    Change {
+    let c = Change {
         queue: a.slots != b.slots,
         history: a.post_processing != b.post_processing,
         status: a.paused != b.paused
@@ -43,7 +43,9 @@ pub(crate) fn classify(old: &QueueSnapshot, new: &QueueSnapshot) -> Change {
             || a.warnings != b.warnings,
         // Anything else that moved is progress (bytes, speed, connections, post-processing %).
         progress: progress_differs(old, new),
-    }
+    };
+    // Anything not classified above (totals, queue status) still counts.
+    if c.any() { c } else { Change::PROGRESS }
 }
 
 /// Whether the fields that move while downloading or post-processing differ.
@@ -110,20 +112,29 @@ pub(crate) async fn follow_engine(core: Arc<Core>) {
     }
 }
 
-/// Sends a status change at every local midnight, when "today" starts over.
+/// Sends a status change when the local date changes, when "today" starts over. Wakes at
+/// most every [`MIDNIGHT_RECHECK`] to compare dates, because a timer alone runs late after
+/// the machine sleeps.
 pub(crate) async fn midnight(core: Arc<Core>) {
+    let mut today = Local::now().date_naive();
     loop {
         let now = Local::now();
-        let next = (now.date_naive() + TimeDelta::days(1))
+        let until_midnight = (now.date_naive() + TimeDelta::days(1))
             .and_hms_opt(0, 0, 1)
             .and_then(|t| t.and_local_timezone(Local).earliest())
-            .map_or(Duration::from_secs(3600), |t| {
-                (t - now).to_std().unwrap_or(Duration::from_secs(60))
-            });
-        tokio::time::sleep(next).await;
-        let _ = core.changes.send(Change::STATUS.merge(Change::HISTORY));
+            .and_then(|t| (t - now).to_std().ok())
+            .unwrap_or(MIDNIGHT_RECHECK);
+        tokio::time::sleep(until_midnight.min(MIDNIGHT_RECHECK)).await;
+        let date = Local::now().date_naive();
+        if date != today {
+            today = date;
+            let _ = core.changes.send(Change::STATUS.merge(Change::HISTORY));
+        }
     }
 }
+
+/// Longest sleep between date checks.
+const MIDNIGHT_RECHECK: Duration = Duration::from_secs(15 * 60);
 
 #[cfg(test)]
 mod tests {
@@ -140,6 +151,12 @@ mod tests {
             ..QueueSnapshot::default()
         };
         assert_eq!(classify(&idle, &moving), Change::PROGRESS);
+
+        let counted = QueueSnapshot {
+            counted_jobs: 2,
+            ..QueueSnapshot::default()
+        };
+        assert_eq!(classify(&idle, &counted), Change::PROGRESS);
 
         let paused = QueueSnapshot {
             paused: true,

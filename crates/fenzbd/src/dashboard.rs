@@ -105,11 +105,15 @@ impl SpeedRing {
     }
 }
 
+/// Samples still announced after a transfer stops (15 s, longer than the engine's 10 s stats
+/// flush).
+const SETTLE_SAMPLES: u32 = 3;
+
 /// Samples the downloader every [`SAMPLE_INTERVAL`] until the process ends.
 pub(crate) async fn sample_speed(core: Arc<Core>) {
     let mut tick = tokio::time::interval(SAMPLE_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut was_moving = false;
+    let mut quiet = u32::MAX;
     loop {
         tick.tick().await;
         let totals: Vec<(String, u64)> = core
@@ -124,11 +128,13 @@ pub(crate) async fn sample_speed(core: Arc<Core>) {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .record(now_ms, Instant::now(), &totals);
-        // Idle samples aren't announced: clients extend the chart with zeros themselves.
-        if moving || was_moving {
+        // Idle samples aren't announced: clients extend the chart with zeros themselves. A few
+        // more after a transfer stops, so totals the engine flushes later (today's bytes, every
+        // ~10 s) still reach clients.
+        quiet = if moving { 0 } else { quiet.saturating_add(1) };
+        if quiet <= SETTLE_SAMPLES {
             core.changed(fenzbd_api::backend::Change::PROGRESS);
         }
-        was_moving = moving;
     }
 }
 

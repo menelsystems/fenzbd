@@ -100,6 +100,8 @@ struct Latest {
     speed: Option<Arc<Msg>>,
     speed_history: Option<SpeedHistory>,
     articles: Option<Arc<Msg>>,
+    /// The job `articles` belongs to.
+    articles_id: Option<String>,
     progress: HashMap<String, JobProgress>,
 }
 
@@ -134,8 +136,8 @@ impl LiveHub {
             .get_or_init(|| async {
                 // Subscribe before the first build so nothing in between is missed.
                 let changes = st.backend.changes();
-                publish(st, Change::ALL).await;
-                tokio::spawn(run(st.clone(), changes));
+                let deadline = publish(st, Change::ALL).await;
+                tokio::spawn(run(st.clone(), changes, deadline));
             })
             .await;
     }
@@ -154,13 +156,21 @@ impl LiveHub {
 }
 
 /// Follows change notifications until the server stops.
-async fn run(st: Shared, mut changes: broadcast::Receiver<Change>) {
+async fn run(st: Shared, mut changes: broadcast::Receiver<Change>, first: Option<Instant>) {
     let mut pending = Change::default();
     let mut due: Option<Instant> = None;
     let mut last_progress = Instant::now();
+    // A moment the overview shows that passes without any notification (a server penalty or
+    // timed pause ending); the hub rebuilds then.
+    let mut deadline = first;
     loop {
         tokio::select! {
             () = st.stop.cancelled() => return,
+            () = sleep_until(deadline), if deadline.is_some() => {
+                deadline = None;
+                pending = pending.merge(Change::STATUS);
+                due = Some(Instant::now());
+            }
             r = changes.recv() => {
                 let change = match r {
                     Ok(c) => c,
@@ -181,7 +191,7 @@ async fn run(st: Shared, mut changes: broadcast::Receiver<Change>) {
                 if pending.progress {
                     last_progress = Instant::now();
                 }
-                publish(&st, std::mem::take(&mut pending)).await;
+                deadline = publish(&st, std::mem::take(&mut pending)).await;
                 due = None;
             }
         }
@@ -194,8 +204,27 @@ async fn sleep_until(at: Option<Instant>) {
     }
 }
 
-/// Rebuilds what `change` touched and broadcasts what differs from the last update.
-async fn publish(st: &Shared, change: Change) {
+/// The next future moment in `overview` (Unix ms), as an [`Instant`].
+fn next_deadline(overview: &Overview) -> Option<Instant> {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())?;
+    overview
+        .servers
+        .iter()
+        .filter_map(|s| s.retry_at)
+        .chain(overview.paused_until)
+        .filter(|t| *t > now_ms)
+        .min()
+        .and_then(|t| u64::try_from(t - now_ms).ok())
+        // A moment past the deadline, so the rebuild sees it passed.
+        .map(|ms| Instant::now() + Duration::from_millis(ms + 250))
+}
+
+/// Rebuilds what `change` touched and broadcasts what differs from the last update. Returns
+/// when to rebuild next if nothing else changes (see [`next_deadline`]).
+async fn publish(st: &Shared, change: Change) -> Option<Instant> {
     let b = &st.backend;
     let overview: Overview = b.dashboard_overview().await;
     let speed = if change.progress || change.status {
@@ -204,8 +233,10 @@ async fn publish(st: &Shared, change: Change) {
         None
     };
     let current = overview.current_job.as_ref().map(|j| j.id.clone());
+    let deadline = next_deadline(&overview);
+    let switched = st.live.lock().articles_id != current;
     let articles: Option<ArticleMap> = match &current {
-        Some(id) if change.progress || change.queue => {
+        Some(id) if change.progress || change.queue || switched => {
             b.dashboard_articles(&NzoId::new(id.clone())).await
         }
         _ => None,
@@ -235,15 +266,17 @@ async fn publish(st: &Shared, change: Change) {
             latest.speed_history = Some(history);
         }
     }
+    // A new client must not get the map of a job that is no longer the current one.
+    if latest.articles_id != current {
+        latest.articles = None;
+        latest.articles_id.clone_from(&current);
+    }
     if let Some(map) = articles
         && let Some(m) = Msg::new("articles", &map)
         && latest.articles.as_ref().is_none_or(|a| a.data != m.data)
     {
         latest.articles = Some(m.clone());
         out.push(m);
-    }
-    if current.is_none() {
-        latest.articles = None;
     }
     if let Some(jobs) = jobs {
         let mut changed = Vec::new();
@@ -283,6 +316,7 @@ async fn publish(st: &Shared, change: Change) {
         // No subscribers is fine.
         let _ = hub.tx.send(m);
     }
+    deadline
 }
 
 /// What to send for a new speed history: the full history when the columns changed or there

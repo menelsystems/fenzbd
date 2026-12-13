@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { server } from "~/mocks/node";
-import { runLiveUpdates } from "./live";
+import { mergeSpeed, runLiveUpdates } from "./live";
 import { isLive } from "./live-state";
 import { keys } from "./queries";
 
@@ -124,5 +124,26 @@ describe(runLiveUpdates, () => {
 
     controller.abort();
     await run;
+  });
+});
+
+describe(mergeSpeed, () => {
+  const servers = [{ id: "a", display_name: "A" }];
+  const history = (times: number[]) => ({
+    interval_ms: 5000,
+    servers,
+    samples: times.map((time) => ({ t: time, bps: [time] })),
+  });
+
+  it("appends only newer samples, even when the update starts earlier than the cache", () => {
+    expect(mergeSpeed(history([5, 10, 15]), history([10, 20])).samples.map((sample) => sample.t)).toStrictEqual([
+      5, 10, 15, 20,
+    ]);
+  });
+
+  it("takes the update whole when the servers changed", () => {
+    const wider = { ...history([20]), servers: [...servers, { id: "b", display_name: "B" }] };
+
+    expect(mergeSpeed(history([5]), wider)).toBe(wider);
   });
 });

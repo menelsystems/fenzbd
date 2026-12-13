@@ -135,6 +135,8 @@ struct Inner {
     clock: Arc<dyn Clock>,
     builtin: bool,
     pause_end: Mutex<Option<i64>>,
+    /// Called whenever `pause_end` changes.
+    on_pause_change: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     pause_gen: AtomicU64,
     poll_ms: AtomicU64,
     reload: Notify,
@@ -176,6 +178,7 @@ impl Scheduler {
                 clock,
                 builtin,
                 pause_end: Mutex::new(None),
+                on_pause_change: Mutex::new(None),
                 pause_gen: AtomicU64::new(0),
                 poll_ms: AtomicU64::new(DEFAULT_POLL_MS),
                 reload: Notify::new(),
@@ -288,8 +291,23 @@ impl Scheduler {
     }
 
     fn set_pause_end(&self, v: Option<i64>) {
-        if let Ok(mut g) = self.inner.pause_end.lock() {
-            *g = v;
+        let changed = match self.inner.pause_end.lock() {
+            Ok(mut g) => std::mem::replace(&mut *g, v) != v,
+            Err(_) => false,
+        };
+        if changed
+            && let Ok(f) = self.inner.on_pause_change.lock()
+            && let Some(f) = f.as_ref()
+        {
+            f();
+        }
+    }
+
+    /// Calls `f` whenever the timed pause's end changes (set, extended or cancelled). `f`
+    /// must be quick and must not call back into the scheduler.
+    pub fn on_pause_change(&self, f: impl Fn() + Send + Sync + 'static) {
+        if let Ok(mut g) = self.inner.on_pause_change.lock() {
+            *g = Some(Box::new(f));
         }
     }
 

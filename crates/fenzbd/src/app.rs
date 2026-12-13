@@ -471,6 +471,12 @@ impl App {
             DirScanOptions::default(),
         );
         let scheduler = Scheduler::new(Arc::clone(&control), source.clone(), clock.clone());
+        {
+            let changes = core.changes.clone();
+            scheduler.on_pause_change(move || {
+                let _ = changes.send(fenzbd_api::backend::Change::STATUS);
+            });
+        }
         let rss = RssService::new(RssDeps {
             store: store.clone(),
             urls: Arc::new(grabber.clone()),
@@ -647,16 +653,28 @@ async fn event_loop(core: Arc<Core>) {
 }
 
 /// Pushes configuration changes (made through the API) to the engine, downloader,
-/// post-processor and scheduler. `ConfigStore` has no change notification, so this
-/// compares the `Arc` it hands out a few times a second. `initial` is the configuration the
-/// components were started with; a change that fails to apply is retried on the next tick.
+/// post-processor and scheduler. It wakes when `ConfigStore` publishes a change. `initial` is
+/// the configuration the components were started with (a save before the hook was registered
+/// is picked up on the first wake). A change that fails to apply is retried after
+/// [`CONFIG_RETRY`].
 async fn config_watcher(core: Arc<Core>, initial: Arc<fenzbd_config::Config>, start_paused: bool) {
     let mut last = initial;
+    // Check once at start too, for a save made before the hook was registered.
+    let mut retry = true;
     loop {
         // `notify_one` keeps a permit, so a save between two checks isn't lost.
-        core.config_saved.notified().await;
+        if retry {
+            tokio::select! {
+                () = core.config_saved.notified() => {}
+                () = tokio::time::sleep(CONFIG_RETRY) => {}
+            }
+        } else {
+            core.config_saved.notified().await;
+        }
+        retry = true;
         let cur = core.config.get();
         if Arc::ptr_eq(&cur, &last) {
+            retry = false;
             continue;
         }
         tracing::debug!("configuration changed; applying");
@@ -685,8 +703,12 @@ async fn config_watcher(core: Arc<Core>, initial: Arc<fenzbd_config::Config>, st
             s.scheduler.reload();
         }
         last = cur;
+        retry = false;
     }
 }
+
+/// How soon a configuration change that failed to apply is tried again.
+const CONFIG_RETRY: Duration = Duration::from_secs(1);
 
 impl AppHandle {
     /// Address of the plain HTTP listener (`None` when only HTTPS is served).

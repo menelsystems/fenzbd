@@ -26,16 +26,21 @@ const RETRY_MAX_MS = 30_000;
 /** The server sends a keep-alive every 15 s; silence this long means the stream stalled. */
 const STALL_MS = 35_000;
 
-/** Appends new speed samples, or takes the history whole (on connect, or new servers). */
-function mergeSpeed(old: SpeedHistory | undefined, update: SpeedHistory): SpeedHistory {
-  const last = old?.samples.at(-1)?.t;
-  const first = update.samples[0]?.t;
-  const sameServers = old !== undefined && JSON.stringify(old.servers) === JSON.stringify(update.servers);
-  if (!sameServers || last === undefined || first === undefined || first <= last) {
+/**
+ * Appends the samples newer than what the cache has. The server's columns changing (servers
+ * added or removed) is the only reason to take an update whole: a REST refetch can make the
+ * cache newer than the stream, so "older first sample" doesn't mean "full history".
+ */
+export function mergeSpeed(old: SpeedHistory | undefined, update: SpeedHistory): SpeedHistory {
+  if (old === undefined || JSON.stringify(old.servers) !== JSON.stringify(update.servers)) {
     return update;
   }
-  const samples = [...old.samples, ...update.samples].slice(-WINDOW_SAMPLES);
-  return { ...update, samples };
+  const last = old.samples.at(-1)?.t ?? Number.NEGATIVE_INFINITY;
+  const newer = update.samples.filter((sample) => sample.t > last);
+  if (newer.length === 0) {
+    return old;
+  }
+  return { ...update, samples: [...old.samples, ...newer].slice(-WINDOW_SAMPLES) };
 }
 
 function applyProgress(client: QueryClient, progress: Progress): void {

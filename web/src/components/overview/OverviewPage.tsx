@@ -28,7 +28,11 @@ export function OverviewPage() {
     <>
       <section aria-labelledby="h-now" className="flex flex-col gap-4.5">
         <Hero overview={overview} />
-        {speed ? <SpeedChart history={padSpeed(speed, now)} colorOf={colorOf} /> : null}
+        {speed ? (
+          // Padded only while idle: during a transfer real samples arrive, and the browser's
+          // clock may be ahead of the server's.
+          <SpeedChart history={overview.speed_bps === 0 ? padSpeed(speed, now) : speed} colorOf={colorOf} />
+        ) : null}
       </section>
       <div className="flex flex-wrap items-start gap-6">
         <CurrentJob job={current} progress={fallbackProgress} now={now} />
