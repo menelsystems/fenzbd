@@ -45,7 +45,12 @@ fn matches(pattern: &[String], path: &[String]) -> bool {
 
 /// Applies `f` to every string leaf of `tree` at a secret path.
 fn each_secret(tree: &mut Value, f: &mut impl FnMut(&mut Value)) {
-    fn walk(v: &mut Value, at: &mut Vec<String>, pats: &[Vec<String>], f: &mut impl FnMut(&mut Value)) {
+    fn walk(
+        v: &mut Value,
+        at: &mut Vec<String>,
+        pats: &[Vec<String>],
+        f: &mut impl FnMut(&mut Value),
+    ) {
         match v {
             Value::Object(m) => {
                 for (k, child) in m.iter_mut() {
@@ -88,7 +93,9 @@ fn internal(e: impl std::fmt::Display) -> RestError {
 /// The settings.
 #[utoipa::path(operation_id = "settings_get", get, path = "", tag = "settings",
     responses((status = 200, body = SettingsView)))]
-pub(super) async fn get_settings(State(st): State<Shared>) -> Result<Json<SettingsView>, RestError> {
+pub(super) async fn get_settings(
+    State(st): State<Shared>,
+) -> Result<Json<SettingsView>, RestError> {
     view(&st).map(Json)
 }
 
@@ -131,7 +138,8 @@ pub(super) async fn update_settings(
     let store = st.backend.config();
     let result = tokio::task::spawn_blocking(move || {
         store.update_settings(|s| {
-            let mut tree = serde_json::to_value(&*s).map_err(|e| fenzbd_config::Error::Settings(e.to_string()))?;
+            let mut tree = serde_json::to_value(&*s)
+                .map_err(|e| fenzbd_config::Error::Settings(e.to_string()))?;
             let mut patch = patch;
             // A masked secret sent back means "unchanged": take it out of the patch.
             let current = tree.clone();
@@ -142,7 +150,8 @@ pub(super) async fn update_settings(
             }
             merge_patch(&mut tree, &patch);
             layers::complete_items(&mut tree);
-            *s = serde_json::from_value(tree).map_err(|e| fenzbd_config::Error::Settings(e.to_string()))?;
+            *s = serde_json::from_value(tree)
+                .map_err(|e| fenzbd_config::Error::Settings(e.to_string()))?;
             Ok(())
         })
     })

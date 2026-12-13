@@ -498,12 +498,33 @@ async fn settings_read_and_patch() {
     assert_eq!(s.servers["eweka"].connections, 20);
 
     // null removes an item.
-    let r = call(&h, Req::json("PATCH", "/api/v1/settings", &json!({"servers": {"eweka": null}}))).await;
+    let r = call(
+        &h,
+        Req::json(
+            "PATCH",
+            "/api/v1/settings",
+            &json!({"servers": {"eweka": null}}),
+        ),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert!(fenzbd_api::Backend::config(&*h.fake).settings().servers.is_empty());
+    assert!(
+        fenzbd_api::Backend::config(&*h.fake)
+            .settings()
+            .servers
+            .is_empty()
+    );
 
     // Bad values are 422.
-    let r = call(&h, Req::json("PATCH", "/api/v1/settings", &json!({"web": {"port": "high"}}))).await;
+    let r = call(
+        &h,
+        Req::json(
+            "PATCH",
+            "/api/v1/settings",
+            &json!({"web": {"port": "high"}}),
+        ),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     assert_eq!(r.json()["error"]["code"], "invalid");
 }
