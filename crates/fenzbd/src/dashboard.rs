@@ -47,13 +47,15 @@ pub(crate) struct SpeedRing {
 impl SpeedRing {
     /// Records the cumulative wire bytes per server at `at` (`now_ms` Unix ms). The first call
     /// only sets the baseline. A counter that went down (server restarted) counts from zero.
-    pub(crate) fn record(&mut self, now_ms: i64, at: Instant, totals: &[(String, u64)]) {
+    /// Returns whether any server moved bytes.
+    pub(crate) fn record(&mut self, now_ms: i64, at: Instant, totals: &[(String, u64)]) -> bool {
+        let mut moving = false;
         if let Some(prev_at) = self.last_at {
             let secs = at
                 .saturating_duration_since(prev_at)
                 .as_secs_f64()
                 .max(0.001);
-            let bps = totals
+            let bps: Vec<(String, u64)> = totals
                 .iter()
                 .map(|(name, total)| {
                     let before = self.last.get(name).copied().unwrap_or(*total);
@@ -68,10 +70,12 @@ impl SpeedRing {
             if self.samples.len() == CAPACITY {
                 self.samples.pop_front();
             }
+            moving = bps.iter().any(|(_, b)| *b > 0);
             self.samples.push_back(Sample { t: now_ms, bps });
         }
         self.last_at = Some(at);
         self.last = totals.iter().cloned().collect();
+        moving
     }
 
     /// The history with one column per `(id, display_name)`; servers a sample did not know
@@ -101,10 +105,15 @@ impl SpeedRing {
     }
 }
 
+/// Samples still announced after a transfer stops (15 s, longer than the engine's 10 s stats
+/// flush).
+const SETTLE_SAMPLES: u32 = 3;
+
 /// Samples the downloader every [`SAMPLE_INTERVAL`] until the process ends.
 pub(crate) async fn sample_speed(core: Arc<Core>) {
     let mut tick = tokio::time::interval(SAMPLE_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut quiet = u32::MAX;
     loop {
         tick.tick().await;
         let totals: Vec<(String, u64)> = core
@@ -114,10 +123,18 @@ pub(crate) async fn sample_speed(core: Arc<Core>) {
             .map(|s| (s.name, s.bytes_total))
             .collect();
         let now_ms = chrono::Utc::now().timestamp_millis();
-        core.speed
+        let moving = core
+            .speed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .record(now_ms, Instant::now(), &totals);
+        // Idle samples aren't announced: clients extend the chart with zeros themselves. A few
+        // more after a transfer stops, so totals the engine flushes later (today's bytes, every
+        // ~10 s) still reach clients.
+        quiet = if moving { 0 } else { quiet.saturating_add(1) };
+        if quiet <= SETTLE_SAMPLES {
+            core.changed(fenzbd_api::backend::Change::PROGRESS);
+        }
     }
 }
 
@@ -158,10 +175,15 @@ pub(crate) fn servers_live(
                     Some(ServerState::Inactive { until, reason }) => (
                         ServerLiveState::Penalised,
                         Some(reason.clone()).filter(|r| !r.is_empty()),
+                        // Whole seconds: `until` is monotonic, so the wall-clock form would
+                        // jitter between builds and look like a change.
                         Some(
-                            now_ms
+                            (now_ms
                                 + i64::try_from(until.saturating_duration_since(now).as_millis())
-                                    .unwrap_or(0),
+                                    .unwrap_or(0)
+                                + 500)
+                                / 1000
+                                * 1000,
                         ),
                     ),
                     _ if busy > 0 || speed > 0 => (ServerLiveState::Active, None, None),

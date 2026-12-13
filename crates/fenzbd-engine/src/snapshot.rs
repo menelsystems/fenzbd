@@ -1,7 +1,5 @@
 //! Building [`QueueSnapshot`]s (pure; sabnzbd `build_queue` / `build_header` rules).
 
-use std::time::Duration;
-
 use fenzbd_core::{JobStatus, Priority};
 
 use crate::model::Job;
@@ -12,7 +10,7 @@ use crate::types::{PpSlot, QueueSlot, QueueSnapshot, QueueStatus, ServerSlot, Wa
 pub(crate) struct Globals {
     pub paused: bool,
     pub pp_paused: bool,
-    pub pause_remaining: Option<Duration>,
+    pub paused_until: Option<i64>,
     pub speed_bps: u64,
     pub speed_limit_abs: u64,
     pub speed_limit_pct: u8,
@@ -146,7 +144,7 @@ pub(crate) fn build(queue: &[&Job], pp: Vec<PpSlot>, g: Globals) -> QueueSnapsho
     QueueSnapshot {
         paused: g.paused,
         pp_paused: g.pp_paused,
-        pause_remaining: g.pause_remaining,
+        paused_until: g.paused_until,
         speed_bps: g.speed_bps,
         speed_limit_abs: g.speed_limit_abs,
         speed_limit_pct: g.speed_limit_pct,

@@ -33,6 +33,8 @@ pub(crate) struct ApiState {
     pub(crate) limiter: LoginLimiter,
     /// Cancelled when the server stops, so open event streams end and shutdown isn't held up.
     pub(crate) stop: CancellationToken,
+    /// Live updates for `GET /api/v1/events`.
+    pub(crate) live: rest::LiveHub,
     csrf_key: [u8; 32],
 }
 
@@ -60,6 +62,7 @@ pub fn router_with_stop(backend: Arc<dyn Backend>, stop: CancellationToken) -> R
         sessions: SessionStore::default(),
         limiter: LoginLimiter::default(),
         stop,
+        live: rest::LiveHub::default(),
         csrf_key: rand::random(),
     });
     let base = normalize_base(&state.backend.config().get().misc.url_base);

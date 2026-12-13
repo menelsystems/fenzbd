@@ -72,7 +72,9 @@ No API type is written by hand in TypeScript.
 | `POST /status/pause` | Pause downloading; optional `{duration_secs}`. |
 | `POST /status/resume` | Resume downloading. |
 | `PUT /status/speed-limit` | `{bps}` or `{percent}`; `null` clears it. |
-| `GET /overview` | Dashboard read model: speed history, servers, current job, pipeline, recent. |
+| `GET /overview` | Dashboard read model: servers, current job, pipeline, recent. |
+| `GET /speed` | Per-server speed of the last ten minutes. |
+| `GET /events` | Live updates (server-sent events); see below. |
 | `GET /queue` | Paged jobs, with `?search=`. |
 | `POST /queue` | Add NZB files (multipart) with options. Returns the created ids. |
 | `POST /queue/url` | Add from a URL `{url, category?, priority?, post_processing?, name?, password?}`. |
@@ -110,16 +112,45 @@ The resources ship in steps:
 
 ### Live updates
 
-`GET /api/v1/events` is a server-sent event stream, so the UI doesn't poll:
+`GET /api/v1/events` is a server-sent event stream. It is driven by changes, not a clock: while
+nothing happens, nothing is sent except a keep-alive comment every 15 s.
 
-- **`overview`** carries the full `Overview`. It's sent on connect and again whenever anything in it changes, checked once a second.
-- **`articles`** carries the `ArticleMap` of the job downloading now, whenever it changes.
-- **`queue`** means "refetch what you show". It carries `{"structural": true}` when jobs were added, removed, reordered or edited, and `{"structural": false}` when only download progress moved. Progress-only events are sent at most every 5 s.
-- **`history`** carries `{}` and means "refetch what you show".
-- A comment line every 15 s keeps idle connections open. The response sets `X-Accel-Buffering: no` so nginx doesn't hold events back.
-- The stream ends when the server shuts down, so shutdown doesn't wait on open tabs.
+**Where changes come from.** The application sends a typed change notification
+(`Backend::changes`: queue, progress, status, history) whenever something a client shows
+changes:
 
-The UI reads the stream with `fetch` rather than `EventSource`, so it sends the same auth headers as every other call. While the stream is down, queries fall back to polling every 5 s, and the client reconnects with backoff (1–30 s, reset only after a stream that delivered events). It treats 35 s without a byte as a stalled stream and reconnects. A hidden tab closes its stream and reconnects when shown again.
+- the engine actor's snapshot `watch`, which only fires on a real change (a timed pause is a
+  deadline, not a countdown, so the snapshot is stable while time passes);
+- history writes;
+- configuration saves (which also wake the config watcher; nothing polls the config);
+- the speed sampler, only while bytes are moving;
+- local midnight, when "today" starts over.
+
+**One hub, not one loop per tab.** A single live hub per server rebuilds only what a change
+touched, once, and broadcasts it. Each connection forwards that broadcast. Queue and status
+changes go out within 50 ms. Progress (bytes, speed, post-processing) is coalesced to one
+update a second, and only while work is happening.
+
+**Events carry data:**
+
+- **`overview`**: the full `Overview`, on connect and when it changed.
+- **`speed`**: a `SpeedHistory`. The full ten minutes on connect, then only new samples, which
+  the client appends. The client pads the chart with zeros while idle.
+- **`articles`**: the `ArticleMap` of the job downloading now, when it changed.
+- **`progress`**: `Progress`, the jobs whose bytes moved. The client patches its cached queue
+  rows in place.
+- **`queue`** and **`history`**: `{}`. Something structural changed (add, remove, reorder,
+  edit, finish); the client refetches what it shows.
+
+The response sets `X-Accel-Buffering: no` so nginx doesn't hold events back. Streams end when
+the server shuts down.
+
+The UI reads the stream with `fetch` rather than `EventSource`, so it sends the same auth
+headers as every other call. While the stream is down, queries fall back to polling every 5 s.
+The client reconnects with backoff (1–30 s), resetting it only after a stream that delivered
+events. It treats 35 s without a byte as a stalled stream. A hidden tab closes its stream and
+reconnects when it is shown again. Relative times ("added 5 min ago") use a local clock, not
+the time of the last update.
 
 ## SABnzbd shim
 

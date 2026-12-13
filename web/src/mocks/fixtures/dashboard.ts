@@ -1,5 +1,5 @@
 /* Canned /api/v1 dashboard data for `pnpm dev` and tests, shaped like the design mock. */
-import type { ArticleMap, Overview, ServerLive } from "~/api/types";
+import type { ArticleMap, Overview, ServerLive, SpeedHistory } from "~/api/types";
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
@@ -63,7 +63,7 @@ export function articleMap(nzoId: string): ArticleMap {
   };
 }
 
-function speedSamples(now: number): Overview["speed_history"]["samples"] {
+function speedSamples(now: number): SpeedHistory["samples"] {
   const rnd = prng(7);
   return Array.from({ length: 120 }, (_, index) => {
     const primary = 40 + 4 * Math.sin(index / 6) + 2.5 * Math.sin(index / 2.3) + rnd() * 2;
@@ -262,6 +262,18 @@ function recent(now: number): Overview["recent"] {
   ];
 }
 
+export function speedHistory(now: number): SpeedHistory {
+  return {
+    interval_ms: 5000,
+    servers: [
+      { id: "provider-a", display_name: "Provider A" },
+      { id: "provider-b", display_name: "Provider B" },
+      { id: "provider-c", display_name: "Provider C" },
+    ],
+    samples: speedSamples(now),
+  };
+}
+
 export function overview(now: number, paused = false): Overview {
   return {
     speed_bps: paused ? 0 : 47.7 * MIB,
@@ -272,15 +284,6 @@ export function overview(now: number, paused = false): Overview {
     paused,
     paused_until: null,
     speed_limit_bps: null,
-    speed_history: {
-      interval_ms: 5000,
-      servers: [
-        { id: "provider-a", display_name: "Provider A" },
-        { id: "provider-b", display_name: "Provider B" },
-        { id: "provider-c", display_name: "Provider C" },
-      ],
-      samples: speedSamples(now),
-    },
     servers: liveServers(now),
     current_job: {
       id: CURRENT_ID,

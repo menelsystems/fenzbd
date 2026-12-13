@@ -9,7 +9,9 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::model::{JobPriorityValue, JobState, Paging, PostProcessingValue, ms};
 use super::{ErrorBody, RestError};
-use crate::backend::{AddRequest, AddSource, Header, JobSelector, QueueJob, SwitchTarget};
+use crate::backend::{
+    AddRequest, AddSource, Header, JobSelector, QueueJob, QueueSnapshot, SwitchTarget,
+};
 use crate::server::Shared;
 
 /// A job in the queue.
@@ -97,6 +99,16 @@ fn state(job: &QueueJob, h: &Header) -> JobState {
         job.status
     };
     s.into()
+}
+
+/// Every job, in queue order.
+pub(super) fn all_jobs(snap: &QueueSnapshot) -> Vec<Job> {
+    let mut ahead = 0;
+    snap.jobs
+        .iter()
+        .enumerate()
+        .map(|(i, j)| job_dto(i, j, &snap.header, snap.bps, &mut ahead))
+        .collect()
 }
 
 fn job_dto(position: usize, job: &QueueJob, h: &Header, bps: u64, ahead: &mut u64) -> Job {

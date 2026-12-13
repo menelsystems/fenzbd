@@ -26,6 +26,7 @@ export type RepairOutlook = Schemas["RepairOutlook"];
 export type ServerLive = Schemas["ServerLive"];
 export type ServerLiveState = Schemas["ServerLiveState"];
 export type SpeedHistory = Schemas["SpeedHistory"];
+export type Progress = Schemas["Progress"];
 export type SpeedSample = Schemas["SpeedSample"];
 export type SpeedServer = Schemas["SpeedServer"];
 export type VersionInfo = Schemas["VersionInfo"];

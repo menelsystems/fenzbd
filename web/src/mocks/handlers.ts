@@ -1,5 +1,5 @@
 import { HttpResponse, http } from "msw";
-import { CONFIG, articleMap, historyEntries, jobFiles, overview, queueJobs, queuePage } from "./fixtures";
+import { CONFIG, articleMap, historyEntries, jobFiles, overview, queueJobs, queuePage, speedHistory } from "./fixtures";
 import type { HistoryEntry, QueueJob } from "~/api/types";
 
 type MockState = { paused: boolean; jobs: QueueJob[]; history: HistoryEntry[]; calls: string[] };
@@ -126,6 +126,7 @@ export const handlers = [
   http.post("*/api", ({ request }) => respond(request)),
   http.get("*/api/v1/version", () => HttpResponse.json({ version: "0.1.0", api_version: 1 })),
   http.get("*/api/v1/overview", () => HttpResponse.json(overview(Date.now(), state.paused))),
+  http.get("*/api/v1/speed", () => HttpResponse.json(speedHistory(Date.now()))),
   http.post("*/api/v1/status/pause", () => {
     state.paused = true;
     state.calls.push("pause");

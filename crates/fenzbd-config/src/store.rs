@@ -19,11 +19,19 @@ use crate::error::{Error, Result};
 use crate::ini::Document;
 
 /// Owner of the config file and the live typed config.
-#[derive(Debug)]
 pub struct ConfigStore {
     path: PathBuf,
     doc: Mutex<Document>,
     current: RwLock<Arc<Config>>,
+    observers: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
+}
+
+impl std::fmt::Debug for ConfigStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfigStore")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
 }
 
 fn io_err(op: &'static str, path: &Path, source: std::io::Error) -> Error {
@@ -180,6 +188,7 @@ impl ConfigStore {
             path,
             doc: Mutex::new(doc),
             current: RwLock::new(Arc::new(cfg)),
+            observers: Mutex::default(),
         };
         if is_new {
             if let Some(dir) = store.path.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -221,6 +230,15 @@ impl ConfigStore {
 
     fn publish(&self, cfg: Config) {
         *self.current.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(cfg);
+        for f in lock(&self.observers).iter() {
+            f();
+        }
+    }
+
+    /// Calls `f` after every published change. `f` runs on the writer's thread, so it must be
+    /// quick and must not touch this store.
+    pub fn on_change(&self, f: impl Fn() + Send + Sync + 'static) {
+        lock(&self.observers).push(Box::new(f));
     }
 
     fn save_all(&self) -> Result<()> {

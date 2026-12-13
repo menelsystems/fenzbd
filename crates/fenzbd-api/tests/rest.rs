@@ -66,19 +66,16 @@ async fn overview_shape() {
             "remaining_bytes",
             "servers",
             "speed_bps",
-            "speed_history",
             "speed_limit_bps",
             "timeleft_secs",
             "today_bytes",
         ]
     );
-    assert_eq!(j["speed_history"]["interval_ms"], 5000);
+    let speed = h.send(authed("/api/v1/speed", &key)).await.json();
+    assert_eq!(speed["interval_ms"], 5000);
     assert_eq!(
-        j["speed_history"]["samples"][1]["bps"]
-            .as_array()
-            .unwrap()
-            .len(),
-        j["speed_history"]["servers"].as_array().unwrap().len()
+        speed["samples"][1]["bps"].as_array().unwrap().len(),
+        speed["servers"].as_array().unwrap().len()
     );
     assert_eq!(
         keys(&j["servers"][0]),

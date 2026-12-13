@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Live updates as server-sent events (`overview`, `articles`, `queue`, `history`). */
+        /** Live updates as server-sent events. */
         get: operations["events"];
         put?: never;
         post?: never;
@@ -97,7 +97,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Everything the dashboard shows. */
+        /** Everything the dashboard shows, except the speed history. */
         get: operations["overview"];
         put?: never;
         post?: never;
@@ -223,6 +223,23 @@ export interface paths {
         put?: never;
         /** Moves a job to a position. */
         post: operations["queue_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/speed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Per-server throughput of the last ten minutes. */
+        get: operations["speed"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -778,6 +795,26 @@ export interface components {
          * @enum {string}
          */
         JobPriorityValue: "default" | "force" | "high" | "normal" | "low" | "paused";
+        /** @description Download progress of one job. */
+        JobProgress: {
+            /**
+             * Format: int64
+             * @description Seconds until done at the current speed; null when it is not downloading.
+             */
+            eta_secs: number | null;
+            /** @description Job id. */
+            id: string;
+            /**
+             * Format: int64
+             * @description Known missing on every server.
+             */
+            missing_bytes: number;
+            /**
+             * Format: int64
+             * @description Bytes left to download.
+             */
+            remaining_bytes: number;
+        };
         /**
          * @description Where a job is in its life.
          * @enum {string}
@@ -846,8 +883,6 @@ export interface components {
              * @description Current total download speed.
              */
             speed_bps: number;
-            /** @description Per-server throughput of the last ten minutes. */
-            speed_history: components["schemas"]["SpeedHistory"];
             /**
              * Format: int64
              * @description Speed limit; null = no limit.
@@ -895,6 +930,11 @@ export interface components {
          * @enum {string}
          */
         PostProcessingValue: "none" | "repair" | "unpack" | "delete";
+        /** @description Jobs whose download progress changed. */
+        Progress: {
+            /** @description Only the jobs that changed since the last `progress` event. */
+            jobs: components["schemas"]["JobProgress"][];
+        };
         /** @description A page of the queue. */
         QueuePage: {
             /** @description Jobs in queue order. */
@@ -1049,7 +1089,7 @@ export interface components {
         };
         /** @description One speed sample. */
         SpeedSample: {
-            /** @description Bytes per second per server, in `speed_history.servers` order. */
+            /** @description Bytes per second per server, in `servers` order. */
             bps: number[];
             /**
              * Format: int64
@@ -1155,7 +1195,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description `event: overview` with an `Overview` as data, sent on connect and on every change; `event: articles` with the `ArticleMap` of the job downloading now, when it changed; `event: queue` with `{"structural": bool}` when the queue changed; `event: history` with `{}` when history changed. */
+            /** @description `event: overview` (`Overview`) on connect and on change; `event: speed` (`SpeedHistory`), full on connect, then new samples only; `event: articles` (`ArticleMap`) for the job downloading now; `event: progress` (`Progress`) for jobs whose bytes moved; `event: queue` and `event: history` (`{}`) when those changed structurally. Nothing is sent while nothing changes, apart from a keep-alive comment every 15 s. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1983,6 +2023,44 @@ export interface operations {
             };
             /** @description Not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    speed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeedHistory"];
+                };
+            };
+            /** @description Missing or wrong credentials. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Client outside the allowed network exposure. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

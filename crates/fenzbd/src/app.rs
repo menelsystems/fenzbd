@@ -71,8 +71,12 @@ pub(crate) struct Core {
     pub(crate) complete_action: Mutex<Option<String>>,
     pub(crate) log_file: Option<PathBuf>,
     pub(crate) exit: watch::Sender<Option<ExitReason>>,
-    /// Per-server speed samples for `/api/v1/overview`.
+    /// Per-server speed samples for `/api/v1/speed`.
     pub(crate) speed: Mutex<crate::dashboard::SpeedRing>,
+    /// Change notifications for live updates (see `live.rs`).
+    pub(crate) changes: tokio::sync::broadcast::Sender<fenzbd_api::backend::Change>,
+    /// Woken on every configuration save.
+    pub(crate) config_saved: Arc<tokio::sync::Notify>,
 }
 
 impl Core {
@@ -97,6 +101,13 @@ impl Core {
 
     pub(crate) fn bump_history(&self) {
         self.history_rev.fetch_add(1, Ordering::Relaxed);
+        self.changed(fenzbd_api::backend::Change::HISTORY);
+    }
+
+    /// Tells live updates that something changed.
+    pub(crate) fn changed(&self, change: fenzbd_api::backend::Change) {
+        // No receivers until the first client connects.
+        let _ = self.changes.send(change);
     }
 }
 
@@ -429,7 +440,17 @@ impl App {
             log_file,
             exit: exit_tx,
             speed: Mutex::default(),
+            changes: tokio::sync::broadcast::channel(crate::live::CAPACITY).0,
+            config_saved: Arc::new(tokio::sync::Notify::new()),
         });
+        {
+            let saved = Arc::clone(&core.config_saved);
+            let changes = core.changes.clone();
+            config.on_change(move || {
+                saved.notify_one();
+                let _ = changes.send(fenzbd_api::backend::Change::STATUS);
+            });
+        }
 
         // ---- services ------------------------------------------------------------------
         let control: Arc<dyn QueueControl> = Arc::new(ServicesControl::new(&core));
@@ -450,6 +471,12 @@ impl App {
             DirScanOptions::default(),
         );
         let scheduler = Scheduler::new(Arc::clone(&control), source.clone(), clock.clone());
+        {
+            let changes = core.changes.clone();
+            scheduler.on_pause_change(move || {
+                let _ = changes.send(fenzbd_api::backend::Change::STATUS);
+            });
+        }
         let rss = RssService::new(RssDeps {
             store: store.clone(),
             urls: Arc::new(grabber.clone()),
@@ -481,6 +508,8 @@ impl App {
         let background = vec![
             tokio::spawn(event_loop(Arc::clone(&core))),
             tokio::spawn(crate::dashboard::sample_speed(Arc::clone(&core))),
+            tokio::spawn(crate::live::follow_engine(Arc::clone(&core))),
+            tokio::spawn(crate::live::midnight(Arc::clone(&core))),
             tokio::spawn(config_watcher(
                 Arc::clone(&core),
                 Arc::clone(&cfg),
@@ -624,16 +653,28 @@ async fn event_loop(core: Arc<Core>) {
 }
 
 /// Pushes configuration changes (made through the API) to the engine, downloader,
-/// post-processor and scheduler. `ConfigStore` has no change notification, so this
-/// compares the `Arc` it hands out a few times a second. `initial` is the configuration the
-/// components were started with; a change that fails to apply is retried on the next tick.
+/// post-processor and scheduler. It wakes when `ConfigStore` publishes a change. `initial` is
+/// the configuration the components were started with (a save before the hook was registered
+/// is picked up on the first wake). A change that fails to apply is retried after
+/// [`CONFIG_RETRY`].
 async fn config_watcher(core: Arc<Core>, initial: Arc<fenzbd_config::Config>, start_paused: bool) {
     let mut last = initial;
-    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    // Check once at start too, for a save made before the hook was registered.
+    let mut retry = true;
     loop {
-        tick.tick().await;
+        // `notify_one` keeps a permit, so a save between two checks isn't lost.
+        if retry {
+            tokio::select! {
+                () = core.config_saved.notified() => {}
+                () = tokio::time::sleep(CONFIG_RETRY) => {}
+            }
+        } else {
+            core.config_saved.notified().await;
+        }
+        retry = true;
         let cur = core.config.get();
         if Arc::ptr_eq(&cur, &last) {
+            retry = false;
             continue;
         }
         tracing::debug!("configuration changed; applying");
@@ -662,8 +703,12 @@ async fn config_watcher(core: Arc<Core>, initial: Arc<fenzbd_config::Config>, st
             s.scheduler.reload();
         }
         last = cur;
+        retry = false;
     }
 }
+
+/// How soon a configuration change that failed to apply is tried again.
+const CONFIG_RETRY: Duration = Duration::from_secs(1);
 
 impl AppHandle {
     /// Address of the plain HTTP listener (`None` when only HTTPS is served).

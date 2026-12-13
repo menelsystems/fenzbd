@@ -129,7 +129,9 @@ async fn article_map_and_overview_with_two_servers() {
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    let history = &ov["speed_history"];
+    let (status, history) = get(&http, &base, &key, "/api/v1/speed").await;
+    assert_eq!(status, 200, "{history}");
+    let history = &history;
     assert_eq!(history["interval_ms"], 5000);
     let cols: Vec<&str> = history["servers"]
         .as_array()
@@ -183,4 +185,72 @@ async fn article_map_and_overview_with_two_servers() {
     assert!(ov["servers"][1]["missing_today"].as_u64().is_some());
     let (status, _) = get(&http, &base, &key, &format!("/api/v1/queue/{id}/articles")).await;
     assert_eq!(status, 404, "a finished job has no article map");
+}
+
+/// Reads SSE events until `until` matches the text so far or `timeout` passes.
+async fn read_events(
+    resp: &mut reqwest::Response,
+    text: &mut String,
+    timeout: Duration,
+    until: impl Fn(&str) -> bool,
+) {
+    let deadline = tokio::time::Instant::now() + timeout;
+    while !until(text) {
+        match tokio::time::timeout_at(deadline, resp.chunk()).await {
+            Ok(Ok(Some(chunk))) => text.push_str(&String::from_utf8_lossy(&chunk)),
+            _ => return,
+        }
+    }
+}
+
+/// Live updates follow changes: an idle server sends nothing after the initial state, and a
+/// download sends `queue` then `progress`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn live_updates_are_driven_by_changes() {
+    let release = common::show_release(Packing::None, 21);
+    let servers = common::servers(&release, 3).await;
+    let app = common::app(&servers).await;
+    let client = app.client();
+    fenzbd_nntp::install_crypto_provider();
+    let (base, key) = (client.base().to_owned(), client.apikey().to_owned());
+    client
+        .get("config", &[("name", "speedlimit"), ("value", "600K")])
+        .await
+        .unwrap();
+    // Let the config change settle before listening.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let mut resp = reqwest::Client::new()
+        .get(format!("{base}/api/v1/events"))
+        .header("x-api-key", &key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 200);
+    let mut text = String::new();
+    read_events(&mut resp, &mut text, Duration::from_secs(10), |t| {
+        t.contains("event: overview") && t.contains("event: speed") && t.ends_with("\n\n")
+    })
+    .await;
+    assert!(text.contains("event: overview"), "{text}");
+
+    // Idle: nothing for several seconds (the speed sampler and engine tick keep running).
+    let mut idle = String::new();
+    read_events(&mut resp, &mut idle, Duration::from_secs(6), |t| {
+        t.contains("event:")
+    })
+    .await;
+    assert!(!idle.contains("event:"), "idle server sent: {idle}");
+
+    client
+        .add_nzb(&release.nzb_filename(), release.nzb().into_bytes(), &[])
+        .await
+        .unwrap();
+    let mut busy = String::new();
+    read_events(&mut resp, &mut busy, Duration::from_secs(30), |t| {
+        t.contains("event: queue") && t.contains("event: progress")
+    })
+    .await;
+    assert!(busy.contains("event: queue"), "{busy}");
+    assert!(busy.contains("event: progress"), "{busy}");
 }

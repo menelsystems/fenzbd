@@ -43,8 +43,6 @@ pub struct Overview {
     /// Speed limit; null = no limit.
     #[schema(required = true)]
     pub speed_limit_bps: Option<u64>,
-    /// Per-server throughput of the last ten minutes.
-    pub speed_history: SpeedHistory,
     /// Servers in configuration order.
     pub servers: Vec<ServerLive>,
     /// The first job currently downloading.
@@ -103,7 +101,7 @@ pub struct SpeedServer {
 pub struct SpeedSample {
     /// Unix ms.
     pub t: i64,
-    /// Bytes per second per server, in `speed_history.servers` order.
+    /// Bytes per second per server, in `servers` order.
     pub bps: Vec<u64>,
 }
 

@@ -456,9 +456,96 @@ pub struct NzbSearchResults {
     pub total_available: usize,
 }
 
+/// What changed, for live updates (see [`Backend::changes`]). Several kinds can be set at
+/// once; [`Change::merge`] combines them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Change {
+    /// Jobs were added, removed, reordered or edited, or a job changed state.
+    pub queue: bool,
+    /// Bytes moved: job progress, speed, today's totals. Frequent while downloading.
+    pub progress: bool,
+    /// Global state: pause, speed limit, quota, servers, warnings, settings.
+    pub status: bool,
+    /// History or post-processing changed.
+    pub history: bool,
+}
+
+impl Change {
+    /// Only [`Change::queue`].
+    pub const QUEUE: Self = Self {
+        queue: true,
+        progress: false,
+        status: false,
+        history: false,
+    };
+    /// Only [`Change::progress`].
+    pub const PROGRESS: Self = Self {
+        queue: false,
+        progress: true,
+        status: false,
+        history: false,
+    };
+    /// Only [`Change::status`].
+    pub const STATUS: Self = Self {
+        queue: false,
+        progress: false,
+        status: true,
+        history: false,
+    };
+    /// Only [`Change::history`].
+    pub const HISTORY: Self = Self {
+        queue: false,
+        progress: false,
+        status: false,
+        history: true,
+    };
+    /// Everything (after missed notifications).
+    pub const ALL: Self = Self {
+        queue: true,
+        progress: true,
+        status: true,
+        history: true,
+    };
+
+    /// Both sets of changes.
+    #[must_use]
+    pub const fn merge(self, other: Self) -> Self {
+        Self {
+            queue: self.queue || other.queue,
+            progress: self.progress || other.progress,
+            status: self.status || other.status,
+            history: self.history || other.history,
+        }
+    }
+
+    /// Anything at all.
+    #[must_use]
+    pub const fn any(self) -> bool {
+        self.queue || self.progress || self.status || self.history
+    }
+
+    /// Worth sending right away: something the user did or will want to see at once.
+    /// Progress and history are coalesced instead.
+    #[must_use]
+    pub const fn urgent(self) -> bool {
+        self.queue || self.status
+    }
+}
+
+/// A sender nobody sends on, for backends without change notifications.
+static NO_CHANGES: std::sync::LazyLock<tokio::sync::broadcast::Sender<Change>> =
+    std::sync::LazyLock::new(|| tokio::sync::broadcast::channel(1).0);
+
 /// Everything the HTTP API needs from the application.
 #[async_trait]
 pub trait Backend: Send + Sync + 'static {
+    /// Change notifications, which drive live updates (`GET /api/v1/events`). Send one
+    /// whenever something a client shows changes, and nothing while nothing does: live
+    /// updates do no work between notifications. The default never notifies.
+    fn changes(&self) -> tokio::sync::broadcast::Receiver<Change> {
+        NO_CHANGES.subscribe()
+    }
+
     // ---- shared resources -------------------------------------------------------------
 
     /// The persistent store (history, stats).
@@ -499,8 +586,10 @@ pub trait Backend: Send + Sync + 'static {
 
     // ---- native API dashboard (`/api/v1`) --------------------------------------------------
 
-    /// Everything the dashboard shows on one screen.
+    /// Everything the dashboard shows on one screen, except the speed history.
     async fn dashboard_overview(&self) -> crate::v1::Overview;
+    /// Per-server throughput of the last ten minutes.
+    async fn dashboard_speed(&self) -> crate::v1::SpeedHistory;
     /// The article map of a queued job; `None` when the job does not exist.
     async fn dashboard_articles(&self, id: &NzoId) -> Option<crate::v1::ArticleMap>;
 

@@ -280,7 +280,8 @@ pub(crate) struct Actor {
     disk_full: bool,
     /// Look for articles no server can fetch any more (after server changes).
     stall_check: bool,
-    pause_until: Option<Instant>,
+    /// Timed pause deadline: monotonic, and the same moment as Unix seconds for the snapshot.
+    pause_until: Option<(Instant, i64)>,
     speed_limit: SpeedLimit,
     paused_priorities: Vec<Priority>,
     quota: Quota,
@@ -1909,7 +1910,8 @@ impl Actor {
             return;
         }
         self.set_paused(true);
-        self.pause_until = Some(Instant::now() + d);
+        let secs = i64::try_from(d.as_secs() + u64::from(d.subsec_nanos() > 0)).unwrap_or(i64::MAX);
+        self.pause_until = Some((Instant::now() + d, self.clock.now().saturating_add(secs)));
     }
 
     fn pause_job(&mut self, key: JobKey, pause: bool) {
@@ -2309,7 +2311,7 @@ impl Actor {
             }
         }
         self.stats.tick(elapsed.as_secs_f64());
-        if let Some(until) = self.pause_until
+        if let Some((until, _)) = self.pause_until
             && Instant::now() >= until
         {
             self.pause_until = None;
@@ -2520,13 +2522,10 @@ impl Actor {
             })
             .collect();
         let (abs, pct) = self.effective_limit();
-        let pause_remaining = self
-            .pause_until
-            .map(|t| t.saturating_duration_since(Instant::now()));
         let g = Globals {
             paused: self.paused,
             pp_paused: self.pp_paused,
-            pause_remaining,
+            paused_until: self.pause_until.map(|(_, unix)| unix),
             speed_bps: self.downloader.speed(),
             speed_limit_abs: abs,
             speed_limit_pct: pct,

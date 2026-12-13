@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { niceMax, stackSpeed } from "./speed-chart-geometry";
+import { niceMax, padSpeed, stackSpeed } from "./speed-chart-geometry";
 
 const MIB = 1024 * 1024;
 
@@ -40,5 +40,25 @@ describe(stackSpeed, () => {
 
     expect(chart.areas).toStrictEqual([""]);
     expect(chart.top).toBe("");
+  });
+});
+
+describe(padSpeed, () => {
+  const history = {
+    interval_ms: 5000,
+    servers: [{ id: "a", display_name: "A" }],
+    samples: [{ t: 100_000, bps: [MIB] }],
+  };
+
+  it("extends an idle history with zeros up to now", () => {
+    expect(padSpeed(history, 112_000).samples).toStrictEqual([
+      { t: 100_000, bps: [MIB] },
+      { t: 105_000, bps: [0] },
+      { t: 110_000, bps: [0] },
+    ]);
+  });
+
+  it("leaves a fresh history alone", () => {
+    expect(padSpeed(history, 103_000)).toBe(history);
   });
 });
