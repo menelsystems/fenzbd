@@ -468,10 +468,16 @@ async fn fetch_more_blocks_requeues_job() {
         1,
         "postponed volume listed for post-processing"
     );
-    // Back in the queue: the volume's remaining articles are served.
+    // Back in the queue: the volume's remaining articles are served. Wait for the work, not
+    // for a snapshot shape: the job is listed before it is handed back to the downloader.
     let s = h.snapshot_where(|s| s.slots.len() == 1).await;
     assert_eq!(s.slots[0].nzo_id, id);
-    let served = h.drain(0, ok).await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut served = 0;
+    while served < 2 && std::time::Instant::now() < deadline {
+        served += h.drain(0, ok).await;
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     assert_eq!(served, 2);
     let second = h.next_post_job().await;
     assert!(

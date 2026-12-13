@@ -6,7 +6,7 @@ import { state } from "~/mocks/handlers";
 import { renderWithProviders } from "~/test/render";
 
 describe(OverviewPage, () => {
-  it("renders the dashboard from /fenzbd/v1/overview", async () => {
+  it("renders the dashboard from /api/v1/overview", async () => {
     renderWithProviders(<OverviewPage />);
 
     await expect(screen.findByText("47.7")).resolves.toBeInTheDocument();

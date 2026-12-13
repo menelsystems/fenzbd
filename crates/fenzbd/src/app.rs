@@ -71,7 +71,7 @@ pub(crate) struct Core {
     pub(crate) complete_action: Mutex<Option<String>>,
     pub(crate) log_file: Option<PathBuf>,
     pub(crate) exit: watch::Sender<Option<ExitReason>>,
-    /// Per-server speed samples for `/fenzbd/v1/overview`.
+    /// Per-server speed samples for `/api/v1/overview`.
     pub(crate) speed: Mutex<crate::dashboard::SpeedRing>,
 }
 

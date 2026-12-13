@@ -1,0 +1,1033 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "fenzbd",
+    "description": "The native fenzbd API. See docs/design/api.md for conventions.",
+    "license": {
+      "name": "MIT OR Apache-2.0",
+      "identifier": "MIT OR Apache-2.0"
+    },
+    "version": "1"
+  },
+  "paths": {
+    "/api/v1/overview": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Everything the dashboard shows.",
+        "operationId": "overview",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/queue/{id}/articles": {
+      "get": {
+        "tags": [
+          "queue"
+        ],
+        "summary": "Article map of a queued job.",
+        "operationId": "articles",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Job id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleMap"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/version": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "App and API version. Needs no credentials.",
+        "operationId": "version",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionInfo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ArchiveKind": {
+        "type": "string",
+        "description": "Archive type of a job.",
+        "enum": [
+          "rar",
+          "7z",
+          "zip"
+        ]
+      },
+      "ArticleCounts": {
+        "type": "object",
+        "description": "Article counts.",
+        "required": [
+          "waiting",
+          "in_flight",
+          "missing",
+          "done",
+          "by_server"
+        ],
+        "properties": {
+          "by_server": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Done per server, in `servers` order."
+          },
+          "done": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Done.",
+            "minimum": 0
+          },
+          "in_flight": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In flight.",
+            "minimum": 0
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Missing on every server.",
+            "minimum": 0
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Waiting.",
+            "minimum": 0
+          }
+        }
+      },
+      "ArticleMap": {
+        "type": "object",
+        "description": "`GET /api/v1/queue/{id}/articles`.",
+        "required": [
+          "id",
+          "article_count",
+          "servers",
+          "states",
+          "counts",
+          "repair",
+          "next"
+        ],
+        "properties": {
+          "article_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total number of articles in `states`.",
+            "minimum": 0
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ArticleCounts",
+            "description": "Counts per state."
+          },
+          "id": {
+            "type": "string",
+            "description": "Job id."
+          },
+          "next": {
+            "$ref": "#/components/schemas/NextSteps",
+            "description": "What happens after the download."
+          },
+          "repair": {
+            "$ref": "#/components/schemas/RepairOutlook",
+            "description": "Repair outlook."
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArticleServer"
+            },
+            "description": "Servers addressed by the state codes."
+          },
+          "states": {
+            "type": "string",
+            "description": "Base64 of one byte per article, in download order: 0 waiting, 1 in flight, 2 missing on\nevery server, 3 done (server unknown), `4 + idx` delivered by `servers[idx]`."
+          }
+        }
+      },
+      "ArticleServer": {
+        "type": "object",
+        "description": "A server in an [`ArticleMap`].",
+        "required": [
+          "idx",
+          "id",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "id": {
+            "type": "string",
+            "description": "Config section name."
+          },
+          "idx": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Index used in the state codes.",
+            "minimum": 0
+          }
+        }
+      },
+      "CurrentJob": {
+        "type": "object",
+        "description": "The job currently downloading.",
+        "required": [
+          "id",
+          "name",
+          "category",
+          "size_bytes",
+          "file_count",
+          "article_count",
+          "articles_done",
+          "added_at"
+        ],
+        "properties": {
+          "added_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms."
+          },
+          "article_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of articles.",
+            "minimum": 0
+          },
+          "articles_done": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Written or missing everywhere.",
+            "minimum": 0
+          },
+          "category": {
+            "type": "string",
+            "description": "Category."
+          },
+          "file_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of files.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "Job id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size.",
+            "minimum": 0
+          }
+        }
+      },
+      "DoneToday": {
+        "type": "object",
+        "description": "Jobs finished since local midnight.",
+        "required": [
+          "completed",
+          "failed",
+          "repaired"
+        ],
+        "properties": {
+          "completed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Completed.",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Failed.",
+            "minimum": 0
+          },
+          "repaired": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Completed after a repair.",
+            "minimum": 0
+          }
+        }
+      },
+      "ErrorBody": {
+        "type": "object",
+        "description": "The body of every error response.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail",
+            "description": "What went wrong."
+          }
+        }
+      },
+      "ErrorDetail": {
+        "type": "object",
+        "description": "A machine-readable code and a message for people.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable identifier, e.g. `not_found`, `unauthorized`."
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable explanation."
+          }
+        }
+      },
+      "FreeBytes": {
+        "type": "object",
+        "description": "Free space of the incomplete and complete folders.",
+        "required": [
+          "incomplete",
+          "complete"
+        ],
+        "properties": {
+          "complete": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Complete folder.",
+            "minimum": 0
+          },
+          "incomplete": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Incomplete folder.",
+            "minimum": 0
+          }
+        }
+      },
+      "HistoryItem": {
+        "type": "object",
+        "description": "A finished job.",
+        "required": [
+          "id",
+          "name",
+          "category",
+          "size_bytes",
+          "status",
+          "fail_message",
+          "repaired_blocks",
+          "storage",
+          "completed_at"
+        ],
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "Category."
+          },
+          "completed_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms."
+          },
+          "fail_message": {
+            "type": "string",
+            "description": "Empty when completed."
+          },
+          "id": {
+            "type": "string",
+            "description": "Job id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "repaired_blocks": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "From the Repair stage log, when repair happened.",
+            "minimum": 0
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size.",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/HistoryStatus",
+            "description": "Final status."
+          },
+          "storage": {
+            "type": "string",
+            "description": "Relative to complete_dir when inside it, else absolute."
+          }
+        }
+      },
+      "HistoryStatus": {
+        "type": "string",
+        "description": "Final status of a history item.",
+        "enum": [
+          "completed",
+          "failed"
+        ]
+      },
+      "JobCard": {
+        "type": "object",
+        "description": "A job in the pipeline.",
+        "required": [
+          "id",
+          "name",
+          "category",
+          "size_bytes",
+          "priority",
+          "progress",
+          "eta_secs",
+          "detail",
+          "waiting_until",
+          "paused"
+        ],
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "Category."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Terse stage detail: \"rebuilding 38 blocks\", \"7z · 14/17 files\"."
+          },
+          "eta_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seconds left.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "Job id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "The job is paused (it waits in `queued` until resumed)."
+          },
+          "priority": {
+            "$ref": "#/components/schemas/JobPriority",
+            "description": "Priority."
+          },
+          "progress": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "0..1."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size.",
+            "minimum": 0
+          },
+          "waiting_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix ms; propagation delay."
+          }
+        }
+      },
+      "JobPriority": {
+        "type": "string",
+        "description": "Queue priority as shown on a job card.",
+        "enum": [
+          "force",
+          "repair",
+          "high",
+          "normal",
+          "low",
+          "paused"
+        ]
+      },
+      "NextSteps": {
+        "type": "object",
+        "description": "Post-download expectations of a job.",
+        "required": [
+          "archive",
+          "archive_volumes",
+          "sort_target",
+          "script"
+        ],
+        "properties": {
+          "archive": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ArchiveKind",
+                "description": "Archive type detected from the file names."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "archive_volumes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of archive volumes.",
+            "minimum": 0
+          },
+          "script": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The job's script."
+          },
+          "sort_target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Evaluation of the matching sorter, relative to complete_dir."
+          }
+        }
+      },
+      "Overview": {
+        "type": "object",
+        "description": "`GET /api/v1/overview`.",
+        "required": [
+          "speed_bps",
+          "remaining_bytes",
+          "timeleft_secs",
+          "today_bytes",
+          "free_bytes",
+          "paused",
+          "paused_until",
+          "speed_limit_bps",
+          "speed_history",
+          "servers",
+          "current_job",
+          "pipeline",
+          "done_today",
+          "recent"
+        ],
+        "properties": {
+          "current_job": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CurrentJob",
+                "description": "The first job currently downloading."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "done_today": {
+            "$ref": "#/components/schemas/DoneToday",
+            "description": "Finished today."
+          },
+          "free_bytes": {
+            "$ref": "#/components/schemas/FreeBytes",
+            "description": "Free disk space."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Downloading is paused."
+          },
+          "paused_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix ms; set when paused for a duration."
+          },
+          "pipeline": {
+            "$ref": "#/components/schemas/Pipeline",
+            "description": "Jobs grouped by stage."
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryItem"
+            },
+            "description": "The last five finished jobs, newest first."
+          },
+          "remaining_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes left over all non-paused queue jobs.",
+            "minimum": 0
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerLive"
+            },
+            "description": "Servers in configuration order."
+          },
+          "speed_bps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current total download speed.",
+            "minimum": 0
+          },
+          "speed_history": {
+            "$ref": "#/components/schemas/SpeedHistory",
+            "description": "Per-server throughput of the last ten minutes."
+          },
+          "speed_limit_bps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Speed limit; null = no limit.",
+            "minimum": 0
+          },
+          "timeleft_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seconds until the queue is done; null when idle or paused.",
+            "minimum": 0
+          },
+          "today_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Downloaded since local midnight, all servers.",
+            "minimum": 0
+          }
+        }
+      },
+      "Pipeline": {
+        "type": "object",
+        "description": "Jobs grouped by pipeline stage.",
+        "required": [
+          "queued",
+          "queued_total",
+          "downloading",
+          "repair",
+          "unpack",
+          "finishing"
+        ],
+        "properties": {
+          "downloading": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobCard"
+            },
+            "description": "Downloading."
+          },
+          "finishing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobCard"
+            },
+            "description": "Moving, Running."
+          },
+          "queued": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobCard"
+            },
+            "description": "The first three waiting jobs."
+          },
+          "queued_total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All waiting jobs.",
+            "minimum": 0
+          },
+          "repair": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobCard"
+            },
+            "description": "QuickCheck, Verifying, Repairing."
+          },
+          "unpack": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobCard"
+            },
+            "description": "Extracting."
+          }
+        }
+      },
+      "RepairOutlook": {
+        "type": "object",
+        "description": "What repair would take.",
+        "required": [
+          "missing_articles",
+          "blocks_needed",
+          "blocks_available",
+          "volumes_postponed"
+        ],
+        "properties": {
+          "blocks_available": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Recovery blocks in postponed par2 volumes.",
+            "minimum": 0
+          },
+          "blocks_needed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Engine estimate (3 per missing article).",
+            "minimum": 0
+          },
+          "missing_articles": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Missing articles.",
+            "minimum": 0
+          },
+          "volumes_postponed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of postponed par2 volumes.",
+            "minimum": 0
+          }
+        }
+      },
+      "ServerLive": {
+        "type": "object",
+        "description": "One server of the overview.",
+        "required": [
+          "id",
+          "display_name",
+          "priority",
+          "optional",
+          "required",
+          "enabled",
+          "state",
+          "reason",
+          "retry_at",
+          "connections_busy",
+          "connections_total",
+          "bps",
+          "bytes_today",
+          "articles_today",
+          "missing_today"
+        ],
+        "properties": {
+          "articles_today": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Articles tried today.",
+            "minimum": 0
+          },
+          "bps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current speed.",
+            "minimum": 0
+          },
+          "bytes_today": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes downloaded today.",
+            "minimum": 0
+          },
+          "connections_busy": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Connections working on a batch.",
+            "minimum": 0
+          },
+          "connections_total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Connections configured.",
+            "minimum": 0
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Enabled in the configuration."
+          },
+          "id": {
+            "type": "string",
+            "description": "Config section name."
+          },
+          "missing_today": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, not found on this server.",
+            "minimum": 0
+          },
+          "optional": {
+            "type": "boolean",
+            "description": "Optional server."
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Priority (0 = best).",
+            "minimum": 0
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "E.g. \"481 too many connections\"; set when penalised."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Required server."
+          },
+          "retry_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix ms; set when penalised."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ServerLiveState",
+            "description": "Current state."
+          }
+        }
+      },
+      "ServerLiveState": {
+        "type": "string",
+        "description": "Live state of a server.",
+        "enum": [
+          "active",
+          "idle",
+          "penalised",
+          "disabled"
+        ]
+      },
+      "SpeedHistory": {
+        "type": "object",
+        "description": "Ring buffer of per-server speed samples.",
+        "required": [
+          "interval_ms",
+          "servers",
+          "samples"
+        ],
+        "properties": {
+          "interval_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sampling interval (5000).",
+            "minimum": 0
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpeedSample"
+            },
+            "description": "Oldest first, at most 120."
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpeedServer"
+            },
+            "description": "Column order of `samples[].bps`."
+          }
+        }
+      },
+      "SpeedSample": {
+        "type": "object",
+        "description": "One speed sample.",
+        "required": [
+          "t",
+          "bps"
+        ],
+        "properties": {
+          "bps": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Bytes per second per server, in `speed_history.servers` order."
+          },
+          "t": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms."
+          }
+        }
+      },
+      "SpeedServer": {
+        "type": "object",
+        "description": "One column of the speed history.",
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "id": {
+            "type": "string",
+            "description": "Config section name."
+          }
+        }
+      },
+      "VersionInfo": {
+        "type": "object",
+        "description": "`GET /api/v1/version`.",
+        "required": [
+          "version",
+          "api_version"
+        ],
+        "properties": {
+          "api_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Version of the `/api/v1` contract (always 1).",
+            "minimum": 0
+          },
+          "version": {
+            "type": "string",
+            "description": "Application version."
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "api_key": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Api-Key"
+      }
+    }
+  },
+  "security": [
+    {
+      "api_key": []
+    }
+  ]
+}

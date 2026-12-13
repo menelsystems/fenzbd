@@ -199,7 +199,7 @@ mod tests {
         for p in [
             "assets/index-abc.js",
             "favicon.ico",
-            "fenzbd/v1/nope",
+            "api/v1/nope",
             "fenzbd",
             "api",
             "api/whatever",

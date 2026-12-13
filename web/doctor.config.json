@@ -1,5 +1,6 @@
 {
   "ignore": {
+    "files": ["src/api/generated/**"],
     "overrides": [
       {
         "files": ["src/mocks/**", "src/**/*.test.ts", "src/**/*.test.tsx"],

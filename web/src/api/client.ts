@@ -1,8 +1,10 @@
+import createClient from "openapi-fetch";
+import type { paths } from "./generated/schema";
 import { runtime } from "./runtime";
 
 /**
- * A transport, auth or `{status:false,error}` failure. `notAvailable` marks a `/fenzbd/v1`
- * endpoint the server does not have (plain SABnzbd, older fenzbd, unknown job).
+ * A transport, auth or `{status:false,error}` failure. `notAvailable` marks a 404 from the
+ * native API (an unknown job, for instance).
  */
 export class ApiError extends Error {
   public readonly status: number;
@@ -119,23 +121,31 @@ export async function sab<Result>(mode: string, params: Params = {}, options: Ca
   return json as Result;
 }
 
-/** GETs a `/fenzbd/v1` JSON endpoint. */
-export async function fenzbd<Result>(path: string, signal?: AbortSignal): Promise<Result> {
+/** The native API (`/api/v1`), typed by the generated OpenAPI schema. */
+export function api() {
   const { base } = runtime();
-  const headers: Record<string, string> = { Accept: "application/json", ...authHeaders() };
-  const init: RequestInit = { cache: "no-store", headers };
-  if (signal) {
-    init.signal = signal;
+  return createClient<paths>({
+    // Absolute: openapi-fetch builds a `Request`, which needs one outside a browser page.
+    baseUrl: `${globalThis.location.origin}${base}`,
+    headers: { Accept: "application/json", ...authHeaders() },
+    cache: "no-store",
+    redirect: "error",
+  });
+}
+
+type Outcome<Data> = { data?: Data; error?: unknown; response: Response };
+
+function errorMessage(body: unknown, response: Response): string {
+  if (isRecord(body) && isRecord(body["error"]) && typeof body["error"]["message"] === "string") {
+    return body["error"]["message"];
   }
-  const response = await fetch(`${base}/fenzbd/v1/${path}`, { ...init, redirect: "error" });
-  const type = response.headers.get("content-type") ?? "";
-  if (response.status === NOT_FOUND || (response.ok && !type.includes("json"))) {
-    throw new ApiError(`fenzbd/v1/${path} not available`, response.status, true);
+  return `HTTP ${response.status}`;
+}
+
+/** The data of a native API call, or an {@link ApiError}. A 404 is marked `notAvailable`. */
+export function unwrap<Data>({ data, error, response }: Outcome<Data>): Data {
+  if (error !== undefined || data === undefined) {
+    throw new ApiError(errorMessage(error, response), response.status, response.status === NOT_FOUND);
   }
-  if (!response.ok) {
-    throw await readFailure(response);
-  }
-  const json: unknown = await response.json();
-  // Shapes follow docs/design/dashboard-api.md (generated types).
-  return json as Result;
+  return data;
 }

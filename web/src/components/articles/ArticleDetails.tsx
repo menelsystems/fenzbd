@@ -5,7 +5,7 @@ import { OutlookRows } from "./OutlookRows";
 import { articlesQuery, overviewQuery } from "~/api/queries";
 import { colorsFor } from "~/lib/colors";
 
-/** Article map, legend and repair outlook for one job. Renders nothing without `/fenzbd/v1`. */
+/** Article map, legend and repair outlook for one job. Renders nothing for an unknown job. */
 export function ArticleDetails({ nzoId }: { nzoId: string }) {
   const { data: map } = useQuery(articlesQuery(nzoId));
   const { data: servers } = useQuery({ ...overviewQuery, select: (overview) => overview.servers });

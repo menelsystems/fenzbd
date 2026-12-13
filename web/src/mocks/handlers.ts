@@ -138,7 +138,7 @@ async function respond(request: Request): Promise<Response> {
 export const handlers = [
   http.get("*/api", ({ request }) => respond(request)),
   http.post("*/api", ({ request }) => respond(request)),
-  http.get("*/fenzbd/v1/version", () => HttpResponse.json({ version: "0.1.0", api_version: 1 })),
-  http.get("*/fenzbd/v1/overview", () => HttpResponse.json(overview(Date.now(), state.paused))),
-  http.get("*/fenzbd/v1/jobs/:id/articles", ({ params }) => HttpResponse.json(articleMap(String(params["id"])))),
+  http.get("*/api/v1/version", () => HttpResponse.json({ version: "0.1.0", api_version: 1 })),
+  http.get("*/api/v1/overview", () => HttpResponse.json(overview(Date.now(), state.paused))),
+  http.get("*/api/v1/queue/:id/articles", ({ params }) => HttpResponse.json(articleMap(String(params["id"])))),
 ];

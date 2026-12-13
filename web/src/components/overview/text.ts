@@ -1,5 +1,16 @@
-import type { HistoryItem, JobCard, ServerLive } from "~/api/types";
+import type { HistoryItem, HistoryStatus, JobCard, JobPriority, ServerLive } from "~/api/types";
 import { categoryLabel, formatBytes, formatCount, formatDuration } from "~/lib/format";
+
+export const PRIORITY_LABELS: Record<JobPriority, string> = {
+  force: "Force",
+  repair: "Repair",
+  high: "High",
+  normal: "Normal",
+  low: "Low",
+  paused: "Paused",
+};
+
+export const STATUS_LABELS: Record<HistoryStatus, string> = { completed: "Completed", failed: "Failed" };
 
 export function serverRole(server: ServerLive): string {
   const parts = [`priority ${server.priority}`];
@@ -43,8 +54,8 @@ export function cardDetail(card: JobCard, stage: CardStage, now: number): string
       parts.push("paused");
     } else if (card.waiting_until !== null && card.waiting_until > now) {
       parts.push(`waits ${formatDuration((card.waiting_until - now) / 1000)}`);
-    } else if (card.priority !== "Normal") {
-      parts.push(card.priority);
+    } else if (card.priority !== "normal") {
+      parts.push(PRIORITY_LABELS[card.priority]);
     }
     return parts.join(" · ");
   }
@@ -62,7 +73,7 @@ export function cardDetail(card: JobCard, stage: CardStage, now: number): string
 }
 
 export function resultNote(item: HistoryItem): string {
-  if (item.status === "Failed") {
+  if (item.status === "failed") {
     return item.fail_message;
   }
   return item.repaired_blocks ? `repaired ${formatCount(item.repaired_blocks)} blocks` : "";

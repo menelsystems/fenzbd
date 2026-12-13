@@ -27,7 +27,7 @@ function Cards({ cards, stage, now }: { cards: JobCard[]; stage: CardStage; now:
   return (
     <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
       {cards.map((card) => (
-        <PipelineCard key={card.nzo_id} card={card} stage={stage} now={now} />
+        <PipelineCard key={card.id} card={card} stage={stage} now={now} />
       ))}
     </ul>
   );

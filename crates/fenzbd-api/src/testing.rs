@@ -268,7 +268,7 @@ impl Backend for FakeBackend {
 
     async fn dashboard_overview(&self) -> v1::Overview {
         let card = |id: &str, name: &str, p: Option<f64>| v1::JobCard {
-            nzo_id: id.to_owned(),
+            id: id.to_owned(),
             name: name.to_owned(),
             category: "movies".to_owned(),
             size_bytes: 5 << 20,
@@ -332,7 +332,7 @@ impl Backend for FakeBackend {
                 missing_today: 12,
             }],
             current_job: Some(v1::CurrentJob {
-                nzo_id: "SABnzbd_nzo_aaaa0001".to_owned(),
+                id: "SABnzbd_nzo_aaaa0001".to_owned(),
                 name: "First.Release".to_owned(),
                 category: "movies".to_owned(),
                 size_bytes: 10 << 20,
@@ -355,7 +355,7 @@ impl Backend for FakeBackend {
                 repaired: 0,
             },
             recent: vec![v1::HistoryItem {
-                nzo_id: "SABnzbd_nzo_done0001".to_owned(),
+                id: "SABnzbd_nzo_done0001".to_owned(),
                 name: "Finished.Release".to_owned(),
                 category: "movies".to_owned(),
                 size_bytes: 3 << 20,
@@ -375,7 +375,7 @@ impl Backend for FakeBackend {
         // waiting, in flight, missing, done (unknown), delivered by server 0 / 1
         let states = [0u8, 1, 2, 3, 4, 5, 5];
         Some(v1::ArticleMap {
-            nzo_id: id.as_str().to_owned(),
+            id: id.as_str().to_owned(),
             article_count: states.len() as u64,
             servers: vec![
                 v1::ArticleServer {

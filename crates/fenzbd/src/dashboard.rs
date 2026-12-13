@@ -1,4 +1,4 @@
-//! Assembly of the `/fenzbd/v1` responses from the engine snapshot, the downloader's live
+//! Assembly of the dashboard responses (`/api/v1/overview`, `/api/v1/queue/{id}/articles`) from the engine snapshot, the downloader's live
 //! statistics, the store and the configuration. Everything that does not need a running
 //! application is a pure function so it can be unit tested.
 
@@ -204,7 +204,7 @@ fn fraction(done: u64, total: u64) -> Option<f64> {
 
 fn queue_card(s: &QueueSlot, speed_bps: u64, downloading: bool) -> JobCard {
     JobCard {
-        nzo_id: s.nzo_id.to_string(),
+        id: s.nzo_id.to_string(),
         name: s.name.clone(),
         category: s.category.clone(),
         size_bytes: s.bytes,
@@ -221,7 +221,7 @@ fn queue_card(s: &QueueSlot, speed_bps: u64, downloading: bool) -> JobCard {
 fn pp_card(p: &PpSlot) -> JobCard {
     let detail = Some(p.action_line.trim().to_owned()).filter(|d| !d.is_empty());
     JobCard {
-        nzo_id: p.nzo_id.to_string(),
+        id: p.nzo_id.to_string(),
         name: p.name.clone(),
         category: p.category.clone(),
         size_bytes: p.bytes,
@@ -248,7 +248,7 @@ pub(crate) fn pipeline(snap: &QueueSnapshot) -> (Pipeline, Option<CurrentJob>) {
             JobStatus::Downloading | JobStatus::Checking => {
                 if current.is_none() {
                     current = Some(CurrentJob {
-                        nzo_id: s.nzo_id.to_string(),
+                        id: s.nzo_id.to_string(),
                         name: s.name.clone(),
                         category: s.category.clone(),
                         size_bytes: s.bytes,
@@ -302,7 +302,7 @@ pub(crate) fn history_item(r: &HistoryRecord, complete_dir: &std::path::Path) ->
         .filter(|s| s.name == "Repair")
         .flat_map(|s| s.actions.iter().map(String::as_str));
     HistoryItem {
-        nzo_id: r.nzo_id.to_string(),
+        id: r.nzo_id.to_string(),
         name: r.name.clone(),
         category: r.category.clone().unwrap_or_else(|| "*".to_owned()),
         size_bytes: r.bytes,
@@ -347,7 +347,7 @@ pub(crate) fn article_map(
     script: Option<String>,
 ) -> ArticleMap {
     ArticleMap {
-        nzo_id: id.to_owned(),
+        id: id.to_owned(),
         article_count: m.states.len() as u64,
         servers: m
             .servers
@@ -592,7 +592,7 @@ mod tests {
         let cur = cur.unwrap();
         assert_eq!(
             (
-                cur.nzo_id.as_str(),
+                cur.id.as_str(),
                 cur.article_count,
                 cur.articles_done,
                 cur.added_at

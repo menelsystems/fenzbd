@@ -2,14 +2,14 @@ import { Tooltip } from "~/components/ui/Tooltip";
 import { Link } from "@tanstack/react-router";
 import type { HistoryItem } from "~/api/types";
 import { Table, Td, Th } from "~/components/ui/Table";
-import { landedIn, resultNote } from "./text";
+import { STATUS_LABELS, landedIn, resultNote } from "./text";
 import { categoryLabel, formatBytes } from "~/lib/format";
 
 function ResultCell({ item }: { item: HistoryItem }) {
   const note = resultNote(item);
   return (
     <Td>
-      <span className={item.status === "Failed" ? "text-bad" : "text-fg"}>{item.status}</span>
+      <span className={item.status === "failed" ? "text-bad" : "text-fg"}>{STATUS_LABELS[item.status]}</span>
       {note ? <span className="text-muted"> · {note}</span> : null}
     </Td>
   );
@@ -42,13 +42,13 @@ export function RecentTable({ items }: { items: HistoryItem[] }) {
           </thead>
           <tbody>
             {items.map((item) => (
-              <tr key={item.nzo_id} className="group">
+              <tr key={item.id} className="group">
                 <Td className="mono text-meta [overflow-wrap:anywhere] text-fg">{item.name}</Td>
                 <Td>{categoryLabel(item.category)}</Td>
                 <Td className="mono">{formatBytes(item.size_bytes)}</Td>
                 <ResultCell item={item} />
                 <Td
-                  className={`mono text-meta [overflow-wrap:anywhere] ${item.status === "Failed" ? "text-muted" : ""}`}
+                  className={`mono text-meta [overflow-wrap:anywhere] ${item.status === "failed" ? "text-muted" : ""}`}
                 >
                   {item.storage ? (
                     <Tooltip label={item.storage}>

@@ -15,7 +15,9 @@
     "doctor": "react-doctor . --verbose --blocking warning -y",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm run doctor && pnpm format:check && pnpm build"
+    "check": "pnpm gen:api:check && pnpm lint && pnpm typecheck && pnpm test && pnpm run doctor && pnpm format:check && pnpm build",
+    "gen:api": "openapi-typescript openapi.json -o src/api/generated/schema.ts",
+    "gen:api:check": "openapi-typescript openapi.json -o node_modules/.cache/fenzbd/schema.ts && cmp -s node_modules/.cache/fenzbd/schema.ts src/api/generated/schema.ts || (echo 'src/api/generated/schema.ts is stale: run pnpm gen:api' && exit 1)"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -24,6 +26,7 @@
     "@tanstack/react-query": "^5.108.6",
     "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-start": "^1.170.1",
+    "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -38,6 +41,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "jsdom": "^31.0.1",
     "msw": "^3.0.10",
+    "openapi-typescript": "^7.13.0",
     "oxlint": "^1.97.0",
     "prettier": "^3.10.2",
     "react-doctor": "~0.9.23",

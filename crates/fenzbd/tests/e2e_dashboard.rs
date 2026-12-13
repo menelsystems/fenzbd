@@ -1,4 +1,4 @@
-//! End-to-end: the `/fenzbd/v1` dashboard API during a download from two mock servers.
+//! End-to-end: the native dashboard API (`/api/v1`) during a download from two mock servers.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -46,11 +46,11 @@ async fn article_map_and_overview_with_two_servers() {
         .unwrap();
 
     // Without credentials the endpoints are closed, version is open.
-    let anon = reqwest::get(format!("{base}/fenzbd/v1/overview"))
+    let anon = reqwest::get(format!("{base}/api/v1/overview"))
         .await
         .unwrap();
     assert_eq!(anon.status().as_u16(), 401);
-    let (status, v) = get(&http, &base, "", "/fenzbd/v1/version").await;
+    let (status, v) = get(&http, &base, "", "/api/v1/version").await;
     assert_eq!((status, v["api_version"].clone()), (200, Value::from(1)));
 
     // Wait (by the mocks' served-article counts) until both servers delivered something,
@@ -71,13 +71,8 @@ async fn article_map_and_overview_with_two_servers() {
         client.get("pause", &[]).await.unwrap();
         let mut last = Value::Null;
         let map = loop {
-            let (status, map) = get(
-                &http,
-                &base,
-                &key,
-                &format!("/fenzbd/v1/jobs/{id}/articles"),
-            )
-            .await;
+            let (status, map) =
+                get(&http, &base, &key, &format!("/api/v1/queue/{id}/articles")).await;
             assert_eq!(status, 200, "{map}");
             // Settled: nothing in flight, and the same twice in a row.
             if map["counts"]["in_flight"] == 0 && map == last {
@@ -123,7 +118,7 @@ async fn article_map_and_overview_with_two_servers() {
     // The overview of the same moment.
     // (The snapshot is published at 4 Hz: wait for the resume to show.)
     let ov = loop {
-        let (status, ov) = get(&http, &base, &key, "/fenzbd/v1/overview").await;
+        let (status, ov) = get(&http, &base, &key, "/api/v1/overview").await;
         assert_eq!(status, 200, "{ov}");
         if ov["paused"] == false && !ov["current_job"].is_null() {
             break ov;
@@ -149,8 +144,8 @@ async fn article_map_and_overview_with_two_servers() {
     assert_eq!(ov["servers"].as_array().unwrap().len(), 2);
     assert_eq!(ov["servers"][0]["id"], "primary");
     assert!(ov["servers"][0]["bytes_today"].as_u64().is_some());
-    assert_eq!(ov["current_job"]["nzo_id"], id.as_str());
-    assert_eq!(ov["pipeline"]["downloading"][0]["nzo_id"], id.as_str());
+    assert_eq!(ov["current_job"]["id"], id.as_str());
+    assert_eq!(ov["pipeline"]["downloading"][0]["id"], id.as_str());
     assert!(ov["speed_limit_bps"].as_u64().is_some());
     assert_eq!(ov["paused"], false);
 
@@ -159,11 +154,11 @@ async fn article_map_and_overview_with_two_servers() {
         &http,
         &base,
         &key,
-        "/fenzbd/v1/jobs/SABnzbd_nzo_nope/articles",
+        "/api/v1/queue/SABnzbd_nzo_nope/articles",
     )
     .await;
     assert_eq!(status, 404);
-    assert!(e["error"].as_str().is_some());
+    assert_eq!(e["error"]["code"], "not_found");
 
     // Let it finish: the history then shows up under `recent` / `done_today`.
     client
@@ -174,24 +169,18 @@ async fn article_map_and_overview_with_two_servers() {
     // Statistics reach the store every 10 s; wait for them.
     let deadline = Instant::now() + Duration::from_secs(30);
     let ov = loop {
-        let (_, ov) = get(&http, &base, &key, "/fenzbd/v1/overview").await;
+        let (_, ov) = get(&http, &base, &key, "/api/v1/overview").await;
         if ov["today_bytes"].as_u64().unwrap_or(0) > 0 {
             break ov;
         }
         assert!(Instant::now() < deadline, "no statistics: {ov}");
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
-    assert_eq!(ov["recent"][0]["nzo_id"], id.as_str());
-    assert_eq!(ov["recent"][0]["status"], "Completed");
+    assert_eq!(ov["recent"][0]["id"], id.as_str());
+    assert_eq!(ov["recent"][0]["status"], "completed");
     assert_eq!(ov["done_today"]["completed"], 1);
     assert!(ov["servers"][0]["articles_today"].as_u64().unwrap() > 0);
     assert!(ov["servers"][1]["missing_today"].as_u64().is_some());
-    let (status, _) = get(
-        &http,
-        &base,
-        &key,
-        &format!("/fenzbd/v1/jobs/{id}/articles"),
-    )
-    .await;
+    let (status, _) = get(&http, &base, &key, &format!("/api/v1/queue/{id}/articles")).await;
     assert_eq!(status, 404, "a finished job has no article map");
 }

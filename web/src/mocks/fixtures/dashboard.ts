@@ -1,4 +1,4 @@
-/* Canned /fenzbd/v1 data for `pnpm dev` and tests, shaped like the design mock. */
+/* Canned /api/v1 dashboard data for `pnpm dev` and tests, shaped like the design mock. */
 import type { ArticleMap, Overview, ServerLive } from "~/api/types";
 
 const MIB = 1024 * 1024;
@@ -50,7 +50,7 @@ export function articleMap(nzoId: string): ArticleMap {
   const count = (value: number) => states.filter((state) => state === value).length;
   const missing = count(2);
   return {
-    nzo_id: nzoId,
+    id: nzoId,
     article_count: ARTICLE_COUNT,
     servers: [
       { idx: 0, id: "provider-a", display_name: "Provider A" },
@@ -131,11 +131,11 @@ function pipeline(now: number): Overview["pipeline"] {
   return {
     queued: [
       {
-        nzo_id: "SABnzbd_nzo_fjordline",
+        id: "SABnzbd_nzo_fjordline",
         name: "Fjordline.2019.2160p.UHD.BluRay.x265-ORCA",
         category: "movies",
         size_bytes: 18.6 * GIB,
-        priority: "High",
+        priority: "high",
         progress: null,
         eta_secs: null,
         detail: null,
@@ -143,11 +143,11 @@ function pipeline(now: number): Overview["pipeline"] {
         paused: false,
       },
       {
-        nzo_id: "SABnzbd_nzo_saltmarsh05",
+        id: "SABnzbd_nzo_saltmarsh05",
         name: "Saltmarsh.S01E05.1080p.WEB.h264-KESTREL",
         category: "tv",
         size_bytes: 2.28 * GIB,
-        priority: "Normal",
+        priority: "normal",
         progress: null,
         eta_secs: null,
         detail: null,
@@ -158,11 +158,11 @@ function pipeline(now: number): Overview["pipeline"] {
     queued_total: 5,
     downloading: [
       {
-        nzo_id: CURRENT_ID,
+        id: CURRENT_ID,
         name: "Saltmarsh.S01E04.1080p.WEB.h264-KESTREL",
         category: "tv",
         size_bytes: 2.31 * GIB,
-        priority: "Normal",
+        priority: "normal",
         progress: 0.74,
         eta_secs: 72,
         detail: null,
@@ -172,11 +172,11 @@ function pipeline(now: number): Overview["pipeline"] {
     ],
     repair: [
       {
-        nzo_id: "SABnzbd_nzo_harbour09",
+        id: "SABnzbd_nzo_harbour09",
         name: "Harbour.Lights.S03E09.720p.HDTV.x264-WREN",
         category: "tv",
         size_bytes: 1.04 * GIB,
-        priority: "Normal",
+        priority: "normal",
         progress: 0.45,
         eta_secs: null,
         detail: "rebuilding 38 blocks",
@@ -186,11 +186,11 @@ function pipeline(now: number): Overview["pipeline"] {
     ],
     unpack: [
       {
-        nzo_id: "SABnzbd_nzo_lowtide",
+        id: "SABnzbd_nzo_lowtide",
         name: "Low.Tide.Sessions.2024.FLAC-HERON",
         category: "audio",
         size_bytes: 612 * MIB,
-        priority: "Normal",
+        priority: "normal",
         progress: 0.8,
         eta_secs: null,
         detail: "7z · 14/17 files",
@@ -205,55 +205,55 @@ function pipeline(now: number): Overview["pipeline"] {
 function recent(now: number): Overview["recent"] {
   return [
     {
-      nzo_id: "SABnzbd_nzo_h1",
+      id: "SABnzbd_nzo_h1",
       name: "Saltmarsh.S01E03.1080p.WEB.h264-KESTREL",
       category: "tv",
       size_bytes: 2.3 * GIB,
-      status: "Completed",
+      status: "completed",
       fail_message: "",
       repaired_blocks: 9,
       storage: "tv/Saltmarsh/Season 1/",
       completed_at: now - 12 * MINUTE_MS,
     },
     {
-      nzo_id: "SABnzbd_nzo_h2",
+      id: "SABnzbd_nzo_h2",
       name: "Northern.Rail.Documentary.2023.720p.WEB-PLOVER",
       category: "docs",
       size_bytes: 1.12 * GIB,
-      status: "Completed",
+      status: "completed",
       fail_message: "",
       repaired_blocks: null,
       storage: "docs/Northern Rail Documentary (2023)/",
       completed_at: now - 40 * MINUTE_MS,
     },
     {
-      nzo_id: "SABnzbd_nzo_h3",
+      id: "SABnzbd_nzo_h3",
       name: "Quiet.Orchard.S02E01.2160p.WEB.h265-STARLING",
       category: "tv",
       size_bytes: 6.84 * GIB,
-      status: "Failed",
+      status: "failed",
       fail_message: "412 articles missing on every server",
       repaired_blocks: null,
       storage: "/downloads/incomplete/_FAILED_Quiet.Orchard.S02E01/",
       completed_at: now - 95 * MINUTE_MS,
     },
     {
-      nzo_id: "SABnzbd_nzo_h4",
+      id: "SABnzbd_nzo_h4",
       name: "Copperfield.Live.2022.FLAC-HERON",
       category: "audio",
       size_bytes: 612 * MIB,
-      status: "Completed",
+      status: "completed",
       fail_message: "",
       repaired_blocks: null,
       storage: "music/Copperfield Live (2022)/",
       completed_at: now - 130 * MINUTE_MS,
     },
     {
-      nzo_id: "SABnzbd_nzo_h5",
+      id: "SABnzbd_nzo_h5",
       name: "Harbour.Lights.S03E08.720p.HDTV.x264-WREN",
       category: "tv",
       size_bytes: 1.04 * GIB,
-      status: "Completed",
+      status: "completed",
       fail_message: "",
       repaired_blocks: null,
       storage: "tv/Harbour Lights/Season 3/",
@@ -283,7 +283,7 @@ export function overview(now: number, paused = false): Overview {
     },
     servers: liveServers(now),
     current_job: {
-      nzo_id: CURRENT_ID,
+      id: CURRENT_ID,
       name: "Saltmarsh.S01E04.1080p.WEB.h264-KESTREL",
       category: "tv",
       size_bytes: 2.31 * GIB,
