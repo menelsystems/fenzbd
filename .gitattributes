@@ -1,3 +1,6 @@
 # Never rewrite line endings: test fixtures (NZB, yEnc, NNTP transcripts, ini) are byte-exact,
 # and Windows checkouts would otherwise turn LF into CRLF.
 * -text
+
+# RARLAB's UnRAR source, vendored unchanged: collapsed in GitHub diffs, left out of language stats.
+crates/fenzbd-unrar/vendor/** linguist-vendored linguist-generated
