@@ -13,8 +13,8 @@ import { HISTORY_PAGE_SIZE, historyParams, nextSearch } from "~/lib/search";
 
 const STATUSES = [
   { value: "", label: "All" },
-  { value: "Completed", label: "Completed" },
-  { value: "Failed", label: "Failed" },
+  { value: "completed", label: "Completed" },
+  { value: "failed", label: "Failed" },
 ] as const;
 
 export function HistoryPage() {
@@ -30,7 +30,7 @@ export function HistoryPage() {
     <>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="heading m-0">History</h1>
-        {history ? <span className="mono text-meta text-muted">{history.noofslots}</span> : null}
+        {history ? <span className="mono text-meta text-muted">{history.total}</span> : null}
         <span className="flex-1" />
         <ToggleGroup
           aria-label="Status"
@@ -71,19 +71,19 @@ export function HistoryPage() {
       </div>
       {history ? (
         <>
-          {history.slots.length === 0 ? (
+          {history.items.length === 0 ? (
             <p className="panel m-0 py-16 text-center text-body text-muted">Empty</p>
           ) : (
             <ul aria-label="History" className="panel m-0 list-none overflow-hidden p-0">
-              {history.slots.map((slot) => (
-                <HistoryRow key={slot.nzo_id} slot={slot} />
+              {history.items.map((slot) => (
+                <HistoryRow key={slot.id} slot={slot} />
               ))}
             </ul>
           )}
           <Pager
             page={page}
             pageSize={HISTORY_PAGE_SIZE}
-            total={history.noofslots}
+            total={history.total}
             onPage={(next) => {
               go({ page: next });
             }}

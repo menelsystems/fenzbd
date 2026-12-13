@@ -1,22 +1,34 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
-import { sab } from "./client";
+import { api, sab, unwrap, unwrapEmpty } from "./client";
 import type { Params } from "./client";
 import { keys } from "./queries";
 import { setApiKey } from "./runtime";
-import type { ConfigItem, Overview, Queue, QueueSlot, TestResult } from "./types";
+import type {
+  AddOptions,
+  ConfigItem,
+  JobPriorityValue,
+  Overview,
+  PostProcessingValue,
+  QueueJob,
+  QueuePage,
+  SpeedLimitValue,
+  TestResult,
+} from "./types";
 import { toast } from "~/lib/toast-store";
 
 type Snapshot = [QueryKey, unknown][];
+
+const SECONDS_PER_MINUTE = 60;
 
 /** Applies `update` to every cached page of the queue and returns what to roll back to. */
 function useOptimisticQueue() {
   const client = useQueryClient();
   return {
-    async apply(update: (queue: Queue) => Queue): Promise<Snapshot> {
+    async apply(update: (queue: QueuePage) => QueuePage): Promise<Snapshot> {
       await client.cancelQueries({ queryKey: keys.queue() });
       const snapshot = client.getQueriesData({ queryKey: keys.queue() });
-      client.setQueriesData<Queue>({ queryKey: keys.queue() }, (old) => (old ? update(old) : old));
+      client.setQueriesData<QueuePage>({ queryKey: keys.queue() }, (old) => (old ? update(old) : old));
       return snapshot;
     },
     rollback(snapshot: Snapshot | undefined) {
@@ -27,104 +39,110 @@ function useOptimisticQueue() {
   };
 }
 
-function mapSlots(queue: Queue, ids: readonly string[], change: (slot: QueueSlot) => QueueSlot): Queue {
+function mapJobs(queue: QueuePage, ids: readonly string[], change: (job: QueueJob) => QueueJob): QueuePage {
   const targets = new Set(ids);
-  return { ...queue, slots: queue.slots.map((slot) => (targets.has(slot.nzo_id) ? change(slot) : slot)) };
+  return { ...queue, items: queue.items.map((job) => (targets.has(job.id) ? change(job) : job)) };
 }
-
-const PRIORITY_NAMES: Record<number, string> = { 2: "Force", 1: "High", 0: "Normal", [-1]: "Low" };
 
 export type JobAction =
   | { kind: "pause"; ids: string[] }
   | { kind: "resume"; ids: string[] }
   | { kind: "delete"; ids: string[]; deleteFiles: boolean }
-  | { kind: "priority"; ids: string[]; priority: number }
+  | { kind: "priority"; ids: string[]; priority: JobPriorityValue }
   | { kind: "category"; ids: string[]; category: string }
-  | { kind: "pp"; ids: string[]; pp: number }
-  | { kind: "script"; ids: string[]; script: string }
+  | { kind: "pp"; ids: string[]; pp: PostProcessingValue }
   | { kind: "rename"; ids: [string]; name: string }
   | { kind: "move"; ids: [string]; to: number };
 
-function sendJobAction(action: JobAction): Promise<unknown> {
-  const value = action.ids.join(",");
+function bulk(ids: string[], action: Record<string, unknown> & { action: string }): Promise<unknown> {
+  return api()
+    .POST("/api/v1/queue/bulk", { body: { ids, ...action } as never })
+    .then(unwrapEmpty);
+}
+
+async function sendJobAction(action: JobAction): Promise<unknown> {
   switch (action.kind) {
     case "pause":
     case "resume": {
-      return sab("queue", { name: action.kind, value });
+      return bulk(action.ids, { action: action.kind });
     }
     case "delete": {
-      return sab("queue", { name: "delete", value, del_files: action.deleteFiles });
+      return bulk(action.ids, { action: "delete", delete_files: action.deleteFiles });
     }
     case "priority": {
-      return sab("queue", { name: "priority", value, value2: action.priority });
+      return bulk(action.ids, { action: "priority", priority: action.priority });
     }
     case "category": {
-      return sab("change_cat", { value, value2: action.category });
+      return bulk(action.ids, { action: "category", category: action.category });
     }
     case "pp": {
-      return sab("change_opts", { value, value2: action.pp });
-    }
-    case "script": {
-      return sab("change_script", { value, value2: action.script });
+      return bulk(action.ids, { action: "post_processing", post_processing: action.pp });
     }
     case "rename": {
-      return sab("queue", { name: "rename", value, value2: action.name });
+      return unwrapEmpty(
+        await api().PATCH("/api/v1/queue/{id}", {
+          params: { path: { id: action.ids[0] } },
+          body: { name: action.name },
+        }),
+      );
     }
     case "move": {
-      return sab("switch", { value, value2: action.to });
+      return unwrapEmpty(
+        await api().POST("/api/v1/queue/{id}/move", {
+          params: { path: { id: action.ids[0] } },
+          body: { position: action.to },
+        }),
+      );
     }
     default: {
-      return Promise.resolve(action satisfies never);
+      return action satisfies never;
     }
   }
 }
 
-function moveSlot(queue: Queue, id: string, to: number): Queue {
-  const from = queue.slots.findIndex((slot) => slot.nzo_id === id);
-  const moving = queue.slots[from];
-  if (from === -1 || moving === undefined) {
+function moveJob(queue: QueuePage, id: string, to: number): QueuePage {
+  const from = queue.items.findIndex((job) => job.id === id);
+  const moving = queue.items[from];
+  const [first] = queue.items;
+  if (from === -1 || moving === undefined || first === undefined) {
     return queue;
   }
-  const rest = queue.slots.toSpliced(from, 1);
-  const target = Math.max(0, Math.min(rest.length, to - queue.start));
-  return { ...queue, slots: rest.toSpliced(target, 0, moving) };
+  const rest = queue.items.toSpliced(from, 1);
+  const target = Math.max(0, Math.min(rest.length, to - first.position));
+  return { ...queue, items: rest.toSpliced(target, 0, moving) };
 }
 
 /** Pure optimistic transform for a job action. */
-export function applyJobAction(queue: Queue, action: JobAction): Queue {
+export function applyJobAction(queue: QueuePage, action: JobAction): QueuePage {
   switch (action.kind) {
     case "pause": {
-      return mapSlots(queue, action.ids, (slot) => ({ ...slot, status: "Paused" }));
+      return mapJobs(queue, action.ids, (job) => ({ ...job, state: "paused" }));
     }
     case "resume": {
-      return mapSlots(queue, action.ids, (slot) => ({ ...slot, status: "Queued" }));
+      return mapJobs(queue, action.ids, (job) => ({ ...job, state: "queued" }));
     }
     case "delete": {
       const removed = new Set(action.ids);
       return {
         ...queue,
-        slots: queue.slots.filter((slot) => !removed.has(slot.nzo_id)),
-        noofslots: Math.max(0, queue.noofslots - action.ids.length),
+        items: queue.items.filter((job) => !removed.has(job.id)),
+        total: Math.max(0, queue.total - action.ids.length),
       };
     }
     case "priority": {
-      const name = PRIORITY_NAMES[action.priority];
-      return name === undefined ? queue : mapSlots(queue, action.ids, (slot) => ({ ...slot, priority: name }));
+      return mapJobs(queue, action.ids, (job) => ({ ...job, priority: action.priority }));
     }
     case "category": {
-      return mapSlots(queue, action.ids, (slot) => ({ ...slot, cat: action.category }));
+      return mapJobs(queue, action.ids, (job) => ({ ...job, category: action.category }));
     }
     case "pp": {
-      return mapSlots(queue, action.ids, (slot) => ({ ...slot, unpackopts: String(action.pp) }));
-    }
-    case "script": {
-      return mapSlots(queue, action.ids, (slot) => ({ ...slot, script: action.script }));
+      return mapJobs(queue, action.ids, (job) => ({ ...job, post_processing: action.pp }));
     }
     case "rename": {
-      return mapSlots(queue, action.ids, (slot) => ({ ...slot, filename: action.name }));
+      return mapJobs(queue, action.ids, (job) => ({ ...job, name: action.name }));
     }
     case "move": {
-      return moveSlot(queue, action.ids[0], action.to);
+      return moveJob(queue, action.ids[0], action.to);
     }
     default: {
       return action satisfies never;
@@ -151,11 +169,18 @@ export function useJobAction() {
 
 export type GlobalPause = { kind: "pause" } | { kind: "resume" } | { kind: "pause_for"; minutes: number };
 
+async function sendPause(action: GlobalPause): Promise<unknown> {
+  if (action.kind === "resume") {
+    return unwrapEmpty(await api().POST("/api/v1/status/resume"));
+  }
+  const body = action.kind === "pause_for" ? { duration_secs: action.minutes * SECONDS_PER_MINUTE } : {};
+  return unwrapEmpty(await api().POST("/api/v1/status/pause", { body }));
+}
+
 export function useGlobalPause() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (action: GlobalPause) =>
-      action.kind === "pause_for" ? sab("config", { name: "set_pause", value: action.minutes }) : sab(action.kind),
+    mutationFn: sendPause,
     onMutate: async (action) => {
       await client.cancelQueries({ queryKey: keys.overview() });
       const previous = client.getQueryData<Overview>(keys.overview());
@@ -178,7 +203,8 @@ export function useGlobalPause() {
 export function useSpeedLimit() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (value: string) => sab("config", { name: "speedlimit", value }),
+    mutationFn: async (limit: SpeedLimitValue | null) =>
+      unwrapEmpty(await api().PUT("/api/v1/status/speed-limit", { body: { limit } })),
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: keys.overview() }),
@@ -190,34 +216,47 @@ export function useSpeedLimit() {
 export type AddNzb = {
   files?: File[];
   url?: string;
-  cat?: string;
-  priority?: number;
-  pp?: number;
-  nzbname?: string;
+  category?: string;
+  priority?: JobPriorityValue;
+  postProcessing?: PostProcessingValue;
+  name?: string;
   password?: string;
 };
 
-function addParams(add: AddNzb): Params {
+function addOptions(add: AddNzb): AddOptions {
   return {
-    cat: add.cat,
-    priority: add.priority,
-    pp: add.pp,
-    nzbname: add.nzbname || undefined,
-    password: add.password || undefined,
+    ...(add.category ? { category: add.category } : {}),
+    ...(add.priority ? { priority: add.priority } : {}),
+    ...(add.postProcessing ? { post_processing: add.postProcessing } : {}),
+    ...(add.name ? { name: add.name } : {}),
+    ...(add.password ? { password: add.password } : {}),
   };
+}
+
+async function sendAdd(add: AddNzb): Promise<{ ids: string[] }> {
+  if (add.files && add.files.length > 0) {
+    const form = new FormData();
+    for (const file of add.files) {
+      form.append("file", file, file.name);
+    }
+    form.append("options", JSON.stringify(addOptions(add)));
+    // The schema types the multipart body field by field; FormData is sent as-is.
+    return unwrap(
+      await api().POST("/api/v1/queue", {
+        body: form as unknown as never,
+        bodySerializer: (body) => body as unknown as FormData,
+      }),
+    );
+  }
+  return unwrap(await api().POST("/api/v1/queue/url", { body: { url: add.url ?? "", ...addOptions(add) } }));
 }
 
 export function useAddNzb() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (add: AddNzb) => {
-      if (add.files && add.files.length > 0) {
-        return sab<{ status: boolean; nzo_ids: string[] }>("addfile", addParams(add), { files: add.files });
-      }
-      return sab<{ status: boolean; nzo_ids: string[] }>("addurl", { name: add.url, ...addParams(add) });
-    },
+    mutationFn: sendAdd,
     onSuccess: (result) => {
-      const count = result.nzo_ids.length;
+      const count = result.ids.length;
       toast(`Added ${count} job${count === 1 ? "" : "s"}`);
     },
     onSettled: () =>
@@ -229,27 +268,30 @@ export function useAddNzb() {
 }
 
 export type HistoryAction =
-  | { kind: "retry"; id: string }
-  | { kind: "retry_all" }
-  | { kind: "delete"; ids: string[]; deleteFiles: boolean; archive: boolean };
+  { kind: "retry"; id: string } | { kind: "retry_all" } | { kind: "delete"; ids: string[]; deleteFiles: boolean };
+
+async function sendHistoryAction(action: HistoryAction): Promise<unknown> {
+  if (action.kind === "retry") {
+    return unwrap(await api().POST("/api/v1/history/{id}/retry", { params: { path: { id: action.id } } }));
+  }
+  if (action.kind === "retry_all") {
+    return unwrap(await api().POST("/api/v1/history/retry-failed"));
+  }
+  return Promise.all(
+    action.ids.map(async (id) =>
+      unwrapEmpty(
+        await api().DELETE("/api/v1/history/{id}", {
+          params: { path: { id }, query: { delete_files: action.deleteFiles } },
+        }),
+      ),
+    ),
+  );
+}
 
 export function useHistoryAction() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (action: HistoryAction) => {
-      if (action.kind === "retry") {
-        return sab("retry", { value: action.id });
-      }
-      if (action.kind === "retry_all") {
-        return sab("retry_all");
-      }
-      return sab("history", {
-        name: "delete",
-        value: action.ids.join(","),
-        del_files: action.deleteFiles,
-        archive: action.archive,
-      });
-    },
+    mutationFn: sendHistoryAction,
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: keys.history() }),

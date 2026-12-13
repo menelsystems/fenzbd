@@ -10,6 +10,351 @@
     "version": "1"
   },
   "paths": {
+    "/api/v1/history": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "History, newest first; jobs still in post-processing come first.",
+        "operationId": "history_list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only completed or only failed jobs.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Which finished jobs to include.",
+              "enum": [
+                "completed",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Case-insensitive substring of the name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "description": "Only this category (`*` = default).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Rows to skip.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Rows to return; 0 or absent = all.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Removes many entries at once.",
+        "operationId": "history_purge",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only completed or only failed entries; absent = both.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Which finished jobs to include.",
+              "enum": [
+                "completed",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "delete_files",
+            "in": "query",
+            "description": "Also delete the folders of failed jobs.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/history/retry-failed": {
+      "post": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Queues every retryable failed job again.",
+        "operationId": "history_retry_failed",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetriedAll"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/history/{id}": {
+      "delete": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Removes an entry. A job still in post-processing is stopped.",
+        "operationId": "history_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Job id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "delete_files",
+            "in": "query",
+            "description": "Also delete the job's folder.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/history/{id}/retry": {
+      "post": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Queues a failed job again.",
+        "operationId": "history_retry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Job id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Retry"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Retried"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/overview": {
       "get": {
         "tags": [
@@ -40,6 +385,469 @@
           },
           "403": {
             "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/queue": {
+      "get": {
+        "tags": [
+          "queue"
+        ],
+        "summary": "The queue, in order.",
+        "operationId": "queue_list",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Case-insensitive substring of the name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Rows to skip.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Rows to return; 0 or absent = all.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "queue"
+        ],
+        "summary": "Adds jobs from uploaded NZB files.",
+        "operationId": "queue_upload",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Upload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Added"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not acceptable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/queue/bulk": {
+      "post": {
+        "tags": [
+          "queue"
+        ],
+        "summary": "Applies one action to many jobs.",
+        "operationId": "queue_bulk",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Bulk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/queue/url": {
+      "post": {
+        "tags": [
+          "queue"
+        ],
+        "summary": "Adds a job from a URL.",
+        "operationId": "queue_add_url",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddUrl"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Added"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not acceptable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/queue/{id}": {
+      "get": {
+        "tags": [
+          "queue"
+        ],
+        "summary": "One job.",
+        "operationId": "queue_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Job id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "queue"
+        ],
+        "summary": "Removes a job.",
+        "operationId": "queue_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Job id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "delete_files",
+            "in": "query",
+            "description": "Also delete what was downloaded so far.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "queue"
+        ],
+        "summary": "Changes a job.",
+        "operationId": "queue_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Job id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
             "content": {
               "application/json": {
                 "schema": {
@@ -113,6 +921,315 @@
         }
       }
     },
+    "/api/v1/queue/{id}/files": {
+      "get": {
+        "tags": [
+          "queue"
+        ],
+        "summary": "Files of a job.",
+        "operationId": "queue_files",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Job id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobFileItem"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/queue/{id}/move": {
+      "post": {
+        "tags": [
+          "queue"
+        ],
+        "summary": "Moves a job to a position.",
+        "operationId": "queue_move",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Job id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Move"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/status": {
+      "get": {
+        "tags": [
+          "status"
+        ],
+        "summary": "Global download state.",
+        "operationId": "status_get",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/status/pause": {
+      "post": {
+        "tags": [
+          "status"
+        ],
+        "summary": "Pauses downloading.",
+        "operationId": "status_pause",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Pause"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/status/resume": {
+      "post": {
+        "tags": [
+          "status"
+        ],
+        "summary": "Resumes downloading.",
+        "operationId": "status_resume",
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/status/speed-limit": {
+      "put": {
+        "tags": [
+          "status"
+        ],
+        "summary": "Sets or clears the speed limit.",
+        "operationId": "status_set_speed_limit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSpeedLimit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/version": {
       "get": {
         "tags": [
@@ -136,10 +1253,179 @@
           {}
         ]
       }
+    },
+    "/api/v1/warnings": {
+      "get": {
+        "tags": [
+          "warnings"
+        ],
+        "summary": "Warnings and errors since they were last cleared, oldest first.",
+        "operationId": "warnings_list",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Warning"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "warnings"
+        ],
+        "summary": "Clears the warnings.",
+        "operationId": "warnings_clear",
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "401": {
+            "description": "Missing or wrong credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Client outside the allowed network exposure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AddOptions": {
+        "type": "object",
+        "description": "Options for new jobs. Absent = the category's default.",
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Category."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Job name (instead of the NZB's)."
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Archive password."
+          },
+          "post_processing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostProcessingValue",
+                "description": "Post-processing."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobPriorityValue",
+                "description": "Priority."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "script": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Script; empty = none."
+          }
+        }
+      },
+      "AddUrl": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AddOptions",
+            "description": "Options."
+          },
+          {
+            "type": "object",
+            "required": [
+              "url"
+            ],
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "`http(s)` URL of an NZB."
+              }
+            }
+          }
+        ],
+        "description": "A URL to add."
+      },
+      "Added": {
+        "type": "object",
+        "description": "Ids of the jobs created.",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "One id per created job."
+          }
+        }
+      },
       "ArchiveKind": {
         "type": "string",
         "description": "Archive type of a job.",
@@ -268,6 +1554,144 @@
           }
         }
       },
+      "Bulk": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BulkAction",
+            "description": "The action."
+          },
+          {
+            "type": "object",
+            "required": [
+              "ids"
+            ],
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Job ids."
+              }
+            }
+          }
+        ],
+        "description": "Jobs and an action."
+      },
+      "BulkAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Pause them.",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "pause"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Resume them.",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "resume"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Remove them.",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "delete"
+                ]
+              },
+              "delete_files": {
+                "type": "boolean",
+                "description": "Also delete downloaded data."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Set their priority.",
+            "required": [
+              "priority",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "priority"
+                ]
+              },
+              "priority": {
+                "$ref": "#/components/schemas/JobPriorityValue",
+                "description": "The priority."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Set their category.",
+            "required": [
+              "category",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "category"
+                ]
+              },
+              "category": {
+                "type": "string",
+                "description": "The category; `*` = default."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Set their post-processing.",
+            "required": [
+              "post_processing",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "post_processing"
+                ]
+              },
+              "post_processing": {
+                "$ref": "#/components/schemas/PostProcessingValue",
+                "description": "The level."
+              }
+            }
+          }
+        ],
+        "description": "What to do to many jobs at once."
+      },
       "CurrentJob": {
         "type": "object",
         "description": "The job currently downloading.",
@@ -322,6 +1746,46 @@
             "format": "int64",
             "description": "Size.",
             "minimum": 0
+          }
+        }
+      },
+      "Disk": {
+        "type": "object",
+        "description": "Space of one folder.",
+        "required": [
+          "free_bytes",
+          "total_bytes"
+        ],
+        "properties": {
+          "free_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Free bytes.",
+            "minimum": 0
+          },
+          "total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total bytes.",
+            "minimum": 0
+          }
+        }
+      },
+      "Disks": {
+        "type": "object",
+        "description": "Both download folders.",
+        "required": [
+          "incomplete",
+          "complete"
+        ],
+        "properties": {
+          "complete": {
+            "$ref": "#/components/schemas/Disk",
+            "description": "Complete folder."
+          },
+          "incomplete": {
+            "$ref": "#/components/schemas/Disk",
+            "description": "Incomplete folder."
           }
         }
       },
@@ -385,6 +1849,15 @@
           }
         }
       },
+      "FileState": {
+        "type": "string",
+        "description": "Download state of a file.",
+        "enum": [
+          "finished",
+          "active",
+          "queued"
+        ]
+      },
       "FreeBytes": {
         "type": "object",
         "description": "Free space of the incomplete and complete folders.",
@@ -404,6 +1877,121 @@
             "format": "int64",
             "description": "Incomplete folder.",
             "minimum": 0
+          }
+        }
+      },
+      "HistoryEntry": {
+        "type": "object",
+        "description": "A finished job, or one in post-processing.",
+        "required": [
+          "id",
+          "name",
+          "state",
+          "action",
+          "category",
+          "size_bytes",
+          "downloaded_bytes",
+          "completed_at",
+          "download_secs",
+          "postprocessing_secs",
+          "storage",
+          "path",
+          "fail_message",
+          "stages",
+          "script_line",
+          "url",
+          "retryable"
+        ],
+        "properties": {
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What post-processing is doing now (e.g. `Unpacking 3/5`); null when finished."
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Category; null = none."
+          },
+          "completed_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it finished (Unix ms); null while post-processing."
+          },
+          "download_secs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds spent downloading."
+          },
+          "downloaded_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes downloaded.",
+            "minimum": 0
+          },
+          "fail_message": {
+            "type": "string",
+            "description": "Why it failed; empty when it did not."
+          },
+          "id": {
+            "type": "string",
+            "description": "Job id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "path": {
+            "type": "string",
+            "description": "Download (incomplete) folder."
+          },
+          "postprocessing_secs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds spent post-processing."
+          },
+          "retryable": {
+            "type": "boolean",
+            "description": "A failed job whose files are still on disk, so it can be retried."
+          },
+          "script_line": {
+            "type": "string",
+            "description": "Last line of script output."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size.",
+            "minimum": 0
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Stage"
+            },
+            "description": "Post-processing log, per stage."
+          },
+          "state": {
+            "$ref": "#/components/schemas/JobState",
+            "description": "`completed` or `failed`, or the post-processing stage it is in."
+          },
+          "storage": {
+            "type": "string",
+            "description": "Final folder; empty when the job never got there (failed jobs)."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the NZB came from, for URL jobs."
           }
         }
       },
@@ -468,6 +2056,28 @@
           }
         }
       },
+      "HistoryPage": {
+        "type": "object",
+        "description": "A page of history.",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            },
+            "description": "Entries: post-processing first, then newest first."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Entries matching the filters, over all pages.",
+            "minimum": 0
+          }
+        }
+      },
       "HistoryStatus": {
         "type": "string",
         "description": "Final status of a history item.",
@@ -475,6 +2085,131 @@
           "completed",
           "failed"
         ]
+      },
+      "Job": {
+        "type": "object",
+        "description": "A job in the queue.",
+        "required": [
+          "id",
+          "position",
+          "name",
+          "state",
+          "priority",
+          "category",
+          "post_processing",
+          "script",
+          "password",
+          "labels",
+          "size_bytes",
+          "remaining_bytes",
+          "missing_bytes",
+          "eta_secs",
+          "added_at",
+          "posted_at",
+          "direct_unpack"
+        ],
+        "properties": {
+          "added_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was added (Unix ms)."
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Category; null = none."
+          },
+          "direct_unpack": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Direct-unpack progress while active."
+          },
+          "eta_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seconds until done at the current speed, counting the jobs ahead; null when it is not\ndownloading.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "Job id."
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Labels such as `DUPLICATE`, `ENCRYPTED`."
+          },
+          "missing_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Known missing on every server.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Archive password; null = none."
+          },
+          "position": {
+            "type": "integer",
+            "description": "Zero-based position in the whole queue (searching does not change it).",
+            "minimum": 0
+          },
+          "post_processing": {
+            "$ref": "#/components/schemas/PostProcessingValue",
+            "description": "Post-processing."
+          },
+          "posted_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Average posting date of its articles (Unix ms); null when unknown."
+          },
+          "priority": {
+            "$ref": "#/components/schemas/JobPriorityValue",
+            "description": "Priority."
+          },
+          "remaining_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Still to download.",
+            "minimum": 0
+          },
+          "script": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Post-processing script; null = none."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total size.",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/JobState",
+            "description": "Where the job is, as the user sees it (a queued job of a running queue is\n`downloading`)."
+          }
+        }
       },
       "JobCard": {
         "type": "object",
@@ -552,6 +2287,51 @@
           }
         }
       },
+      "JobFileItem": {
+        "type": "object",
+        "description": "One file of a job.",
+        "required": [
+          "id",
+          "name",
+          "size_bytes",
+          "remaining_bytes",
+          "state",
+          "par2_set"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "File id."
+          },
+          "name": {
+            "type": "string",
+            "description": "File name."
+          },
+          "par2_set": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Par2 set, for extra par2 files held back until needed."
+          },
+          "remaining_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Still to download.",
+            "minimum": 0
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size.",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/FileState",
+            "description": "Download state."
+          }
+        }
+      },
       "JobPriority": {
         "type": "string",
         "description": "Queue priority as shown on a job card.",
@@ -563,6 +2343,118 @@
           "low",
           "paused"
         ]
+      },
+      "JobPriorityValue": {
+        "type": "string",
+        "description": "Queue priority of a job.",
+        "enum": [
+          "default",
+          "force",
+          "high",
+          "normal",
+          "low",
+          "paused"
+        ]
+      },
+      "JobState": {
+        "type": "string",
+        "description": "Where a job is in its life.",
+        "enum": [
+          "queued",
+          "paused",
+          "downloading",
+          "grabbing",
+          "fetching",
+          "checking",
+          "propagating",
+          "quick_check",
+          "verifying",
+          "repairing",
+          "extracting",
+          "moving",
+          "running",
+          "completed",
+          "failed",
+          "deleted"
+        ]
+      },
+      "JobUpdate": {
+        "type": "object",
+        "description": "Fields to change on a job. Absent fields stay as they are.",
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Category; `*` = the default category."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "New name."
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Archive password; empty clears it."
+          },
+          "paused": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Pause or resume the job."
+          },
+          "post_processing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostProcessingValue",
+                "description": "Post-processing."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobPriorityValue",
+                "description": "Priority (`default` is not allowed here)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "script": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Script; empty = none."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Move": {
+        "type": "object",
+        "description": "New position of a job.",
+        "required": [
+          "position"
+        ],
+        "properties": {
+          "position": {
+            "type": "integer",
+            "description": "Zero-based index in the queue.",
+            "minimum": 0
+          }
+        }
       },
       "NextSteps": {
         "type": "object",
@@ -718,6 +2610,21 @@
           }
         }
       },
+      "Pause": {
+        "type": "object",
+        "description": "How long to pause.",
+        "properties": {
+          "duration_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Resume automatically after this many seconds; absent = until resumed.",
+            "minimum": 0
+          }
+        }
+      },
       "Pipeline": {
         "type": "object",
         "description": "Jobs grouped by pipeline stage.",
@@ -773,6 +2680,65 @@
           }
         }
       },
+      "PostProcessingValue": {
+        "type": "string",
+        "description": "What happens after download.",
+        "enum": [
+          "none",
+          "repair",
+          "unpack",
+          "delete"
+        ]
+      },
+      "QueuePage": {
+        "type": "object",
+        "description": "A page of the queue.",
+        "required": [
+          "items",
+          "total",
+          "queue_size"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            },
+            "description": "Jobs in queue order."
+          },
+          "queue_size": {
+            "type": "integer",
+            "description": "Jobs in the whole queue, regardless of the search (the last `position` + 1).",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "description": "Jobs matching the search, over all pages.",
+            "minimum": 0
+          }
+        }
+      },
+      "Quota": {
+        "type": "object",
+        "description": "Download quota.",
+        "required": [
+          "total_bytes",
+          "left_bytes"
+        ],
+        "properties": {
+          "left_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Left in this period (negative when overrun)."
+          },
+          "total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Allowed per period.",
+            "minimum": 0
+          }
+        }
+      },
       "RepairOutlook": {
         "type": "object",
         "description": "What repair would take.",
@@ -806,6 +2772,48 @@
             "format": "int64",
             "description": "Number of postponed par2 volumes.",
             "minimum": 0
+          }
+        }
+      },
+      "Retried": {
+        "type": "object",
+        "description": "The job created by a retry.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the queued job."
+          }
+        }
+      },
+      "RetriedAll": {
+        "type": "object",
+        "description": "Ids of the jobs queued again.",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "One id per retried job."
+          }
+        }
+      },
+      "Retry": {
+        "type": "object",
+        "description": "Options for a retry.",
+        "properties": {
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Archive password to try this time."
           }
         }
       },
@@ -923,6 +2931,23 @@
           "disabled"
         ]
       },
+      "SetSpeedLimit": {
+        "type": "object",
+        "description": "A new speed limit.",
+        "properties": {
+          "limit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpeedLimitValue",
+                "description": "The limit; null removes it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "SpeedHistory": {
         "type": "object",
         "description": "Ring buffer of per-server speed samples.",
@@ -953,6 +2978,41 @@
             "description": "Column order of `samples[].bps`."
           }
         }
+      },
+      "SpeedLimitValue": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Bytes per second.",
+            "required": [
+              "bps"
+            ],
+            "properties": {
+              "bps": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Bytes per second.",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Percent of the line speed (`bandwidth_max`).",
+            "required": [
+              "percent"
+            ],
+            "properties": {
+              "percent": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Percent of the line speed (`bandwidth_max`).",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "A speed limit: either absolute or a share of the configured line speed."
       },
       "SpeedSample": {
         "type": "object",
@@ -996,6 +3056,149 @@
           }
         }
       },
+      "Stage": {
+        "type": "object",
+        "description": "Log lines of one post-processing stage.",
+        "required": [
+          "name",
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Log lines."
+          },
+          "name": {
+            "type": "string",
+            "description": "Stage name (`Download`, `Repair`, `Unpack`, ...)."
+          }
+        }
+      },
+      "Status": {
+        "type": "object",
+        "description": "Global download state.",
+        "required": [
+          "paused",
+          "paused_until",
+          "postprocessing_paused",
+          "speed_bps",
+          "remaining_bytes",
+          "eta_secs",
+          "speed_limit",
+          "disk",
+          "quota",
+          "warning_count",
+          "on_queue_finish"
+        ],
+        "properties": {
+          "disk": {
+            "$ref": "#/components/schemas/Disks",
+            "description": "Space of the incomplete and complete folders."
+          },
+          "eta_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seconds until the queue is done at the current speed; null when idle or paused.",
+            "minimum": 0
+          },
+          "on_queue_finish": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Action when the queue finishes; null = none."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Downloading is paused."
+          },
+          "paused_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When a timed pause ends (Unix ms); null without a timer."
+          },
+          "postprocessing_paused": {
+            "type": "boolean",
+            "description": "Post-processing is paused too."
+          },
+          "quota": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Quota",
+                "description": "Download quota; null = none configured."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remaining_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes left over the whole queue.",
+            "minimum": 0
+          },
+          "speed_bps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current download speed.",
+            "minimum": 0
+          },
+          "speed_limit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpeedLimitValue",
+                "description": "The active speed limit; null = none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warning_count": {
+            "type": "integer",
+            "description": "Warnings waiting to be read.",
+            "minimum": 0
+          }
+        }
+      },
+      "Upload": {
+        "type": "object",
+        "description": "Multipart upload: one or more `file` parts, plus an optional `options` part holding\n[`AddOptions`] as JSON.",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "description": "NZB files (`.nzb`, `.gz`, `.bz2`, `.zip`, `.rar`, `.7z`)."
+          },
+          "options": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AddOptions",
+                "description": "Options as JSON."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "VersionInfo": {
         "type": "object",
         "description": "`GET /api/v1/version`.",
@@ -1013,6 +3216,30 @@
           "version": {
             "type": "string",
             "description": "Application version."
+          }
+        }
+      },
+      "Warning": {
+        "type": "object",
+        "description": "A retained warning or error.",
+        "required": [
+          "level",
+          "message",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it happened (Unix ms)."
+          },
+          "level": {
+            "type": "string",
+            "description": "`warning`, `error` or `critical`."
+          },
+          "message": {
+            "type": "string",
+            "description": "Message."
           }
         }
       }

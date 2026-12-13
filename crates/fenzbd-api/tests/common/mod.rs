@@ -58,6 +58,21 @@ impl Req {
         r.body = form.as_bytes().to_vec();
         r
     }
+    /// A request with a JSON body.
+    pub fn json(method: &str, uri: impl Into<String>, body: &serde_json::Value) -> Self {
+        let mut r = Self::get(uri);
+        r.method = method.parse().unwrap();
+        r.headers
+            .push(("content-type".into(), "application/json".into()));
+        r.body = body.to_string().into_bytes();
+        r
+    }
+    /// A request without a body.
+    pub fn method(method: &str, uri: impl Into<String>) -> Self {
+        let mut r = Self::get(uri);
+        r.method = method.parse().unwrap();
+        r
+    }
     pub fn header(mut self, k: &str, v: &str) -> Self {
         self.headers.retain(|(hk, _)| !hk.eq_ignore_ascii_case(k));
         self.headers.push((k.into(), v.into()));

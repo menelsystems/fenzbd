@@ -84,7 +84,7 @@ No API type is written by hand in TypeScript.
 | `GET /queue/{id}/files` | Files of a job. |
 | `GET /queue/{id}/articles` | Article map. |
 | `GET /history` | Paged, with `?status=completed\|failed&search=`. |
-| `DELETE /history/{id}` | Remove; `?delete_files=true` also removes the files. |
+| `DELETE /history/{id}` | Remove permanently; `?delete_files=true` also removes the files. SABnzbd's hidden "archive" has no native equivalent; the shim keeps it for *arr clients. |
 | `DELETE /history` | Purge by `?status=`. |
 | `POST /history/{id}/retry` | Retry a failed job. |
 | `POST /history/retry-failed` | Retry every failed job. |

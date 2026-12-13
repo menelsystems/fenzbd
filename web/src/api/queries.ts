@@ -1,6 +1,6 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { api, isNotAvailable, sab, unwrap } from "./client";
-import type { ConfigTree, FullStatus, History, JobFile, Queue } from "./types";
+import type { ConfigTree, FullStatus } from "./types";
 
 export const FAST_POLL_MS = 1000;
 export const HISTORY_POLL_MS = 5000;
@@ -35,41 +35,48 @@ export const overviewQuery = queryOptions({
   refetchInterval: FAST_POLL_MS,
 });
 
-export type QueueParams = { start: number; limit: number; search: string };
+export type QueueParams = { offset: number; limit: number; search: string };
 
 export const queueQuery = (params: QueueParams) =>
   queryOptions({
     queryKey: [...keys.queue(), params] as const,
-    queryFn: async ({ signal }) => {
-      const res = await sab<{ queue: Queue }>(
-        "queue",
-        { start: params.start, limit: params.limit, search: params.search || undefined },
-        { signal },
-      );
-      return res.queue;
-    },
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api().GET("/api/v1/queue", {
+          params: {
+            query: { offset: params.offset, limit: params.limit, ...(params.search ? { search: params.search } : {}) },
+          },
+          signal,
+        }),
+      ),
     refetchInterval: FAST_POLL_MS,
     placeholderData: keepPreviousData,
   });
 
-export type HistoryParams = { start: number; limit: number; search: string; status: string };
+export type HistoryParams = {
+  offset: number;
+  limit: number;
+  search: string;
+  status: "" | "completed" | "failed";
+};
 
 export const historyQuery = (params: HistoryParams) =>
   queryOptions({
     queryKey: [...keys.history(), params] as const,
-    queryFn: async ({ signal }) => {
-      const res = await sab<{ history: History }>(
-        "history",
-        {
-          start: params.start,
-          limit: params.limit,
-          search: params.search || undefined,
-          status: params.status || undefined,
-        },
-        { signal },
-      );
-      return res.history;
-    },
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api().GET("/api/v1/history", {
+          params: {
+            query: {
+              offset: params.offset,
+              limit: params.limit,
+              ...(params.search ? { search: params.search } : {}),
+              ...(params.status ? { status: params.status } : {}),
+            },
+          },
+          signal,
+        }),
+      ),
     refetchInterval: HISTORY_POLL_MS,
     placeholderData: keepPreviousData,
   });
@@ -93,10 +100,8 @@ export const articlesQuery = (nzoId: string) =>
 export const filesQuery = (nzoId: string) =>
   queryOptions({
     queryKey: keys.files(nzoId),
-    queryFn: async ({ signal }) => {
-      const res = await sab<{ files: JobFile[] }>("get_files", { value: nzoId }, { signal });
-      return res.files;
-    },
+    queryFn: async ({ signal }) =>
+      unwrap(await api().GET("/api/v1/queue/{id}/files", { params: { path: { id: nzoId } }, signal })),
     refetchInterval: FILES_POLL_MS,
   });
 

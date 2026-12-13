@@ -24,9 +24,9 @@ export function QueuePage() {
     return <QueryState error={error} onRetry={refetch} />;
   }
   // Selection only ever covers jobs that still exist.
-  const selected = queue.slots.filter((slot) => picked.has(slot.nzo_id));
-  const selectedIds = new Set(selected.map((slot) => slot.nzo_id));
-  const allSelected = queue.slots.length > 0 && selected.length === queue.slots.length;
+  const selected = queue.items.filter((slot) => picked.has(slot.id));
+  const selectedIds = new Set(selected.map((slot) => slot.id));
+  const allSelected = queue.items.length > 0 && selected.length === queue.items.length;
 
   const toggle = (id: string, on: boolean) => {
     setPicked((current) => {
@@ -43,20 +43,20 @@ export function QueuePage() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        {queue.slots.length > 0 ? (
+        {queue.items.length > 0 ? (
           <span className="ml-3 flex">
             <Checkbox
               aria-label="Select all"
               checked={allSelected}
               indeterminate={selected.length > 0 && !allSelected}
               onCheckedChange={(checked) => {
-                setPicked(checked ? new Set(queue.slots.map((slot) => slot.nzo_id)) : new Set());
+                setPicked(checked ? new Set(queue.items.map((slot) => slot.id)) : new Set());
               }}
             />
           </span>
         ) : null}
         <h1 className="heading m-0">Queue</h1>
-        <span className="mono text-meta text-muted">{queue.noofslots}</span>
+        <span className="mono text-meta text-muted">{queue.total}</span>
         <span className="flex-1" />
         <SearchInput
           label="Search queue"
@@ -74,7 +74,7 @@ export function QueuePage() {
           }}
         />
       ) : null}
-      {queue.slots.length === 0 ? (
+      {queue.items.length === 0 ? (
         <div className="panel flex flex-col items-center gap-3 py-16 text-center">
           <p className="m-0 text-body text-muted">Empty</p>
           <Button
@@ -88,8 +88,8 @@ export function QueuePage() {
         </div>
       ) : (
         <QueueList
-          slots={queue.slots}
-          lastIndex={Math.max(0, queue.noofslots - 1)}
+          slots={queue.items}
+          lastIndex={Math.max(0, queue.queue_size - 1)}
           selected={selectedIds}
           onToggle={toggle}
           onAnnounce={setAnnouncement}
@@ -98,7 +98,7 @@ export function QueuePage() {
       <Pager
         page={page}
         pageSize={QUEUE_PAGE_SIZE}
-        total={queue.noofslots}
+        total={queue.total}
         onPage={(next) => {
           void navigate({ to: "/queue", search: nextSearch({ query, page: next }) });
         }}

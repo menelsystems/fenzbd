@@ -27,3 +27,44 @@ fn openapi_document_is_current() {
         path.display()
     );
 }
+
+/// Every `$ref` points at a schema in `components` (the web codegen rejects dangling ones).
+#[test]
+fn every_ref_resolves() {
+    fn walk(v: &serde_json::Value, out: &mut Vec<String>) {
+        match v {
+            serde_json::Value::Object(m) => {
+                if let Some(serde_json::Value::String(r)) = m.get("$ref") {
+                    out.push(r.clone());
+                }
+                m.values().for_each(|c| walk(c, out));
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|c| walk(c, out)),
+            _ => {}
+        }
+    }
+    let doc = serde_json::to_value(fenzbd_api::openapi()).unwrap();
+    let mut refs = Vec::new();
+    walk(&doc, &mut refs);
+    for r in refs {
+        let name = r.strip_prefix("#/components/schemas/").expect("schema ref");
+        assert!(
+            doc["components"]["schemas"].get(name).is_some(),
+            "dangling $ref {r}"
+        );
+    }
+}
+
+/// Operation ids name the generated client's functions; they must be unique.
+#[test]
+fn operation_ids_are_unique() {
+    let doc = serde_json::to_value(fenzbd_api::openapi()).unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for item in doc["paths"].as_object().unwrap().values() {
+        for op in item.as_object().unwrap().values() {
+            if let Some(id) = op.get("operationId").and_then(|v| v.as_str()) {
+                assert!(seen.insert(id.to_owned()), "duplicate operationId {id}");
+            }
+        }
+    }
+}

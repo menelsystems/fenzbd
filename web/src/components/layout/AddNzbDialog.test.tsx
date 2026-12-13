@@ -28,9 +28,9 @@ describe(AddNzbDialog, () => {
     const uploads: string[] = [];
     // Jsdom's multipart bodies are opaque to undici, so check the request shape instead.
     server.use(
-      http.post("*/api", ({ request }) => {
+      http.post("*/api/v1/queue", ({ request }) => {
         uploads.push(String(request.headers.get("content-type")));
-        return HttpResponse.json({ status: true, nzo_ids: ["SABnzbd_nzo_x"] });
+        return HttpResponse.json({ ids: ["SABnzbd_nzo_x"] }, { status: 201 });
       }),
     );
     renderWithProviders(<AddNzbDialog initialFiles={[file]} onClose={vi.fn<() => void>()} />);
