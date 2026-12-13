@@ -223,7 +223,36 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
         .into_openapi();
     doc.info.version = API_VERSION.to_string();
     document_responses(&mut doc);
-    doc
+    portable_defaults(doc)
+}
+
+/// Default folders use the platform's separator; the document shows one form everywhere.
+fn portable_defaults(doc: utoipa::openapi::OpenApi) -> utoipa::openapi::OpenApi {
+    fn walk(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Object(m) => {
+                for (k, child) in m.iter_mut() {
+                    if k == "default"
+                        && let serde_json::Value::String(s) = child
+                    {
+                        *s = s.replace('\\', "/");
+                    } else {
+                        walk(child);
+                    }
+                }
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    if !cfg!(windows) {
+        return doc;
+    }
+    let Ok(mut v) = serde_json::to_value(&doc) else {
+        return doc;
+    };
+    walk(&mut v);
+    serde_json::from_value(v).unwrap_or(doc)
 }
 
 /// Adds the 401/403 every authenticated operation can return, and a description to every
