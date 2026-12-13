@@ -1155,7 +1155,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description `event: overview` with an `Overview` as data, sent on connect and on every change; `event: articles` with the `ArticleMap` of the job downloading now, when it changed; `event: queue` and `event: history` with `{}` when those changed. */
+            /** @description `event: overview` with an `Overview` as data, sent on connect and on every change; `event: articles` with the `ArticleMap` of the job downloading now, when it changed; `event: queue` with `{"structural": bool}` when the queue changed; `event: history` with `{}` when history changed. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -424,6 +424,7 @@ async fn events_stream_the_overview_and_need_credentials() {
             .unwrap()
             .starts_with("text/event-stream")
     );
+    assert_eq!(headers["x-accel-buffering"], "no");
     let data = text
         .lines()
         .skip_while(|l| *l != "event: overview")
@@ -441,26 +442,27 @@ async fn events_report_queue_changes() {
     let h = Harness::new();
     let app = h.app.clone();
     let key = h.fake.api_key();
-    // Change the queue shortly after the stream starts.
-    tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-        let req = axum::http::Request::builder()
-            .method("DELETE")
-            .uri(format!("/api/v1/queue/{A}"))
-            .header("host", "localhost")
-            .header("x-api-key", key)
-            .body(axum::body::Body::empty())
-            .unwrap();
-        let mut req = req;
-        req.extensions_mut().insert(axum::extract::ConnectInfo(
-            "127.0.0.1:50000".parse::<std::net::SocketAddr>().unwrap(),
-        ));
-        tower::ServiceExt::oneshot(app, req).await.unwrap();
-    });
+    let fired = std::sync::atomic::AtomicBool::new(false);
+    // Change the queue once the stream has sent its first overview.
     let (_, _, text) = h
         .stream_until(send_as(&h, Req::get("/api/v1/events")), |t| {
+            if t.contains("event: overview")
+                && !fired.swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                let mut req = axum::http::Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/api/v1/queue/{A}"))
+                    .header("host", "localhost")
+                    .header("x-api-key", key.clone())
+                    .body(axum::body::Body::empty())
+                    .unwrap();
+                req.extensions_mut().insert(axum::extract::ConnectInfo(
+                    "127.0.0.1:50000".parse::<std::net::SocketAddr>().unwrap(),
+                ));
+                tokio::spawn(tower::ServiceExt::oneshot(app.clone(), req));
+            }
             t.contains("event: queue")
         })
         .await;
-    assert!(text.contains("event: queue"), "{text}");
+    assert!(text.contains(r#"data: {"structural":true}"#), "{text}");
 }

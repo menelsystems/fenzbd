@@ -504,7 +504,7 @@ impl App {
         let mut http_addr = None;
         let mut https_addr = None;
         let mut web_tasks = Vec::new();
-        let router = fenzbd_api::router(Arc::clone(&backend));
+        let router = fenzbd_api::router_with_stop(Arc::clone(&backend), stop_http.clone());
         if let (Some(tc), true) = (&tls_config, https_only) {
             https_addr = Some(main_addr);
             web_tasks.push(tokio::spawn(tls::serve_tls(

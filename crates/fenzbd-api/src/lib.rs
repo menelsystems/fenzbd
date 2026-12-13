@@ -39,4 +39,4 @@ pub mod value;
 mod views;
 
 pub use backend::{ApiError, Backend, COMPAT_VERSION};
-pub use server::{ErrorBody, ErrorDetail, new_api_key, openapi, router, serve};
+pub use server::{ErrorBody, ErrorDetail, new_api_key, openapi, router, router_with_stop, serve};

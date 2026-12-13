@@ -32,6 +32,7 @@ tempfile.workspace = true
 base64 = "0.23.1"
 utoipa = { version = "6", features = ["axum_extras"] }
 utoipa-axum = "0.3"
+tokio-util = { version = "0.7.20", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]

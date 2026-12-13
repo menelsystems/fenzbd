@@ -114,10 +114,12 @@ The resources ship in steps:
 
 - **`overview`** carries the full `Overview`. It's sent on connect and again whenever anything in it changes, checked once a second.
 - **`articles`** carries the `ArticleMap` of the job downloading now, whenever it changes.
-- **`queue`** and **`history`** carry `{}` and mean "refetch what you show".
-- A comment line every 15 s keeps idle connections open.
+- **`queue`** means "refetch what you show". It carries `{"structural": true}` when jobs were added, removed, reordered or edited, and `{"structural": false}` when only download progress moved. Progress-only events are sent at most every 5 s.
+- **`history`** carries `{}` and means "refetch what you show".
+- A comment line every 15 s keeps idle connections open. The response sets `X-Accel-Buffering: no` so nginx doesn't hold events back.
+- The stream ends when the server shuts down, so shutdown doesn't wait on open tabs.
 
-The UI reads the stream with `fetch` rather than `EventSource`, so it sends the same auth headers as every other call. While the stream is down, queries fall back to polling every 5 s, and the client reconnects with backoff.
+The UI reads the stream with `fetch` rather than `EventSource`, so it sends the same auth headers as every other call. While the stream is down, queries fall back to polling every 5 s, and the client reconnects with backoff (1–30 s, reset only after a stream that delivered events). It treats 35 s without a byte as a stalled stream and reconnects. A hidden tab closes its stream and reconnects when shown again.
 
 ## SABnzbd shim
 

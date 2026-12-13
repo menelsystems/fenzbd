@@ -19,7 +19,7 @@
         "operationId": "events",
         "responses": {
           "200": {
-            "description": "`event: overview` with an `Overview` as data, sent on connect and on every change; `event: articles` with the `ArticleMap` of the job downloading now, when it changed; `event: queue` and `event: history` with `{}` when those changed.",
+            "description": "`event: overview` with an `Overview` as data, sent on connect and on every change; `event: articles` with the `ArticleMap` of the job downloading now, when it changed; `event: queue` with `{\"structural\": bool}` when the queue changed; `event: history` with `{}` when history changed.",
             "content": {
               "text/event-stream": {
                 "schema": {
